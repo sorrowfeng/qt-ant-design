@@ -1457,7 +1457,7 @@ void TestAntDataDisplayB::tableLargePageWindow()
     constexpr int gap = 4;
     constexpr int buttonWidth = 32;
     table.resize(2 * margin + 7 * buttonWidth + 6 * gap, 150);
-    const auto click = [&table](int fromRight) {
+    const auto click = [&](int fromRight) {
         const int x = table.width() - margin - buttonWidth / 2 - fromRight * (buttonWidth + gap);
         QTest::mouseClick(&table, Qt::LeftButton, Qt::NoModifier,
                           QPoint(x, table.height() - 24));
