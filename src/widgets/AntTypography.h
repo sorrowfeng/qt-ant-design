@@ -10,6 +10,7 @@
 
 #include "core/AntTypes.h"
 
+class AntFocusRing;
 class QEvent;
 class QMouseEvent;
 class QLineEdit;
@@ -130,6 +131,9 @@ Q_SIGNALS:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
@@ -144,7 +148,11 @@ private:
 
     int fontSizeForLevel() const;
     QFont createFont() const;
-    QColor textColor() const;
+    void copyText();
+    void activateLink();
+    void updateFocusFrame();
+    int actionWidth() const;
+    QRect editButtonRect() const;
     QSize measuredSize(int width) const;
     void updateSizePolicy();
     void updateInteractionCursor();
@@ -173,6 +181,10 @@ private:
     int m_ellipsisRows = 1;
     int m_pixelSize = -1;
     Qt::Alignment m_alignment = Qt::AlignLeft | Qt::AlignVCenter;
+    bool m_keyboardFocus = false;
+    QPointer<AntFocusRing> m_focusRing;
+    bool m_editHovered = false;
+    bool m_editPressed = false;
     bool m_copyHovered = false;
     bool m_copyPressed = false;
     bool m_copied = false;

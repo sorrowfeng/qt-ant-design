@@ -2,11 +2,14 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include <QPointer>
 #include <QPushButton>
+#include <QVariantAnimation>
 
 #include "core/AntSpinner.h"
 #include "core/AntTypes.h"
 
+class AntFocusRing;
 class QHideEvent;
 class QShowEvent;
 
@@ -17,6 +20,7 @@ class QT_ANT_DESIGN_EXPORT AntButton : public QPushButton
     Q_PROPERTY(Ant::Size size READ size WRITE setSize NOTIFY sizeChanged)
     Q_PROPERTY(Ant::Size buttonSize READ buttonSize WRITE setButtonSize NOTIFY buttonSizeChanged)
     Q_PROPERTY(Ant::ButtonShape buttonShape READ buttonShape WRITE setButtonShape NOTIFY buttonShapeChanged)
+    Q_PROPERTY(bool autoInsertSpace READ autoInsertSpace WRITE setAutoInsertSpace NOTIFY autoInsertSpaceChanged)
     Q_PROPERTY(bool loading READ isLoading WRITE setLoading NOTIFY loadingChanged)
     Q_PROPERTY(bool danger READ isDanger WRITE setDanger NOTIFY dangerChanged)
     Q_PROPERTY(bool ghost READ isGhost WRITE setGhost NOTIFY ghostChanged)
@@ -39,6 +43,8 @@ public:
     Ant::ButtonShape buttonShape() const;
     void setButtonShape(Ant::ButtonShape shape);
 
+    bool autoInsertSpace() const;
+    void setAutoInsertSpace(bool enabled);
     bool isLoading() const;
     void setLoading(bool loading);
     bool isDanger() const;
@@ -66,6 +72,7 @@ Q_SIGNALS:
     void sizeChanged(Ant::Size size);
     void buttonSizeChanged(Ant::Size size);
     void buttonShapeChanged(Ant::ButtonShape shape);
+    void autoInsertSpaceChanged(bool enabled);
     void loadingChanged(bool loading);
     void dangerChanged(bool danger);
     void ghostChanged(bool ghost);
@@ -75,10 +82,11 @@ Q_SIGNALS:
     void iconPlacementChanged(Ant::IconPlacement placement);
 
 protected:
+    bool event(QEvent* event) override;
     void enterEvent(AntEnterEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
-    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
@@ -88,6 +96,8 @@ protected:
     bool hitButton(const QPoint& pos) const override;
 
 private:
+    friend class AntButtonStyle;
+
     struct Metrics
     {
         int height = 32;
@@ -99,9 +109,13 @@ private:
 
     Metrics metrics() const;
     int cornerRadius(const Metrics& metrics) const;
-    QRectF contentRect(const Metrics& metrics) const;
+    QString displayText() const;
+    QRectF iconRect(const Metrics& metrics, const QRectF& body, QRectF* textArea = nullptr) const;
+    void setHovered(bool hovered);
+    void animateState();
     QColor waveColor() const;
     void updateCursorState();
+    void updateFocusFrame();
     void updateGeometryFromState(bool notifyGeometry = true);
     QRect spinnerIndicatorRect() const;
     void updateSpinnerRegion();
@@ -116,8 +130,10 @@ private:
     bool m_ghost = false;
     bool m_block = false;
     bool m_hovered = false;
-    bool m_pressed = false;
+    bool m_autoInsertSpace = true;
+    QVariantAnimation m_transition;
     bool m_focusVisible = false;
+    QPointer<AntFocusRing> m_focusRing;
     AntSpinner m_spinner;
     Ant::IconType m_buttonIconType = Ant::IconType::None;
     QColor m_buttonIconColor;

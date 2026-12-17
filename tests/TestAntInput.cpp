@@ -1,4 +1,7 @@
 #include <QCoreApplication>
+#include <QEnterEvent>
+#include <QFocusFrame>
+#include <QFocusEvent>
 #include <QImage>
 #include <QLayout>
 #include <QPainter>
@@ -16,6 +19,11 @@ private slots:
     void propertiesAndSignals();
     void outlinedFrameStaysVisibleAroundLineEdit();
     void performanceCachesAndScopedUpdates();
+    void clearActionAndSearch();
+    void focusedEditorDestruction();
+    void variantColorsAndInsets();
+    void hoverAndFocusStatusColors();
+    void focusRingTracksControl();
 };
 
 namespace
@@ -25,8 +33,9 @@ QImage renderInput(AntInput* input)
     input->ensurePolished();
     input->layout()->activate();
     input->show();
+    QApplication::setActiveWindow(input);
     input->lineEdit()->setFocus(Qt::OtherFocusReason);
-    QCoreApplication::processEvents();
+    QTest::qWait(240);
 
     QImage image(input->QWidget::size(), QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
@@ -34,6 +43,15 @@ QImage renderInput(AntInput* input)
     input->render(&painter, QPoint(), QRegion(), QWidget::DrawChildren);
     input->hide();
     return image;
+}
+
+QColor sampleFrame(AntInput& input, int y)
+{
+    input.layout()->activate();
+    QImage image(input.QWidget::size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    input.render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+    return image.pixelColor(30, y);
 }
 
 bool closeToColor(const QColor& color, const QColor& target)
@@ -242,6 +260,183 @@ void TestAntInput::performanceCachesAndScopedUpdates()
     const int scopedUpdatesBefore = input.property("antInputScopedUpdateCount").toInt();
     input.setStatus(Ant::Status::Error);
     QVERIFY(input.property("antInputScopedUpdateCount").toInt() > scopedUpdatesBefore);
+}
+
+void TestAntInput::focusedEditorDestruction()
+{
+    QWidget root;
+    auto* input = new AntInput(&root);
+    input->setGeometry(12, 12, 200, 32);
+    root.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&root));
+    QApplication::setActiveWindow(&root);
+    input->setFocus(Qt::TabFocusReason);
+    QTRY_VERIFY(input->lineEdit()->hasFocus());
+    QSignalSpy finished(input, &AntInput::editingFinished);
+    QTest::keyClicks(input->lineEdit(), "editing");
+    QPointer<QLineEdit> editor = input->lineEdit();
+    delete input;
+    QVERIFY(!editor);
+    QCOMPARE(finished.count(), 0);
+}
+
+void TestAntInput::clearActionAndSearch()
+{
+    AntInput input;
+    input.setAllowClear(true);
+    input.setSearchMode(true);
+    input.setText(QStringLiteral("query"));
+    input.resize(input.sizeHint());
+    input.show();
+    input.layout()->activate();
+    QCOMPARE(input.focusProxy(), input.lineEdit());
+    QSignalSpy cleared(&input, &AntInput::cleared);
+    QSignalSpy searches(&input, &AntInput::searchTriggered);
+    QSignalSpy changes(&input, &AntInput::textChanged);
+    QVERIFY(input.clearButtonRect().isValid());
+    input.setReadOnly(true);
+    QVERIFY(!input.clearButtonRect().isValid());
+    input.lineEdit()->setReadOnly(false);
+    QVERIFY(input.clearButtonRect().isValid());
+    input.setDisabled(true);
+    QVERIFY(!input.clearButtonRect().isValid());
+    input.setEnabled(true);
+    input.layout()->activate();
+    auto* button = qobject_cast<QToolButton*>(input.childAt(input.clearButtonRect().center()));
+    QVERIFY(button);
+    QTest::mouseClick(button, Qt::LeftButton);
+    QVERIFY(input.text().isEmpty());
+    QVERIFY(!input.clearButtonRect().isValid());
+    QCOMPARE(cleared.count(), 1);
+    QCOMPARE(changes.count(), 1);
+    QCOMPARE(searches.count(), 1);
+    QCOMPARE(searches.at(0).at(0).toString(), QString());
+    QCOMPARE(input.focusWidget(), input.lineEdit());
+
+    input.setText(QStringLiteral("programmatic"));
+    input.clear();
+    QCOMPARE(cleared.count(), 1);
+    QCOMPARE(searches.count(), 1);
+}
+
+void TestAntInput::variantColorsAndInsets()
+{
+    AntInput input;
+    const auto& token = antTheme->tokens();
+    input.resize(input.sizeHint());
+    input.ensurePolished();
+    for (auto size : {Ant::Size::Small, Ant::Size::Middle, Ant::Size::Large})
+    {
+        input.setSize(size);
+        input.layout()->activate();
+        const int inset = size == Ant::Size::Small ? token.paddingXS : token.paddingSM;
+        QCOMPARE(input.lineEdit()->x() + 2, inset);
+        QCOMPARE(input.lineEdit()->font().pixelSize(), size == Ant::Size::Large ? token.fontSizeLG : token.fontSize);
+    }
+
+    input.setVariant(Ant::Variant::Filled);
+    QCOMPARE(sampleFrame(input, 4), token.colorFillTertiary);
+    input.setStatus(Ant::Status::Warning);
+    QCOMPARE(sampleFrame(input, 4), token.colorWarningBg);
+    QCOMPARE(input.lineEdit()->palette().color(QPalette::Text), token.colorWarning);
+    input.setStatus(Ant::Status::Error);
+    QCOMPARE(sampleFrame(input, 4), token.colorErrorBg);
+    input.setDisabled(true);
+    QCOMPARE(sampleFrame(input, 4), token.colorBgContainerDisabled);
+    QCOMPARE(sampleFrame(input, 0), token.colorBorderDisabled);
+    input.setVariant(Ant::Variant::Borderless);
+    QCOMPARE(sampleFrame(input, 4).alpha(), 0);
+    QCOMPARE(input.lineEdit()->palette().color(QPalette::Disabled, QPalette::Text), token.colorError);
+    input.setVariant(Ant::Variant::Underlined);
+    QCOMPARE(sampleFrame(input, 4), token.colorBgContainer);
+    QCOMPARE(sampleFrame(input, input.height() - 1), token.colorError);
+    input.setVariant(Ant::Variant::Outlined);
+    QCOMPARE(sampleFrame(input, 0), token.colorError);
+    QCOMPARE(sampleFrame(input, 4), token.colorBgContainerDisabled);
+    input.setEnabled(true);
+    QCOMPARE(input.lineEdit()->palette().color(QPalette::Text), token.colorText);
+    QCOMPARE(sampleFrame(input, 0), token.colorError);
+}
+
+void TestAntInput::hoverAndFocusStatusColors()
+{
+    struct RestoreTheme
+    {
+        Ant::ThemeMode mode = antTheme->themeMode();
+        ~RestoreTheme() { antTheme->setThemeMode(mode); }
+    } restore;
+
+    AntInput input;
+    input.resize(input.sizeHint());
+    input.ensurePolished();
+    input.layout()->activate();
+    QEnterEvent enter(QPointF(4, 4), QPointF(4, 4), QPointF(4, 4));
+    QCoreApplication::sendEvent(&input, &enter);
+    QVERIFY(input.isInputHovered());
+
+    for (auto mode : {Ant::ThemeMode::Default, Ant::ThemeMode::Dark})
+    {
+        antTheme->setThemeMode(mode);
+        const bool dark = mode == Ant::ThemeMode::Dark;
+        const auto& token = antTheme->tokens();
+        input.setVariant(Ant::Variant::Outlined);
+        input.setStatus(Ant::Status::Normal);
+        QCOMPARE(sampleFrame(input, 0), token.colorPrimaryHover);
+        input.setStatus(Ant::Status::Error);
+        QCOMPARE(sampleFrame(input, 0), QColor(dark ? "#7e2e2f" : "#ffa39e"));
+        input.setVariant(Ant::Variant::Underlined);
+        QCOMPARE(sampleFrame(input, input.height() - 1), token.colorErrorBorderHover);
+        input.setVariant(Ant::Variant::Filled);
+        QCOMPARE(sampleFrame(input, 4), QColor(dark ? "#451d1f" : "#fff1f0"));
+        input.setStatus(Ant::Status::Warning);
+        QCOMPARE(sampleFrame(input, 4), QColor(dark ? "#443111" : "#fff1b8"));
+
+        QFocusEvent focusIn(QEvent::FocusIn, Qt::TabFocusReason);
+        QCoreApplication::sendEvent(input.lineEdit(), &focusIn);
+        QVERIFY(input.isInputFocused());
+        QCOMPARE(sampleFrame(input, 4), token.colorBgContainer);
+        QCOMPARE(sampleFrame(input, 0), token.colorWarning);
+        input.setVariant(Ant::Variant::Borderless);
+        QCOMPARE(sampleFrame(input, 0), token.colorWarning);
+        input.setVariant(Ant::Variant::Outlined);
+        input.setStatus(Ant::Status::Error);
+        QCOMPARE(sampleFrame(input, 0), token.colorError);
+        QFocusEvent focusOut(QEvent::FocusOut, Qt::TabFocusReason);
+        QCoreApplication::sendEvent(input.lineEdit(), &focusOut);
+        QCOMPARE(sampleFrame(input, 0), token.colorErrorBorderHover);
+    }
+}
+
+void TestAntInput::focusRingTracksControl()
+{
+    QWidget host;
+    host.resize(320, 120);
+    auto* input = new AntInput(&host);
+    input->setGeometry(20, 20, 180, input->sizeHint().height());
+    host.show();
+    QFocusEvent focusIn(QEvent::FocusIn, Qt::TabFocusReason);
+    QCoreApplication::sendEvent(input->lineEdit(), &focusIn);
+    const int margin = antTheme->tokens().controlOutlineWidth;
+    QPointer<QFocusFrame> ring;
+    for (auto* frame : host.findChildren<QFocusFrame*>())
+        if (frame->widget() == input)
+            ring = frame;
+    QVERIFY(ring);
+    QVERIFY(ring->testAttribute(Qt::WA_TransparentForMouseEvents));
+    QCOMPARE(ring->geometry(), input->geometry().adjusted(-margin, -margin, margin, margin));
+    input->move(32, 35);
+    input->resize(225, input->height());
+    QCOMPARE(ring->geometry(), input->geometry().adjusted(-margin, -margin, margin, margin));
+    input->setStatus(Ant::Status::Warning);
+    input->setVariant(Ant::Variant::Filled);
+    QVERIFY(!ring->isVisible());
+    input->setVariant(Ant::Variant::Outlined);
+    QCOMPARE(ring->widget(), input);
+    QFocusEvent focusOut(QEvent::FocusOut, Qt::TabFocusReason);
+    QCoreApplication::sendEvent(input->lineEdit(), &focusOut);
+    QVERIFY(!ring->isVisible());
+    delete input;
+    QVERIFY(!ring);
 }
 
 QTEST_MAIN(TestAntInput)

@@ -73,6 +73,8 @@
 #include "widgets/AntInputNumber.h"
 #include "widgets/AntLayout.h"
 #include "widgets/AntList.h"
+#include "widgets/AntListy.h"
+#include "widgets/AntBorderBeam.h"
 #include "widgets/AntLog.h"
 #include "widgets/AntMasonry.h"
 #include "widgets/AntMentions.h"
@@ -208,7 +210,8 @@ QSet<QString> publicWidgetHeaders()
     for (const QFileInfo& file : files)
     {
         const QString baseName = file.completeBaseName();
-        if (baseName == QStringLiteral("AntSelectPopup") || aliases.contains(baseName))
+        if (file.fileName().endsWith(QStringLiteral("_p.h")) || baseName == QStringLiteral("AntSelectPopup")
+            || aliases.contains(baseName))
         {
             continue;
         }
@@ -1317,6 +1320,22 @@ QWidget* makeDataDisplayScene()
     return surface;
 }
 
+QWidget* makeGroupedListScene()
+{
+    QWidget* surface = makeSurface();
+    auto* layout = makeVBox(surface);
+    auto* beam = new AntBorderBeam(surface);
+    beam->setRunning(false); // Freeze the beam at the same phase for each Qt version.
+    auto* list = new AntListy(beam);
+    list->setGroupingEnabled(true);
+    list->addItem(QStringLiteral("Alpha"), QStringLiteral("Projects"));
+    list->addItem(QStringLiteral("Beta"), QStringLiteral("Projects"));
+    list->addItem(QStringLiteral("Gamma"), QStringLiteral("Archive"));
+    beam->setContentWidget(list);
+    layout->addWidget(beam);
+    return surface;
+}
+
 QWidget* makeTreeScene()
 {
     auto* tree = new AntTree;
@@ -1989,6 +2008,8 @@ QList<Scene> scenes()
          18.0, 0.42, prepareAcceptanceStateMatrixScene},
         {QStringLiteral("data-display"), QSize(820, 224), makeDataDisplayScene,
          {QStringLiteral("AntList"), QStringLiteral("AntTable")}, 16.0, 0.36},
+        {QStringLiteral("grouped-list"), QSize(360, 266), makeGroupedListScene,
+         {QStringLiteral("AntListy"), QStringLiteral("AntBorderBeam")}, 16.0, 0.36},
         {QStringLiteral("tree"), QSize(260, 150), makeTreeScene,
          {QStringLiteral("AntTree")}, 10.0, 0.28},
         {QStringLiteral("scroll-carousel"), QSize(720, 210), makeScrollAndCarouselScene,
@@ -2077,7 +2098,9 @@ void renderIntersectingTopLevelOverlays(QWidget* root, QPainter* painter)
         }
 
         const QPoint offset = overlayGlobalRect.topLeft() - rootGlobalRect.topLeft();
-        QImage overlayImage(overlay->size(), QImage::Format_ARGB32_Premultiplied);
+        const qreal dpr = painter->device()->devicePixelRatioF();
+        QImage overlayImage(overlay->size() * dpr, QImage::Format_ARGB32_Premultiplied);
+        overlayImage.setDevicePixelRatio(dpr);
         overlayImage.fill(Qt::transparent);
         {
             QPainter overlayPainter(&overlayImage);
@@ -2112,7 +2135,10 @@ QImage renderScene(QWidget* widget, const QSize& size, const std::function<void(
         QCoreApplication::processEvents();
     }
 
-    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    // A 1x paint device would silently flatten the entire scaling matrix.
+    const qreal dpr = widget->devicePixelRatioF();
+    QImage image(size * dpr, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(dpr);
     image.fill(Qt::transparent);
     {
         QPainter painter(&image);
@@ -2391,5 +2417,11 @@ void TestAntQtVersionVisualParity::criticalWidgetScenesMatchQtBaseline()
     writeComparisonManifest(exportDir, baselineDir, comparisons);
 }
 
-QTEST_MAIN(TestAntQtVersionVisualParity)
+int main(int argc, char** argv)
+{
+    AntDesign::configureHighDpi();
+    QApplication app(argc, argv);
+    TestAntQtVersionVisualParity test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "TestAntQtVersionVisualParity.moc"

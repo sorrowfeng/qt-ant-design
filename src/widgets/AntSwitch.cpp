@@ -1,18 +1,20 @@
 #include "AntSwitch.h"
 
 #include <QFontMetrics>
+#include <QFocusEvent>
 #include <QHideEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QSizePolicy>
-#include <QTimer>
+#include <QVariantAnimation>
 
 #include <algorithm>
 #include <cmath>
 
 #include "../styles/AntSwitchStyle.h"
+#include "core/AntFocusRing_p.h"
 #include "core/AntTheme.h"
 #include "core/AntThemeRefresh_p.h"
 #include "core/AntWave.h"
@@ -21,19 +23,35 @@ AntSwitch::AntSwitch(QWidget* parent)
     : QWidget(parent)
 {
     setAttribute(Qt::WA_Hover, true);
+    setAttribute(Qt::WA_MacShowFocusRect, false);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setCursor(Qt::PointingHandCursor);
     setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
 
+    // Switch uses motionDurationMid and CSS ease-in-out for the handle and text.
+    constexpr int duration = 200;
+    QEasingCurve easeInOut(QEasingCurve::BezierSpline);
+    easeInOut.addCubicBezierSegment({0.42, 0.0}, {0.58, 1.0}, {1.0, 1.0});
     m_progressAnimation = new QPropertyAnimation(this, "handleProgress", this);
-    m_progressAnimation->setDuration(180);
-    m_progressAnimation->setEasingCurve(QEasingCurve::InOutSine);
-
     m_stretchAnimation = new QPropertyAnimation(this, "handleStretch", this);
-    m_stretchAnimation->setDuration(120);
-    m_stretchAnimation->setEasingCurve(QEasingCurve::InOutSine);
+    for (auto* animation : {m_progressAnimation, m_stretchAnimation})
+    {
+        animation->setDuration(duration);
+        animation->setEasingCurve(easeInOut);
+    }
+    m_hoverAnimation = new QVariantAnimation(this);
+    m_hoverAnimation->setDuration(duration);
+    QEasingCurve ease(QEasingCurve::BezierSpline);
+    ease.addCubicBezierSegment({0.25, 0.1}, {0.25, 1.0}, {1.0, 1.0});
+    m_hoverAnimation->setEasingCurve(ease);
+    connect(m_hoverAnimation, &QVariantAnimation::valueChanged, this, [this]() {
+        updateSwitchRegion(switchTrackDirtyRect(), QStringLiteral("hover"));
+    });
 
+    m_loadingSpinner.setInterval(16);
+    m_loadingSpinner.setStep(3);
+    m_loadingSpinner.setPrecise(true);
     connect(&m_loadingSpinner, &AntSpinner::ticked, this, [this]() {
         ++m_loadingRegionUpdateCount;
         updateSwitchRegion(switchLoadingDirtyRect(), QStringLiteral("loading"));
@@ -98,8 +116,14 @@ void AntSwitch::setLoading(bool loading)
     }
 
     m_loading = loading;
+    if (loading)
+    {
+        cancelPress();
+    }
     updateLoadingTimerState();
-    setCursor(isEnabled() && !m_loading ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    updateFocusFrame();
+    setCursor(isEnabled() && !m_loading ? Qt::PointingHandCursor : Qt::ForbiddenCursor);
+    animateHover();
     updateSwitchRegion(switchTrackDirtyRect(), QStringLiteral("loading"));
     Q_EMIT loadingChanged(m_loading);
 }
@@ -147,7 +171,8 @@ void AntSwitch::setHandleProgress(qreal progress)
 
     m_handleProgress = nextProgress;
     ++m_handleRegionUpdateCount;
-    updateSwitchRegion(switchHandleDirtyRect(oldProgress, m_handleStretch), QStringLiteral("handle"));
+    // The complete track changes color as the handle moves.
+    updateSwitchRegion(switchTrackDirtyRect(), QStringLiteral("handle"));
 }
 
 qreal AntSwitch::handleStretch() const { return m_handleStretch; }
@@ -185,7 +210,7 @@ QSize AntSwitch::minimumSizeHint() const
 void AntSwitch::enterEvent(AntEnterEvent* event)
 {
     m_hovered = true;
-    updateSwitchRegion(switchTrackDirtyRect(), QStringLiteral("hover"));
+    animateHover();
     QWidget::enterEvent(event);
 }
 
@@ -204,7 +229,7 @@ void AntSwitch::leaveEvent(QEvent* event)
     {
         animateStretch(0.0);
     }
-    updateSwitchRegion(switchTrackDirtyRect(), QStringLiteral("hover"));
+    animateHover();
     QWidget::leaveEvent(event);
 }
 
@@ -213,6 +238,9 @@ void AntSwitch::mousePressEvent(QMouseEvent* event)
     if (event->button() == Qt::LeftButton && isEnabled() && !m_loading)
     {
         m_pressed = true;
+        m_focusVisible = false;
+        updateFocusFrame();
+        update();
         animateStretch(1.0);
         event->accept();
         return;
@@ -226,7 +254,7 @@ void AntSwitch::mouseReleaseEvent(QMouseEvent* event)
     {
         m_pressed = false;
         animateStretch(0.0);
-        if (rect().contains(event->pos()))
+        if (isEnabled() && !m_loading && rect().contains(event->pos()))
         {
             setChecked(!m_checked);
             const auto& cache = layoutCache();
@@ -246,8 +274,19 @@ void AntSwitch::changeEvent(QEvent* event)
 {
     if (event->type() == QEvent::EnabledChange)
     {
-        setCursor(isEnabled() && !m_loading ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        if (!isEnabled())
+        {
+            cancelPress();
+        }
+        setCursor(isEnabled() && !m_loading ? Qt::PointingHandCursor : Qt::ForbiddenCursor);
+        animateHover();
+        updateFocusFrame();
         updateSwitchRegion(switchTrackDirtyRect(), QStringLiteral("enabled"));
+    }
+    else if (event->type() == QEvent::LayoutDirectionChange)
+    {
+        invalidateLayoutCache();
+        updateSwitchRegion(switchTrackDirtyRect(), QStringLiteral("direction"));
     }
     else if (event->type() == QEvent::FontChange)
     {
@@ -259,32 +298,73 @@ void AntSwitch::changeEvent(QEvent* event)
 
 void AntSwitch::keyPressEvent(QKeyEvent* event)
 {
-    if ((event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && isEnabled() && !m_loading)
+    const int key = event->key();
+    const bool directional = key == Qt::Key_Left || key == Qt::Key_Right;
+    if (isEnabled() && !m_loading &&
+        (directional || key == Qt::Key_Space || key == Qt::Key_Return || key == Qt::Key_Enter))
     {
-        setChecked(!m_checked);
-        Q_EMIT clicked(m_checked);
         event->accept();
+        m_focusVisible = true;
+        updateFocusFrame();
+        update();
+        if (directional)
+        {
+            // rc-switch maps left to off and right to on, including RTL.
+            // Directional changes only dispatch onChange, never onClick.
+            setChecked(key == Qt::Key_Right);
+        }
+        else if (!event->isAutoRepeat() || key != Qt::Key_Space)
+        {
+            setChecked(!m_checked);
+            Q_EMIT clicked(m_checked);
+        }
         return;
     }
     QWidget::keyPressEvent(event);
+}
+
+void AntSwitch::focusInEvent(QFocusEvent* event)
+{
+    m_focusVisible = event->reason() == Qt::TabFocusReason
+        || event->reason() == Qt::BacktabFocusReason
+        || event->reason() == Qt::ShortcutFocusReason;
+    QWidget::focusInEvent(event);
+    updateFocusFrame();
+    update();
+}
+
+void AntSwitch::focusOutEvent(QFocusEvent* event)
+{
+    m_focusVisible = false;
+    QWidget::focusOutEvent(event);
+    updateFocusFrame();
+    update();
 }
 
 void AntSwitch::showEvent(QShowEvent* event)
 {
     updateLoadingTimerState();
     QWidget::showEvent(event);
+    updateFocusFrame();
 }
 
 void AntSwitch::hideEvent(QHideEvent* event)
 {
+    cancelPress();
+    m_progressAnimation->stop();
+    setHandleProgress(m_checked ? 1.0 : 0.0);
+    m_hovered = false;
+    animateHover();
     updateLoadingTimerState();
     QWidget::hideEvent(event);
+    updateFocusFrame();
 }
 
 void AntSwitch::resizeEvent(QResizeEvent* event)
 {
     invalidateLayoutCache();
     QWidget::resizeEvent(event);
+    updateFocusFrame();
 }
 
 AntSwitch::Metrics AntSwitch::metrics() const
@@ -328,7 +408,7 @@ AntSwitch::Metrics AntSwitch::metrics() const
     const int labelWidth = std::max(fm.horizontalAdvance(m_checkedText), fm.horizontalAdvance(m_uncheckedText));
     if (labelWidth > 0)
     {
-        m.trackMinWidth = std::max(m.trackMinWidth, labelWidth + m.handleSize + m.trackPadding * 8);
+        m.trackMinWidth = std::max(m.trackMinWidth, labelWidth + m.innerMinMargin + m.innerMaxMargin);
     }
 
     ++m_metricsResolveCount;
@@ -387,14 +467,9 @@ QRectF AntSwitch::handleRectForState(const LayoutCache& cache, qreal progress, q
     const Metrics& m = cache.metrics;
     const QRectF& track = cache.trackRect;
     const qreal left = track.left() + m.trackPadding;
-    const qreal right = track.right() - m.trackPadding - m.handleSize;
-    qreal x = left + (right - left) * std::clamp(progress, 0.0, 1.0);
-    const qreal width = m.handleSize + m.trackPadding * 2 * std::clamp(stretch, 0.0, 1.0);
-
-    if (m_checked)
-    {
-        x -= m.trackPadding * 2 * std::clamp(stretch, 0.0, 1.0);
-    }
+    const qreal width = m.handleSize * (1.0 + 0.30 * stretch);
+    const qreal travel = track.width() - 2 * m.trackPadding - width;
+    const qreal x = left + travel * (isRightToLeft() ? 1.0 - progress : progress);
 
     return QRectF(x, track.top() + m.trackPadding, width, m.handleSize);
 }
@@ -457,6 +532,18 @@ void AntSwitch::updateLoadingTimerState()
     setProperty("antSwitchLoadingTimerActive", m_loadingSpinner.isRunning());
 }
 
+void AntSwitch::updateFocusFrame()
+{
+    const bool focused = m_focusVisible && hasFocus() && !m_loading;
+    if (!focused && !m_focusRing)
+    {
+        return;
+    }
+    const auto& cache = layoutCache();
+    AntFocusRing::syncButton(m_focusRing, this, focused, cache.metrics.trackHeight / 2,
+                             Qt::transparent, cache.trackRect);
+}
+
 void AntSwitch::syncSwitchPerfCounters() const
 {
     auto* self = const_cast<AntSwitch*>(this);
@@ -472,9 +559,39 @@ void AntSwitch::syncSwitchPerfCounters() const
 void AntSwitch::animateToChecked(bool checked)
 {
     m_progressAnimation->stop();
+    if (!isVisible())
+    {
+        setHandleProgress(checked ? 1.0 : 0.0);
+        return;
+    }
     m_progressAnimation->setStartValue(m_handleProgress);
     m_progressAnimation->setEndValue(checked ? 1.0 : 0.0);
     m_progressAnimation->start();
+}
+
+void AntSwitch::animateHover()
+{
+    const qreal target = m_hovered && isEnabled() && !m_loading ? 1.0 : 0.0;
+    const qreal start = m_hoverAnimation->currentValue().toReal();
+    m_hoverAnimation->stop();
+    if (start == target)
+    {
+        return;
+    }
+    m_hoverAnimation->setStartValue(start);
+    m_hoverAnimation->setEndValue(target);
+    m_hoverAnimation->start();
+    if (!isVisible() || !isEnabled() || m_loading)
+    {
+        m_hoverAnimation->setCurrentTime(m_hoverAnimation->duration());
+    }
+}
+
+void AntSwitch::cancelPress()
+{
+    m_pressed = false;
+    m_stretchAnimation->stop();
+    setHandleStretch(0.0);
 }
 
 void AntSwitch::animateStretch(qreal endValue)
@@ -498,4 +615,5 @@ void AntSwitch::updateGeometryFromState(bool notifyGeometry)
             updateGeometry();
         }
     }
+    updateFocusFrame();
 }

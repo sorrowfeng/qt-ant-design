@@ -10,6 +10,7 @@
 
 #include "core/AntTypes.h"
 
+namespace AntFeedbackOverlay { class Backdrop; }
 class QAbstractButton;
 class QEvent;
 class QKeyEvent;
@@ -27,13 +28,17 @@ class QT_ANT_DESIGN_EXPORT AntDrawer : public QWidget
     Q_PROPERTY(int drawerWidth READ drawerWidth WRITE setDrawerWidth NOTIFY drawerWidthChanged)
     Q_PROPERTY(int drawerHeight READ drawerHeight WRITE setDrawerHeight NOTIFY drawerHeightChanged)
     Q_PROPERTY(bool closable READ isClosable WRITE setClosable NOTIFY closableChanged)
+    Q_PROPERTY(bool keyboard READ keyboard WRITE setKeyboard NOTIFY keyboardChanged)
     Q_PROPERTY(bool maskClosable READ isMaskClosable WRITE setMaskClosable NOTIFY maskClosableChanged)
     Q_PROPERTY(Ant::MaskConfig mask READ mask WRITE setMask NOTIFY maskChanged)
     Q_PROPERTY(bool open READ isOpen WRITE setOpen NOTIFY openChanged)
 
 public:
     explicit AntDrawer(QWidget* parent = nullptr);
+    ~AntDrawer() override;
 
+    bool keyboard() const { return m_keyboard; }
+    void setKeyboard(bool enabled);
     QString title() const;
     void setTitle(const QString& title);
 
@@ -76,6 +81,7 @@ Q_SIGNALS:
     void drawerWidthChanged(int width);
     void drawerHeightChanged(int height);
     void closableChanged(bool closable);
+    void keyboardChanged(bool enabled);
     void maskClosableChanged(bool closable);
     void maskChanged(const Ant::MaskConfig& mask);
     void openChanged(bool open);
@@ -84,12 +90,15 @@ Q_SIGNALS:
     void aboutToClose();
 
 protected:
+    bool focusNextPrevChild(bool next) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     class DrawerPanel;
@@ -105,6 +114,8 @@ private:
         QRect startGeometry;
     };
 
+    friend class AntDrawerStyle;
+    void refreshBackdrop();
     void ensureHostWidget();
     void releaseHostWidget();
     void syncTheme();
@@ -128,6 +139,10 @@ private:
     int m_drawerWidth = 378;
     int m_drawerHeight = 378;
     bool m_closable = true;
+    bool m_keyboard = true;
+    QPointer<QWidget> m_previousFocus;
+    AntFeedbackOverlay::Backdrop* m_backdrop = nullptr;
+    bool m_maskPressed = false;
     bool m_maskClosable = true;
     Ant::MaskConfig m_mask;
     bool m_open = false;

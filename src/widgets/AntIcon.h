@@ -100,8 +100,6 @@ protected:
     void hideEvent(QHideEvent* event) override;
 
 private:
-    QColor effectivePrimaryColor() const;
-    QColor effectiveSecondaryColor() const;
     void updateTimerState();
 
     Ant::IconType m_iconType = Ant::IconType::None;

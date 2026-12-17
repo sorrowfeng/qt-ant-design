@@ -1,8 +1,8 @@
 # Ant Design 上游移植待办
 
-> 生成日期：2026-08-29（dev 分支）
-> 上游基线：`antd@6.6.2`、`@ant-design/icons@6.3.2`、`@ant-design/icons-svg@4.5.0`
-> 当前仓库：`v0.1.2`，91 个公开组件（70/70 Ant Design 标准组件 + v6 新增 `AntBorderBeam`/`AntListy`），内置 `@ant-design/icons-svg@4.5.0` 共 848 个 SVG
+> 2026-12-18 更新。先阅读 [Ant Design 6.7.4 对照评审与验证结果](antd-6.7-review.md)。下文保留 2026-08-29 的迁移记录。
+> 原始基线：`antd@6.6.2`、`@ant-design/icons@6.3.2`、`@ant-design/icons-svg@4.5.0`
+> 当前仓库：`v0.1.3`，91 个公开组件（70/70 Ant Design 标准组件 + v6 新增 `AntBorderBeam`/`AntListy`），内置 `@ant-design/icons-svg@4.5.0` 共 848 个 SVG
 > 参考来源：<https://github.com/ant-design/ant-design>（master）、<https://github.com/ant-design/ant-design-icons>、<https://ant.design/docs/react/migration-v6-cn>
 
 ## 一、新增组件（上游有、本仓库没有）
@@ -25,28 +25,28 @@
 
 v6 做了一批 API 统一（详见上游 migration-v6 文档）。本仓库是 Qt 移植，不照搬破坏式改名，新 API 对齐 v6 收敛形态、旧 API 保留别名：
 
-- [x] `variant` 统一变体语义：`AntCard` / `AntDescriptions` 已提供 `variant`（Outlined/Borderless），`bordered` 保留为兼容别名——已完成（2026-08-29，dev）；其余控件的 `bordered` 混用盘点待后续
-- [ ] `items` 驱动取代 children 组装：Breadcrumb/Anchor/Menu/Dropdown/Steps 在上游均为 `items` 数组驱动；本仓库保留现有 add 式 API 的同时，可提供 `setItems()` 批量入口
+- [x] Card、Descriptions 提供 `variant`，`bordered` 保留为兼容别名。其余公开 `bordered` 属性位于 Collapse、List、QRCode 和 Table，控制边框显示。
+- [x] Breadcrumb、Anchor、Menu、Dropdown、Steps 支持 `setItems()` 批量更新，保留逐项添加接口。
 - [x] `iconPlacement`（start/end）取代 `iconPosition`：`Ant::IconPlacement` + `AntButton::iconPlacement` 已实现——已完成（2026-08-29，dev）
 - [x] `Space.Compact` 取代 `Button.Group`：`AntSpace::compact` 已实现（零间距拼接）——已完成（2026-08-29，dev）
-- [ ] `Avatar.Group` 的 `maxCount` 在上游收敛为 `max={{ count, style, popover }}` 对象式配置——本仓库 Qt API 保持 `maxCount`，记录差异不迁移
-- [ ] `size="default"` 在上游改名为 `size="medium"`——本仓库使用 `Ant::Size` 枚举，无字符串尺寸名，无需迁移
-- [ ] 弹层 API 统一：`popupMatchSelectWidth` / `popupRender` / `onOpenChange`——本仓库新增弹层组件时直接采用 popup 系命名
+- `Avatar.Group` 的 `maxCount` 在上游收敛为 `max={{ count, style, popover }}` 对象式配置——本仓库 Qt API 保持 `maxCount`，记录差异不迁移
+- `size="default"` 在上游改名为 `size="medium"`——本仓库使用 `Ant::Size` 枚举，无字符串尺寸名，无需迁移
+- [x] Select 支持 `popupMatchSelectWidth`、`popupWidth`、`openChanged`。通过 `setPopupFooterWidget()` 自定义弹层底部，范围小于 React 的 `popupRender`。
 
 ## 四、主题与定制能力
 
 - [x] **组件级 token 覆盖**：`AntTheme::setComponentToken(component, token, value)` / `componentToken()` / `clearComponentTokens()` 已实现，修改触发 themeAboutToChange/themeChanged 生命周期；首个消费端为 `AntButton` 的 `Button.borderRadius` 覆盖——已完成（2026-08-29，dev）；其余样式类按需逐步接入。`Card.headerHeight` / `Card.headerHeightSM` 已接入 `AntCard`（2026-08-31，dev），覆盖头部高度并随基础字号/compact 密度自动推导（antd 6.6.2 公式 56/38）
 - [x] **紧凑算法（compactAlgorithm）**：`Ant::ThemeDensity::{Default, Compact}`，`AntTheme::applyConfiguration` 第五参密度、`AntConfigProvider::density`；compact 下 controlHeight 系 -4、padding/margin 系收缩到 75%——已完成（2026-08-29，dev）
 - [x] **语义化结构定制（semantic DOM）**：Qt 侧落地形态即上述组件级 token 覆盖机制——已完成机制，按组件逐步接入消费端
-- [ ] CSS variables 模式：上游 v6 默认启用 cssVar 实现运行时换肤；本仓库 `AntTheme` 已是运行时 token 切换，无需动作，仅作记录
+- CSS variables 模式：上游 v6 默认启用 cssVar 实现运行时换肤；本仓库 `AntTheme` 已是运行时 token 切换，无需动作，仅作记录
 
 ## 五、其他差距
 
 - [x] **RTL（从右向左）布局**：`AntConfigProvider::direction` 已实现，`apply()` 时写入 `QApplication::setLayoutDirection`——已完成（2026-08-29，dev）；各组件内部 RTL 细节适配待按视觉审计逐步复核
-- [x] **国际化（Locale）**：`AntLocale` 单例（`core/AntLocale.h`）已实现，内置 English / ChineseSimplified 文案表，`languageChanged` 信号驱动；`AntModal` / `AntPopconfirm` 默认按钮文案已接入且未被用户覆盖时跟随切换——已完成首版（2026-08-29，dev）；更多语言包和 Pagination/Table 等消费端待后续扩充
-- [ ] **虚拟滚动**：上游 Table/List/Select/Tree 均支持虚拟滚动；`AntListy` 已具备原生虚拟化，其余列表类组件待复核 `uniformRowHeights` 等性能开关并补齐文档说明
+- [x] **国际化（Locale）**：`AntLocale` 单例（`core/AntLocale.h`）已实现，内置 English / ChineseSimplified 文案表，`languageChanged` 信号驱动；`AntModal` / `AntPopconfirm` 默认按钮文案已接入且未被用户覆盖时跟随切换——已完成首版（2026-08-29，dev）；后续已接入 Pagination、Table 和 Select 的部分内建文案，详见最新评审
+- [x] **大数据列表**使用 Listy 虚拟滚动、Select 复用视口行、Table 可见行绘制及排序键缓存、Tree 扁平缓存。筛选和重建仍需处理全量数据。[万条数据基准](antd-6.7-review.md#万条数据基准) 记录耗时与内存。
 - [x] **Typography editable**：`AntTypography::editable` 已实现（双击进入行内编辑，Enter/失焦提交，Esc 取消，`edited` 信号）——已完成（2026-08-29，dev）
-- [ ] **Ant Design X（AI 组件生态）**：上游独立包 `@ant-design/x`（Bubble、Conversations、Prompts、Sender、ThoughtChain 等 AI 对话组件）；不属于 antd 核心库，如项目要做 AI 桌面应用方向可另行评估
+- **Ant Design X（AI 组件生态）**：上游独立包 `@ant-design/x`（Bubble、Conversations、Prompts、Sender、ThoughtChain 等 AI 对话组件）；不属于 antd 核心库，如项目要做 AI 桌面应用方向可另行评估
 
 ## 维护建议
 

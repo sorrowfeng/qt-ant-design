@@ -1,12 +1,15 @@
 #include "AntTableStyle.h"
 
 #include <QEvent>
+#include <QtMath>
 #include <QFontMetrics>
 #include <QPainter>
 #include <QStyleOption>
 
+#include "core/AntLocale.h"
 #include "core/AntStyleBase.h"
 #include "styles/AntIconPainter.h"
+#include "styles/AntPalette.h"
 #include "widgets/AntTable.h"
 
 AntTableStyle::AntTableStyle(QStyle* style)
@@ -61,120 +64,19 @@ bool AntTableStyle::drawWidget(QWidget* widget, QPaintEvent* event)
 
 namespace
 {
-struct TableMetrics
-{
-    int headerHeight = 40;
-    int rowHeight = 48;
-    int selectionColWidth = 48;
-    int cellHPadding = 12;
-    int cellVPadding = 12;
-    int fontSize = 14;
-    int fontSizeSM = 12;
-};
-
-TableMetrics tableMetrics(Ant::Size size)
-{
-    TableMetrics m;
-    const auto& token = antTheme->tokens();
-    switch (size)
-    {
-    case Ant::Size::Large:
-        m.headerHeight = 64;
-        m.rowHeight = 64;
-        m.cellVPadding = 16;
-        m.fontSize = token.fontSizeLG;
-        m.fontSizeSM = token.fontSize;
-        break;
-    case Ant::Size::Small:
-        m.headerHeight = 32;
-        m.rowHeight = 40;
-        m.cellVPadding = 8;
-        m.fontSize = token.fontSize;
-        m.fontSizeSM = token.fontSizeSM;
-        break;
-    default: // Middle
-        m.headerHeight = 56;
-        m.rowHeight = 56;
-        m.cellVPadding = 16;
-        m.fontSize = token.fontSize;
-        m.fontSizeSM = token.fontSizeSM;
-        break;
-    }
-    return m;
-}
-
-int totalColWidth(const QVector<AntTableColumn>& columns)
-{
-    int w = 0;
-    for (const auto& col : columns)
-    {
-        if (!col.hidden)
-        {
-            w += qMax(col.minWidth, col.width);
-        }
-    }
-    return w;
-}
-
-int calcBodyHeight(const AntTable* table, const TableMetrics& m)
-{
-    const bool hasPagination = table->rowCount() > table->pageSize();
-    const int paginationH = hasPagination ? 48 : 0;
-    return table->height() - m.headerHeight - paginationH;
-}
-
-int pageStart(const AntTable* table)
-{
-    return (table->currentPage() - 1) * table->pageSize();
-}
-
-int pageEnd(const AntTable* table)
-{
-    return qMin(table->currentPage() * table->pageSize(), table->rowCount());
-}
-
-bool isAllPageSelected(const AntTable* table)
-{
-    const int start = pageStart(table);
-    const int end = pageEnd(table);
-    for (int i = start; i < end; ++i)
-    {
-        const AntTableRow row = table->rowAt(i);
-        if (!row.disabled && !row.selected)
-        {
-            return false;
-        }
-    }
-    return start < end;
-}
-
-bool hasAnyPageSelected(const AntTable* table)
-{
-    const int start = pageStart(table);
-    const int end = pageEnd(table);
-    for (int i = start; i < end; ++i)
-    {
-        if (table->rowAt(i).selected)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 void drawCheckbox(QPainter* painter, const QRect& rect, bool checked, bool partial,
                   const QColor& borderColor, const QColor& fillColor, const QColor& checkColor)
 {
     painter->save();
-    const int r = 2;
+    const int r = antTheme->tokens().borderRadiusSM;
 
-    if (checked || partial)
+    if (checked)
     {
         AntStyleBase::drawCrispRoundedRect(painter, rect, Qt::NoPen, fillColor, r, r);
     }
     else
     {
-        AntStyleBase::drawCrispRoundedRect(painter, rect, QPen(borderColor, 1.5), Qt::NoBrush, r, r);
+        AntStyleBase::drawCrispRoundedRect(painter, rect, QPen(borderColor, 1), Qt::NoBrush, r, r);
     }
 
     if (checked)
@@ -187,9 +89,7 @@ void drawCheckbox(QPainter* painter, const QRect& rect, bool checked, bool parti
     }
     else if (partial)
     {
-        painter->setPen(QPen(checkColor, 2, Qt::SolidLine, Qt::RoundCap));
-        const int cy = rect.center().y();
-        painter->drawLine(QPoint(rect.left() + 3, cy), QPoint(rect.right() - 3, cy));
+        painter->fillRect(rect.adjusted(4, 4, -4, -4), fillColor);
     }
 
     painter->restore();
@@ -213,7 +113,7 @@ void drawRadio(QPainter* painter, const QRect& rect, bool checked,
     }
     else
     {
-        painter->setPen(QPen(borderColor, 1.5));
+        painter->setPen(QPen(borderColor, 1));
         painter->setBrush(Qt::NoBrush);
         painter->drawEllipse(circleRect.adjusted(0, 0, -1, -1));
     }
@@ -245,13 +145,13 @@ void AntTableStyle::drawTable(const QStyleOption* option, QPainter* painter, con
     }
 
     const auto& token = antTheme->tokens();
-    const TableMetrics m = tableMetrics(table->tableSize());
-    const QVector<AntTableColumn> columns = table->columns();
+    const auto m = table->metrics();
+    const auto columns = table->columnLayout();
     const bool hasSelection = table->rowSelection() != Ant::TableSelectionMode::None;
     const int selW = hasSelection ? m.selectionColWidth : 0;
-    const int bHeight = calcBodyHeight(table, m);
+    const int bHeight = table->bodyHeight();
     const bool hasPagination = table->rowCount() > table->pageSize();
-    const int totalH = m.headerHeight + bHeight + (hasPagination ? 48 : 0);
+    const int totalH = m.headerHeight + bHeight;
     const int scrollOffset = table->scrollY();
     const int hoveredRow = table->hoveredRow();
 
@@ -263,217 +163,164 @@ void AntTableStyle::drawTable(const QStyleOption* option, QPainter* painter, con
     painter->setBrush(token.colorBgContainer);
     painter->drawRect(option->rect);
 
-    // ─── Header ───
-    const QRect headerRect(0, 0, option->rect.width(), m.headerHeight);
-
-    // Header background
-    painter->setPen(Qt::NoPen);
+    const int start = table->pageStartIndex();
+    const int end = table->pageEndIndex();
+    const auto bodyRect = table->tableBodyRect();
+    const int pad = m.cellHPadding;
+    const int line = token.lineWidth;
+    const int w = option->rect.width();
+    const QFont bodyFont = withPixelSize(painter->font(), m.fontSize, QFont::Normal);
+    const QFont headerFont = withPixelSize(bodyFont, m.fontSize, QFont::DemiBold);
+    const auto separator = [&](int x, int y, int h) {
+        if (x < w)
+            painter->fillRect(QRect(x - line, y, line, h), token.colorBorderSecondary);
+    };
+    const auto text = [&](const QRect& cell, const QString& value, Qt::Alignment align, const QColor& color) {
+        if (cell.width() <= 0)
+            return;
+        painter->setPen(color);
+        painter->drawText(cell, align | Qt::AlignVCenter | Qt::TextSingleLine,
+                          painter->fontMetrics().elidedText(value, Qt::ElideRight, cell.width()));
+    };
+    const auto marker = [&](int y) {
+        return QRect((selW - 16) / 2, y + (m.rowHeight - 16) / 2, 16, 16);
+    };
+    const QRect header(0, 0, w, m.headerHeight);
+    painter->save();
+    painter->setClipRect(header);
     painter->setBrush(token.colorFillQuaternary);
-    painter->drawRect(headerRect);
-
-    // Header bottom border
-    painter->setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-    painter->drawLine(headerRect.bottomLeft(), headerRect.bottomRight());
-
-    // Selection column header
-    if (hasSelection)
-    {
-        const QRect selHeaderRect(0, 0, selW, m.headerHeight);
-        if (table->rowSelection() == Ant::TableSelectionMode::Checkbox)
-        {
-            const QRect cbRect(selHeaderRect.center().x() - 8, selHeaderRect.center().y() - 8, 16, 16);
-            const bool allSelected = isAllPageSelected(table);
-            const bool anySelected = hasAnyPageSelected(table);
-            const bool partial = anySelected && !allSelected;
-            drawCheckbox(painter, cbRect, allSelected, partial,
-                         token.colorBorder, token.colorPrimary, token.colorTextLightSolid);
-        }
-
-        // Separator after selection column
-        painter->setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-        painter->drawLine(QPoint(selW, 4), QPoint(selW, m.headerHeight - 4));
-    }
-
-    // Column headers
-    const QFont headerFont = AntStyleBase::withPixelSize(painter->font(), m.fontSize, QFont::DemiBold);
+    painter->drawRoundedRect(header.adjusted(0, 0, 0, token.borderRadiusLG), token.borderRadiusLG, token.borderRadiusLG);
     painter->setFont(headerFont);
-    const QFontMetrics headerFm(headerFont);
-
-    int colX = selW;
-    for (const auto& col : columns)
+    if (table->rowSelection() == Ant::TableSelectionMode::Checkbox)
     {
-        if (col.hidden)
-        {
+        const auto selection = table->pageSelection();
+        drawCheckbox(painter, marker(0), selection.state == Qt::Checked, selection.state == Qt::PartiallyChecked,
+                     selection.enabled ? token.colorBorder : token.colorBorderDisabled,
+                     token.colorPrimary, token.colorTextLightSolid);
+    }
+    const int sepH = table->isBordered() ? m.headerHeight : qRound(token.fontSize * token.lineHeight);
+    if (hasSelection)
+        separator(selW, (m.headerHeight - sepH) / 2, sepH);
+    if (table->m_hasDetails)
+        separator(table->prefixWidth(), (m.headerHeight - sepH) / 2, sepH);
+    for (const auto& layout : columns)
+    {
+        if (layout.clip.isEmpty())
             continue;
+        const auto& col = table->m_columns.at(layout.index);
+        const QString key = col.key.isEmpty() ? col.dataIndex : col.key;
+        const QRect cell = layout.rect;
+        const bool sorted = col.sorter && table->currentSortColumn() == key
+                            && table->sortOrder() != Ant::TableSortOrder::None;
+        painter->save();
+        painter->setClipRect(layout.clip);
+        if (layout.index == table->m_hoveredHeader && table->m_hoveredFilter)
+        {
+            const int side = layout.filter.width();
+            QRect hit(0, 0, side, side);
+            hit.moveCenter(layout.filter.center());
+            drawCrispRoundedRect(painter, hit, Qt::NoPen, token.colorFillSecondary,
+                                 token.borderRadiusSM, token.borderRadiusSM);
         }
-        const int colW = qMax(col.minWidth, col.width);
-        const Qt::AlignmentFlag hAlign = alignFlag(col.align);
-
+        else if (sorted || layout.index == table->m_hoveredHeader)
+            painter->fillRect(cell, token.colorFillQuaternary);
+        int right = cell.right() + 1 - pad;
+        if (!layout.filter.isEmpty())
+        {
+            const int size = token.fontSizeSM;
+            const qreal dpr = painter->device()->devicePixelRatioF();
+            const QColor color = table->columnFilter(key).isEmpty() ? token.colorTextDisabled : token.colorPrimary;
+            auto filter = AntIcon::renderPixmap(QStringLiteral("FilterFilled"), qCeil(size * dpr), color);
+            filter.setDevicePixelRatio(dpr);
+            painter->drawPixmap(layout.filter.center() - QPoint(size / 2, size / 2), filter);
+            right = layout.filter.left();
+        }
         if (col.sorter)
         {
-            const bool isActive = (table->currentSortColumn() == col.key
-                                   && table->sortOrder() != Ant::TableSortOrder::None);
-            const Ant::TableSortOrder activeOrder = isActive ? table->sortOrder() : Ant::TableSortOrder::None;
-
-            const int arrowW = 10;
-            const int arrowGap = 4;
-            const int titleTextW = headerFm.horizontalAdvance(col.title);
-            int titleStartX;
-            const int arrowX = colX + colW - m.cellHPadding - arrowW;
-
-            if (hAlign == Qt::AlignRight)
+            const int x = right - 6, y = cell.center().y();
+            painter->setPen(Qt::NoPen);
+            for (int dir : {-1, 1})
             {
-                titleStartX = arrowX - arrowGap - titleTextW;
+                const bool active = sorted && (table->sortOrder() == Ant::TableSortOrder::Ascending) == (dir < 0);
+                painter->setBrush(active ? token.colorPrimary : token.colorTextDisabled);
+                painter->drawPolygon(QPolygon() << QPoint(x - 4, y + dir) << QPoint(x, y + 6 * dir)
+                                                << QPoint(x + 4, y + dir));
             }
-            else if (hAlign == Qt::AlignHCenter)
-            {
-                const int totalW = titleTextW + arrowGap + arrowW;
-                titleStartX = colX + (colW - totalW) / 2;
-            }
-            else
-            {
-                titleStartX = colX + m.cellHPadding;
-            }
-
-            // Title text
-            painter->setPen(token.colorText);
-            painter->drawText(QRect(titleStartX, 0, titleTextW, m.headerHeight),
-                              Qt::AlignVCenter | Qt::AlignLeft, col.title);
-
-            // Sort arrows
-            const int arrowH = 8;
-            const int arrowTop = (m.headerHeight - arrowH) / 2;
-
-            // Up arrow
-            {
-                const QRect upRect(arrowX, arrowTop, arrowW, arrowH / 2);
-                const bool upActive = (activeOrder == Ant::TableSortOrder::Ascending);
-                AntIconPainter::drawIcon(*painter,
-                                         Ant::IconType::Up,
-                                         QRectF(upRect).adjusted(1, -1, 1, -1),
-                                         upActive ? token.colorPrimary : token.colorTextTertiary);
-            }
-            // Down arrow
-            {
-                const QRect downRect(arrowX, arrowTop + arrowH / 2, arrowW, arrowH / 2);
-                const bool downActive = (activeOrder == Ant::TableSortOrder::Descending);
-                AntIconPainter::drawIcon(*painter,
-                                         Ant::IconType::Down,
-                                         QRectF(downRect).adjusted(1, 1, 1, 1),
-                                         downActive ? token.colorPrimary : token.colorTextTertiary);
-            }
+            right -= token.padding;
         }
-        else
-        {
-            // Plain title
-            const int textLeft = colX + m.cellHPadding;
-            const int textMaxW = colW - m.cellHPadding * 2;
-            painter->setPen(token.colorText);
-            painter->drawText(QRect(textLeft, 0, textMaxW, m.headerHeight),
-                              Qt::AlignVCenter | hAlign, col.title);
-        }
-
-        // Column separator
-        painter->setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-        painter->drawLine(QPoint(colX + colW, 4), QPoint(colX + colW, m.headerHeight - 4));
-
-        colX += colW;
+        text(QRect(cell.x() + pad, 0, right - cell.x() - pad, m.headerHeight - line),
+             col.title, alignFlag(col.align), token.colorText);
+        separator(cell.right() + 1, (m.headerHeight - sepH) / 2, sepH);
+        painter->restore();
     }
+    painter->fillRect(QRect(0, m.headerHeight - line, w, line), token.colorBorderSecondary);
+    painter->restore();
 
-    // ─── Body ───
-    const QRect bodyRect(0, m.headerHeight, option->rect.width(), bHeight);
     painter->setClipRect(bodyRect);
-
-    // The body font is identical for every row: build it once instead of
-    // reconstructing it for each row inside the paint loop below.
-    const QFont bodyCellFont = AntStyleBase::withPixelSize(painter->font(), m.fontSize, QFont::Normal);
-
-    const int start = pageStart(table);
-    const int end = pageEnd(table);
-
-    for (int i = start; i < end; ++i)
+    painter->setFont(bodyFont);
+    const int focusRow = table->hasFocus() ? table->currentRowIndex() : -1;
+    for (int i = table->rowForOffset(scrollOffset); i < end; ++i)
     {
-        const int localIdx = i - start;
-        const int rowY = m.headerHeight + localIdx * m.rowHeight - scrollOffset;
-
-        // Skip rows outside visible area
-        if (rowY + m.rowHeight <= m.headerHeight || rowY >= m.headerHeight + bHeight)
-        {
-            continue;
-        }
-
-        const QRect rowRect(0, rowY, option->rect.width(), m.rowHeight);
-        const AntTableRow row = table->rowAt(i);
-
-        // Alternating row background (bordered mode)
-        if (table->isBordered() && (localIdx % 2 == 1))
-        {
-            painter->setPen(Qt::NoPen);
-            painter->setBrush(token.colorFillQuaternary);
-            painter->drawRect(rowRect);
-        }
-
-        // Hover background
-        if (i == hoveredRow && !row.disabled)
-        {
-            painter->setPen(Qt::NoPen);
-            painter->setBrush(token.colorFillTertiary);
-            painter->drawRect(rowRect);
-        }
-
-        // Selected row background
+        const int y = m.headerHeight + int(table->rowOffset(i) - scrollOffset);
+        if (y >= bodyRect.bottom() + 1)
+            break;
+        const int h = m.rowHeight;
+        const auto& row = table->m_rows.at(table->sourceRowIndex(i));
+        const auto fg = row.disabled ? token.colorTextDisabled : token.colorText;
+        const QRect band(0, y, w, h);
         if (row.selected)
-        {
-            painter->setPen(Qt::NoPen);
-            painter->setBrush(token.colorPrimaryBg);
-            painter->drawRect(rowRect);
-        }
-
-        // Disabled row text color
-        const QColor textColor = row.disabled ? token.colorTextDisabled : token.colorText;
-
-        // Selection column cell
+            painter->fillRect(band, i == hoveredRow ? AntPalette::mix(token.colorPrimaryBg, token.colorPrimary, 0.10) : token.colorPrimaryBg);
+        else if (i == hoveredRow && !row.disabled)
+            painter->fillRect(band, token.colorFillQuaternary);
         if (hasSelection)
         {
-            const QRect selCellRect(0, rowY, selW, m.rowHeight);
-            const QRect cbRect(selCellRect.center().x() - 8, selCellRect.center().y() - 8, 16, 16);
-
+            const auto border = row.disabled ? token.colorBorderDisabled : token.colorBorder;
+            const auto fill = row.disabled ? token.colorTextDisabled : token.colorPrimary;
             if (table->rowSelection() == Ant::TableSelectionMode::Checkbox)
-            {
-                drawCheckbox(painter, cbRect, row.selected, false,
-                             token.colorBorder, token.colorPrimary, token.colorTextLightSolid);
-            }
-            else if (table->rowSelection() == Ant::TableSelectionMode::Radio)
-            {
-                drawRadio(painter, cbRect, row.selected,
-                          token.colorBorder, token.colorPrimary, token.colorPrimary);
-            }
+                drawCheckbox(painter, marker(y), row.selected, false, border, fill, token.colorTextLightSolid);
+            else
+                drawRadio(painter, marker(y), row.selected, border, fill, token.colorTextLightSolid);
+            if (table->isBordered())
+                separator(selW, y, h);
         }
-
-        // Data cells
-        int cellX = selW;
-        painter->setFont(bodyCellFont);
-
-        for (const auto& col : columns)
+        if (!row.expandedText.isEmpty())
         {
-            if (col.hidden)
-            {
-                continue;
-            }
-            const int colW = qMax(col.minWidth, col.width);
-            const QRect cellRect(cellX + m.cellHPadding, rowY, colW - m.cellHPadding * 2, m.rowHeight);
-            const Qt::AlignmentFlag hAlign = alignFlag(col.align);
-
-            painter->setPen(textColor);
-            const QString cellText = row.data.value(col.dataIndex).toString();
-            painter->drawText(cellRect, Qt::AlignVCenter | hAlign, cellText);
-
-            cellX += colW;
+            const QRect toggle(selW + (m.selectionColWidth - 16) / 2, y + (h - 16) / 2, 16, 16);
+            drawCrispRoundedRect(painter, toggle, QPen(token.colorBorder, line), token.colorBgContainer,
+                                 token.borderRadiusSM, token.borderRadiusSM);
+            painter->fillRect(toggle.adjusted(4, 7, -4, -8), fg);
+            if (!row.expanded)
+                painter->fillRect(toggle.adjusted(7, 4, -8, -4), fg);
         }
-
-        // Row bottom border
-        painter->setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-        painter->drawLine(QPoint(0, rowY + m.rowHeight), QPoint(option->rect.width(), rowY + m.rowHeight));
+        if (table->m_hasDetails && table->isBordered())
+            separator(table->prefixWidth(), y, h);
+        for (const auto& layout : columns)
+        {
+            if (layout.clip.isEmpty())
+                continue;
+            const auto& col = table->m_columns.at(layout.index);
+            const QRect cell(layout.rect.x(), y, layout.rect.width(), h);
+            painter->save();
+            painter->setClipRect(QRect(layout.clip.x(), y, layout.clip.width(), h), Qt::IntersectClip);
+            if (!row.selected && i != hoveredRow && table->sortOrder() != Ant::TableSortOrder::None
+                && (col.key.isEmpty() ? col.dataIndex : col.key) == table->currentSortColumn())
+                painter->fillRect(cell, token.colorFillQuaternary);
+            text(cell.adjusted(pad, 0, -pad, -line), row.data.value(col.dataIndex).toString(), alignFlag(col.align), fg);
+            if (table->isBordered())
+                separator(cell.right() + 1, y, h);
+            if (i == focusRow && layout.index == table->currentColumnIndex())
+                drawCrispRoundedRect(painter, cell.adjusted(1, 1, -1, -1), QPen(token.colorPrimary, line),
+                                     Qt::NoBrush, token.borderRadiusSM, token.borderRadiusSM);
+            painter->restore();
+        }
+        painter->fillRect(QRect(0, y + h - line, w, line), token.colorBorderSecondary);
+        if (table->isRowExpanded(i))
+        {
+            const QRect detail(0, y + h, w, h);
+            painter->fillRect(detail, token.colorFillQuaternary);
+            text(detail.adjusted(table->prefixWidth() + pad, 0, -pad, 0), row.expandedText, Qt::AlignLeft, fg);
+            painter->fillRect(QRect(0, y + 2 * h - line, w, line), token.colorBorderSecondary);
+        }
     }
 
     // Empty state
@@ -491,33 +338,15 @@ void AntTableStyle::drawTable(const QStyleOption* option, QPainter* painter, con
         painter->setFont(descFont);
         painter->setPen(token.colorTextSecondary);
         const QRect descRect(0, centerY + imgH / 2 + 8, option->rect.width(), token.fontSize + 8);
-        painter->drawText(descRect, Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("No Data"));
+        painter->drawText(descRect, Qt::AlignHCenter | Qt::AlignTop, antLocale->text(QStringLiteral("Table.emptyText")));
     }
 
     painter->setClipping(false);
 
-    // Vertical column separators in body
-    if (table->isBordered())
-    {
-        painter->setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-        int sepX = selW;
-        for (const auto& col : columns)
-        {
-            if (col.hidden)
-            {
-                continue;
-            }
-            const int colW = qMax(col.minWidth, col.width);
-            painter->drawLine(QPoint(sepX + colW, m.headerHeight),
-                              QPoint(sepX + colW, m.headerHeight + bHeight));
-            sepX += colW;
-        }
-    }
-
     // ─── Pagination ───
     if (hasPagination)
     {
-        const int paginationTop = m.headerHeight + bHeight;
+        const int paginationTop = table->height() - 48;
         const QRect paginationRect(0, paginationTop, option->rect.width(), 48);
 
         // Pagination background
@@ -536,44 +365,30 @@ void AntTableStyle::drawTable(const QStyleOption* option, QPainter* painter, con
         const int startRow = start + 1;
         const int endRow = qMin(end, table->rowCount());
         const int totalRows = table->rowCount();
-        const QString pageText = QString::fromLatin1("Showing %1-%2 of %3")
+        const QString pageText = antLocale->text(QStringLiteral("Table.summary"))
                                      .arg(startRow)
                                      .arg(endRow)
                                      .arg(totalRows);
 
         painter->setPen(token.colorTextSecondary);
-        const QRect textRect(16, paginationTop, 200, 48);
-        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, pageText);
+        const auto buttons = table->pageButtons();
+        const int summaryWidth = buttons.isEmpty() ? paginationRect.width() - 32 : buttons.first().rect.left() - 28;
+        if (summaryWidth >= QFontMetrics(pageFont).horizontalAdvance(pageText))
+            painter->drawText(QRect(16, paginationTop, summaryWidth, 48), Qt::AlignVCenter | Qt::AlignLeft, pageText);
 
-        // Page number buttons
-        const int totalPages = table->totalPages();
-        const int currentPage = table->currentPage();
-        const int btnSize = 32;
-        const int btnGap = 4;
-        const int btnsWidth = totalPages * (btnSize + btnGap) - btnGap;
-        int btnX = option->rect.width() - 16 - btnsWidth;
-
-        for (int p = 1; p <= totalPages; ++p)
+        for (const auto& button : buttons)
         {
-            const QRect btnRect(btnX, paginationTop + (48 - btnSize) / 2, btnSize, btnSize);
-            const bool isCurrent = (p == currentPage);
-
+            const QRect btnRect = button.rect;
+            const bool isCurrent = !button.jump && button.page == table->currentPage();
             if (isCurrent)
             {
-                AntStyleBase::drawCrispRoundedRect(painter, btnRect, Qt::NoPen, token.colorPrimary, token.borderRadiusSM, token.borderRadiusSM);
+                drawCrispRoundedRect(painter, btnRect, QPen(token.colorPrimary, line), Qt::NoBrush,
+                                     token.borderRadius, token.borderRadius);
             }
-            else
-            {
-                AntStyleBase::drawCrispRoundedRect(painter, btnRect,
-                    QPen(token.colorBorderSecondary, token.lineWidth), Qt::NoBrush, token.borderRadiusSM, token.borderRadiusSM);
-            }
-
             const QFont btnFont = AntStyleBase::withPixelSize(painter->font(), m.fontSizeSM, isCurrent ? QFont::DemiBold : QFont::Normal);
             painter->setFont(btnFont);
-            painter->setPen(isCurrent ? token.colorTextLightSolid : token.colorText);
-            painter->drawText(btnRect, Qt::AlignCenter, QString::number(p));
-
-            btnX += btnSize + btnGap;
+            painter->setPen(isCurrent ? token.colorPrimary : token.colorText);
+            painter->drawText(btnRect, Qt::AlignCenter, button.jump ? QStringLiteral("…") : QString::number(button.page));
         }
     }
 
@@ -581,21 +396,12 @@ void AntTableStyle::drawTable(const QStyleOption* option, QPainter* painter, con
     if (table->isLoading())
     {
         const QRect overlayRect(0, 0, option->rect.width(), m.headerHeight + bHeight);
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(QColor(255, 255, 255, 160));
-        painter->drawRect(overlayRect);
-
-        // Spinner arc
-        const int spinnerSize = 32;
-        const QRect spinnerRect(
-            overlayRect.center().x() - spinnerSize / 2,
-            overlayRect.center().y() - spinnerSize / 2,
-            spinnerSize,
-            spinnerSize);
-
-        painter->setPen(QPen(token.colorPrimary, 3, Qt::SolidLine, Qt::RoundCap));
-        painter->setBrush(Qt::NoBrush);
-        painter->drawArc(spinnerRect, 30 * 16, 300 * 16);
+        QColor mask = token.colorBgContainer;
+        mask.setAlphaF(0.65);
+        painter->fillRect(overlayRect, mask);
+        QRect spinner(0, 0, token.controlHeight, token.controlHeight);
+        spinner.moveCenter(overlayRect.center());
+        AntSpinner::drawArc(painter, spinner, token.colorPrimary, table->m_spinner.angle(), 240, 3);
     }
 
     // ─── Outer border ───

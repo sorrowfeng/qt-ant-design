@@ -4,6 +4,7 @@
 #include <QEnterEvent>
 #include <QFontMetrics>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 
+#include "AntFeedbackOverlay_p.h"
 #include "core/AntPopupMotion.h"
 #include "core/AntTheme.h"
 #include "styles/AntNotificationStyle.h"
@@ -25,7 +27,7 @@ namespace
 {
 constexpr int NoticeWidth = 384;
 constexpr int ShadowInset = 18;
-constexpr int NotificationMotionDistance = 24;
+constexpr int NotificationMotionDistance = 64;
 
 bool isTopPlacement(Ant::Placement placement)
 {
@@ -70,28 +72,6 @@ AntPopupMotion::Placement notificationMotionPlacement(Ant::Placement placement)
     return AntPopupMotion::fromPlacement(placement);
 }
 
-void drawShadowLayer(QPainter& painter, const QRectF& card, int blur, qreal yOffset, qreal alpha, qreal radius)
-{
-    QColor shadow = antTheme->tokens().colorShadow;
-    for (int i = blur; i >= 1; --i)
-    {
-        const qreal progress = 1.0 - static_cast<qreal>(i) / static_cast<qreal>(blur);
-        shadow.setAlphaF(alpha * progress * progress);
-        const QRectF layer = card.adjusted(-i, -i + yOffset, i, i + yOffset);
-        QPainterPath outer;
-        outer.addRoundedRect(layer, radius + i, radius + i);
-        QPainterPath inner;
-        inner.addRoundedRect(card, radius, radius);
-        painter.fillPath(outer.subtracted(inner), shadow);
-    }
-}
-
-void drawNotificationShadow(QPainter& painter, const QRectF& card, qreal radius)
-{
-    const bool dark = antTheme->isDarkMode();
-    drawShadowLayer(painter, card, 12, 4, dark ? 0.048 : 0.026, radius);
-    drawShadowLayer(painter, card, 5, 1, dark ? 0.022 : 0.012, radius);
-}
 } // namespace
 
 AntNotification::AntNotification(QWidget* parent)
@@ -105,6 +85,7 @@ AntNotification::AntNotification(QWidget* parent)
 
     m_closeTimer = new QTimer(this);
     m_closeTimer->setSingleShot(true);
+    m_closeTimer->setTimerType(Qt::PreciseTimer);
     connect(m_closeTimer, &QTimer::timeout, this, [this]() {
         AntPopupMotion::close(this, notificationMotionPlacement(m_placement), NotificationMotionDistance);
     });
@@ -116,6 +97,8 @@ AntNotification::AntNotification(QWidget* parent)
                                   true);
     });
 
+    m_spinner.setInterval(16);
+    m_spinner.setStep(3);
     connect(&m_spinner, &AntSpinner::ticked, this, [this]() {
         requestNotificationUpdate(notificationLayout().iconRect.toAlignedRect().adjusted(-3, -3, 3, 3),
                                   QStringLiteral("loading"),
@@ -278,6 +261,8 @@ void AntNotification::setTitle(const QString& title)
     m_title = title;
     invalidateNotificationLayout();
     applyNotificationSizeHint();
+    if (isVisible())
+        relayoutNotifications(m_anchorWatch.anchor());
     requestNotificationUpdate(rect(), QStringLiteral("title"));
     Q_EMIT titleChanged(m_title);
 }
@@ -293,6 +278,8 @@ void AntNotification::setDescription(const QString& description)
     m_description = description;
     invalidateNotificationLayout();
     applyNotificationSizeHint();
+    if (isVisible())
+        relayoutNotifications(m_anchorWatch.anchor());
     requestNotificationUpdate(rect(), QStringLiteral("description"));
     Q_EMIT descriptionChanged(m_description);
 }
@@ -369,6 +356,13 @@ void AntNotification::setPauseOnHover(bool pause)
         return;
     }
     m_pauseOnHover = pause;
+    if (m_hovered)
+    {
+        if (pause)
+            pauseCloseTimer();
+        else
+            resumeCloseTimer();
+    }
     Q_EMIT pauseOnHoverChanged(m_pauseOnHover);
 }
 
@@ -383,7 +377,7 @@ void AntNotification::setShowProgress(bool show)
     m_showProgress = show;
     invalidateNotificationLayout();
     applyNotificationSizeHint();
-    if (m_showProgress && m_progressMode == ProgressMode::Countdown && m_duration > 0 && isVisible())
+    if (m_showProgress && m_progressMode == ProgressMode::Countdown && m_closeTimer->isActive())
     {
         m_progressTimer->start(50);
     }
@@ -407,7 +401,7 @@ void AntNotification::setProgressMode(ProgressMode mode)
     m_progressMode = mode;
     invalidateNotificationLayout();
     applyNotificationSizeHint();
-    if (m_showProgress && m_progressMode == ProgressMode::Countdown && m_duration > 0 && isVisible())
+    if (m_showProgress && m_progressMode == ProgressMode::Countdown && m_closeTimer->isActive())
     {
         m_progressTimer->start(50);
     }
@@ -455,6 +449,8 @@ void AntNotification::setClosable(bool closable)
     m_closable = closable;
     invalidateNotificationLayout();
     applyNotificationSizeHint();
+    if (isVisible())
+        relayoutNotifications(m_anchorWatch.anchor());
     requestNotificationUpdate(rect(), QStringLiteral("closable"));
     Q_EMIT closableChanged(m_closable);
 }
@@ -471,6 +467,8 @@ void AntNotification::setIconVisible(bool visible)
     invalidateNotificationLayout();
     updateSpinnerState();
     applyNotificationSizeHint();
+    if (isVisible())
+        relayoutNotifications(m_anchorWatch.anchor());
     requestNotificationUpdate(rect(), QStringLiteral("iconVisible"));
     Q_EMIT iconVisibleChanged(m_iconVisible);
 }
@@ -523,6 +521,10 @@ void AntNotification::showEvent(QShowEvent* event)
 
 void AntNotification::hideEvent(QHideEvent* event)
 {
+    m_hovered = false;
+    m_closeHovered = false;
+    m_cardPressed = false;
+    m_closePressed = false;
     m_closeTimer->stop();
     m_progressTimer->stop();
     m_spinner.stop();
@@ -546,6 +548,7 @@ void AntNotification::leaveEvent(QEvent* event)
     const QRect closeDirty = notificationLayout().closeRect.toAlignedRect().adjusted(-2, -2, 2, 2);
     const bool closeChanged = m_closeHovered;
     m_closeHovered = false;
+    unsetCursor();
     if (m_pauseOnHover)
     {
         resumeCloseTimer();
@@ -564,6 +567,7 @@ void AntNotification::mouseMoveEvent(QMouseEvent* event)
     {
         const QRect closeDirty = notificationLayout().closeRect.toAlignedRect().adjusted(-2, -2, 2, 2);
         m_closeHovered = hoveringClose;
+        setCursor(hoveringClose ? Qt::PointingHandCursor : Qt::ArrowCursor);
         requestNotificationUpdate(closeDirty, QStringLiteral("closeHover"), false, false, true);
     }
     QWidget::mouseMoveEvent(event);
@@ -571,17 +575,52 @@ void AntNotification::mouseMoveEvent(QMouseEvent* event)
 
 void AntNotification::mousePressEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton)
+    if (event->button() == Qt::LeftButton && noticeRect().contains(antEventPosition(event)))
     {
-        if (m_closable && closeButtonRect().contains(antEventPosition(event)))
-        {
-            AntPopupMotion::close(this, notificationMotionPlacement(m_placement), NotificationMotionDistance);
-            event->accept();
-            return;
-        }
-        Q_EMIT clicked();
+        m_closePressed = m_closable && closeButtonRect().contains(antEventPosition(event));
+        m_cardPressed = !m_closePressed;
+        event->accept();
+        return;
     }
     QWidget::mousePressEvent(event);
+}
+
+void AntNotification::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (event->button() != Qt::LeftButton)
+    {
+        QWidget::mouseReleaseEvent(event);
+        return;
+    }
+    const bool overClose = m_closable && closeButtonRect().contains(antEventPosition(event));
+    const bool dismiss = m_closePressed && overClose;
+    const bool activate = m_cardPressed && !overClose && noticeRect().contains(antEventPosition(event));
+    m_closePressed = false;
+    m_cardPressed = false;
+    event->accept();
+    if (dismiss && !AntPopupMotion::isClosing(this))
+    {
+        m_closeTimer->stop();
+        m_progressTimer->stop();
+        AntPopupMotion::close(this, notificationMotionPlacement(m_placement), NotificationMotionDistance);
+    }
+    else if (activate)
+    {
+        Q_EMIT clicked();
+    }
+}
+
+void AntNotification::keyPressEvent(QKeyEvent* event)
+{
+    if (m_closable && event->key() == Qt::Key_Escape && !AntPopupMotion::isClosing(this))
+    {
+        event->accept();
+        m_closeTimer->stop();
+        m_progressTimer->stop();
+        AntPopupMotion::close(this, notificationMotionPlacement(m_placement), NotificationMotionDistance);
+        return;
+    }
+    QWidget::keyPressEvent(event);
 }
 
 QList<AntNotification*>& AntNotification::activeNotifications()
@@ -615,8 +654,8 @@ void AntNotification::relayoutNotifications(QWidget* anchor)
           Ant::Placement::BottomLeft,
           Ant::Placement::BottomRight})
     {
-        int edge = token.marginLG;
-        int cursor = isTopPlacement(placement) ? targetRect.top() + edge : targetRect.bottom() - edge;
+        const int edge = token.marginLG - ShadowInset;
+        int cursor = isTopPlacement(placement) ? targetRect.top() + edge : targetRect.bottom() + 1 - edge;
         for (AntNotification* notification : activeNotifications())
         {
             if (!notification || notification->m_placement != placement)
@@ -638,25 +677,25 @@ void AntNotification::relayoutNotifications(QWidget* anchor)
                 continue;
             }
             notification->applyNotificationSizeHint();
-            int x = targetRect.center().x() - notification->width() / 2;
+            int x = targetRect.x() + (targetRect.width() - notification->width()) / 2;
             if (isLeftPlacement(placement))
             {
                 x = targetRect.left() + edge;
             }
             else if (isRightPlacement(placement))
             {
-                x = targetRect.right() - edge - notification->width();
+                x = targetRect.right() + 1 - edge - notification->width();
             }
 
             int y = cursor;
             if (isTopPlacement(placement))
             {
-                cursor += notification->height() + token.margin;
+                cursor += notification->height() - ShadowInset * 2 + token.margin;
             }
             else
             {
                 y -= notification->height();
-                cursor = y - token.margin;
+                cursor = y + ShadowInset * 2 - token.margin;
             }
             const QPoint targetPos(x, y);
             if (notification->pos() == targetPos)
@@ -749,7 +788,9 @@ const AntNotification::NotificationLayout& AntNotification::notificationLayout()
     const auto& token = antTheme->tokens();
     const QString fontKey = font().toString();
     const QColor accent = accentColor();
+    const int availableWidth = m_anchorWatch.anchor() ? m_anchorWatch.anchor()->width() : NoticeWidth + 2 * token.marginLG;
     const bool cacheMatches = m_layoutCache.valid
+        && m_layoutCache.availableWidth == availableWidth
         && m_layoutCache.widgetSize == size()
         && m_layoutCache.title == m_title
         && m_layoutCache.description == m_description
@@ -774,6 +815,7 @@ const AntNotification::NotificationLayout& AntNotification::notificationLayout()
 
     NotificationLayout layout;
     layout.valid = true;
+    layout.availableWidth = availableWidth;
     layout.widgetSize = size();
     layout.title = m_title;
     layout.description = m_description;
@@ -788,56 +830,36 @@ const AntNotification::NotificationLayout& AntNotification::notificationLayout()
     layout.radius = token.borderRadiusLG;
     layout.accentColor = accent;
 
-    const int iconWidth = m_iconVisible ? 22 + token.marginSM : 0;
-    const int contentWidth = NoticeWidth - token.paddingLG * 2 - iconWidth - (m_closable ? 28 : 0);
-
-    QFont titleFont = font();
-    titleFont.setPixelSize(token.fontSizeLG);
-    titleFont.setWeight(QFont::DemiBold);
-    QFont descFont = font();
-    descFont.setPixelSize(token.fontSize);
-
-    const int titleHeight = m_title.isEmpty() ? 0 : QFontMetrics(titleFont).height();
-    const QRect descBounds = QFontMetrics(descFont).boundingRect(QRect(0, 0, contentWidth, 400),
-                                                                 Qt::TextWordWrap,
-                                                                 m_description);
-    const int descHeight = m_description.isEmpty() ? 0 : descBounds.height();
-    const int gap = (!m_title.isEmpty() && !m_description.isEmpty()) ? token.marginXS : 0;
-    const bool progressTrackVisible = m_showProgress && (m_progressMode == ProgressMode::Manual || m_duration > 0);
-    const int cardHeight =
-        std::max(86, token.padding * 2 + titleHeight + gap + descHeight + (progressTrackVisible ? 2 : 0));
-    layout.sizeHint = QSize(NoticeWidth + ShadowInset * 2, cardHeight + ShadowInset * 2);
-    layout.minimumSizeHint = QSize(NoticeWidth + ShadowInset * 2, 96);
-
-    QRect baseRect = rect();
-    if (baseRect.width() <= 0 || baseRect.height() <= 0)
-    {
-        baseRect = QRect(QPoint(0, 0), layout.sizeHint);
-    }
-    layout.cardRect = baseRect.adjusted(ShadowInset, ShadowInset, -ShadowInset, -ShadowInset);
-
-    layout.iconRect = QRectF(layout.cardRect.left() + token.paddingLG,
-                             layout.cardRect.top() + token.padding + 2,
-                             22,
-                             22);
+    const int cardWidth = qBound(144, availableWidth - 2 * token.marginLG, NoticeWidth);
+    const int iconSize = token.controlHeightSM;
+    const int iconWidth = m_iconVisible ? iconSize + token.marginSM : 0;
+    const int contentWidth = qMax(1, cardWidth - 2 * token.paddingLG - iconWidth);
+    const int titleWidth = qMax(1, contentWidth - (m_closable ? token.paddingLG : 0));
+    const int descriptionWidth = m_title.isEmpty() ? titleWidth : contentWidth;
+    const auto textHeight = [&](const QString& text, int width, int pixelSize, int lineHeight) {
+        if (text.isEmpty())
+            return 0;
+        QFont f = font();
+        f.setPixelSize(pixelSize);
+        QFontMetrics fm(f);
+        const QRect bounds = fm.boundingRect(QRect(0, 0, width, 1000), Qt::TextWordWrap | Qt::TextWrapAnywhere, text);
+        return qBound(1, qRound(qreal(bounds.height()) / fm.lineSpacing()), 100) * lineHeight;
+    };
+    const int titleHeight = textHeight(m_title, titleWidth, token.fontSizeLG, token.controlHeightSM);
+    const int descHeight = textHeight(m_description, descriptionWidth, token.fontSize, qRound(token.fontSize * token.lineHeight));
+    const int gap = titleHeight && descHeight ? token.marginXS : 0;
+    const int cardHeight = token.paddingMD * 2 + qMax(iconSize, titleHeight + gap + descHeight);
+    layout.sizeHint = QSize(cardWidth + ShadowInset * 2, cardHeight + ShadowInset * 2);
+    layout.minimumSizeHint = QSize(144 + ShadowInset * 2, token.paddingMD * 2 + iconSize + ShadowInset * 2);
+    layout.cardRect = QRectF(rect()).adjusted(ShadowInset, ShadowInset, -ShadowInset, -ShadowInset);
+    const qreal left = layout.cardRect.left() + token.paddingLG;
+    const qreal top = layout.cardRect.top() + token.paddingMD;
     const qreal closeSize = token.controlHeightLG * 0.55;
-    layout.closeRect = QRectF(layout.cardRect.right() - token.paddingLG - closeSize,
-                              layout.cardRect.top() + token.paddingMD - 4,
-                              closeSize,
-                              closeSize);
-
-    const qreal textLeft = m_iconVisible ? layout.iconRect.right() + token.marginSM
-                                         : layout.cardRect.left() + token.paddingLG;
-    const qreal textRight = layout.cardRect.right() - token.paddingLG - (m_closable ? 28 : 0);
-    qreal descTop = layout.cardRect.top() + token.padding - 1;
-    if (!m_title.isEmpty())
-    {
-        layout.titleRect = QRectF(textLeft, descTop, textRight - textLeft, token.controlHeightSM);
-        descTop = layout.titleRect.bottom() + token.marginXS - 2;
-    }
-    layout.descriptionRect =
-        QRectF(textLeft, descTop, textRight - textLeft, layout.cardRect.bottom() - descTop - token.padding);
-
+    layout.iconRect = QRectF(left, top, iconSize, iconSize);
+    layout.closeRect = QRectF(layout.cardRect.right() - token.paddingLG - closeSize, top, closeSize, closeSize);
+    layout.titleRect = QRectF(left + iconWidth, top, titleWidth, titleHeight);
+    layout.descriptionRect = QRectF(left + iconWidth, top + titleHeight + gap, descriptionWidth, descHeight);
+    const bool progressTrackVisible = m_showProgress && (m_progressMode == ProgressMode::Manual || m_duration > 0);
     if (progressTrackVisible)
     {
         layout.progressTrackRect =
@@ -882,7 +904,7 @@ QPixmap AntNotification::cachedShadowPixmap() const
 
     QPainter painter(&pixmap);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-    drawNotificationShadow(painter, layout.cardRect, layout.radius);
+    AntFeedbackOverlay::drawShadow(painter, layout.cardRect, layout.radius, 0.90);
     painter.end();
 
     m_shadowPixmapCache = pixmap;
@@ -964,7 +986,7 @@ void AntNotification::syncNotificationPerfCounters() const
 void AntNotification::drawLoadingIcon(QPainter& painter, const QRectF& rect) const
 {
     AntSpinner::drawArc(&painter, rect.adjusted(2, 2, -2, -2), accentColor(),
-                        m_spinner.angle(), 270, 2.0);
+                        -m_spinner.angle(), 100, 2.0);
 }
 
 qreal AntNotification::progressRatio() const
@@ -988,7 +1010,7 @@ qreal AntNotification::progressRatio() const
 
 void AntNotification::startCloseTimer()
 {
-    if (m_duration > 0 && isVisible() && !m_hovered)
+    if (m_duration > 0 && isVisible() && !(m_pauseOnHover && m_hovered))
     {
         m_remainingMs = m_duration;
         m_countdown.restart();
@@ -1023,7 +1045,7 @@ void AntNotification::pauseCloseTimer()
 
 void AntNotification::resumeCloseTimer()
 {
-    if (m_duration > 0 && isVisible() && m_remainingMs > 0)
+    if (m_duration > 0 && isVisible() && !m_closeTimer->isActive() && !AntPopupMotion::isClosing(this))
     {
         m_countdown.restart();
         m_closeTimer->start(m_remainingMs);

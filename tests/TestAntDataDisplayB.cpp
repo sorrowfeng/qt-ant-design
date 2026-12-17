@@ -7,6 +7,8 @@
 #include <QCoreApplication>
 #include <QImage>
 #include <QLabel>
+#include <QListView>
+#include <QScrollBar>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
@@ -19,6 +21,8 @@
 #include "widgets/AntListWidget.h"
 #include "widgets/AntMenu.h"
 #include "widgets/AntTable.h"
+#include "widgets/AntButton.h"
+#include "widgets/AntCheckBox.h"
 #include "widgets/AntToolTip.h"
 #include "widgets/AntTree.h"
 #include "widgets/AntTimeline.h"
@@ -93,16 +97,30 @@ class TestAntDataDisplayB : public QObject
 private slots:
     void propertiesAndSignals();
     void listyPropertiesGroupingAndSignals();
+    void listyGroupedRowsUseItemIndices();
+    void listyCanLoadSuccessivePages();
     void listWidgetCompatibilityApis();
     void listContextMenusUseAntMenu();
     void listItemIconMediaApis();
     void listBulkInsertionCoalescesLayout();
     void listInternalScrolling();
     void listUsesExpandingLayoutPolicy();
+    void treeCheckboxConduction();
     void treeCachesFlattenedVisibleNodes();
     void tableHoverUsesRowScopedUpdates();
     void tableWheelScrollUsesBitBltUpdates();
+    void tableLargePageWindow();
+    void tableCompoundFiltersAndPopup();
+    void tablePinnedColumnsAndDetailHitTesting();
+    void treeKeyboardNavigationAndScroll();
+    void tableModelChangesDuringActivation();
+    void tableSortHandlesMixedAndMissingValues();
+    void tableEmptyFilterAndDisabledKeyboard();
+    void treeRecomputesChecksAfterInsertionAndRemoval();
     void tableSelectionCompatibilityApis();
+    void tableSelectionByStableKey();
+    void tableSelectionHeaderRespectsModeAndDisabledRows();
+    void carouselPlacementAndSlideLifetime();
     void carouselPausesAutoplayAndScopesTransitionWork();
     void collapseCachesSizeHintsAndScopesAnimationUpdates();
     void qrCodeReusesRenderedModuleCache();
@@ -552,6 +570,46 @@ void TestAntDataDisplayB::propertiesAndSignals()
     QCOMPARE(expSpy.count(), 1);
 }
 
+void TestAntDataDisplayB::carouselPlacementAndSlideLifetime()
+{
+    AntCarousel carousel;
+    carousel.setAutoPlay(false);
+    carousel.resize(320, 180);
+    auto* first = new QWidget;
+    auto* second = new QWidget;
+    carousel.addSlide(first);
+    carousel.addSlide(second);
+    carousel.addSlide(second);
+    QCOMPARE(carousel.count(), 2);
+    QCOMPARE(carousel.dotPlacement(), Ant::EdgePlacement::Bottom);
+    QSignalSpy spy(&carousel, &AntCarousel::dotPlacementChanged);
+    carousel.setDotPlacement(Ant::EdgePlacement::Start);
+    carousel.setDotPlacement(Ant::EdgePlacement::Start);
+    QCOMPARE(spy.count(), 1);
+    carousel.setLayoutDirection(Qt::LeftToRight);
+    carousel.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&carousel));
+    QTest::mouseClick(&carousel, Qt::LeftButton, Qt::NoModifier, QPoint(13, 106));
+    QCOMPARE(carousel.currentIndex(), 1);
+    carousel.setTransitionProgress(0.5);
+    QCOMPARE(second->pos(), QPoint(0, 90));
+    QCOMPARE(first->pos(), QPoint(0, -90));
+    carousel.setLayoutDirection(Qt::RightToLeft);
+    QTest::mouseClick(&carousel, Qt::LeftButton, Qt::NoModifier, QPoint(307, 74));
+    QCOMPARE(carousel.currentIndex(), 0);
+    carousel.setDotPlacement(Ant::EdgePlacement::Top);
+    QTest::mouseClick(&carousel, Qt::LeftButton, Qt::NoModifier, QPoint(144, 13));
+    QCOMPARE(carousel.currentIndex(), 1);
+    delete first;
+    QCOMPARE(carousel.count(), 1);
+    QCOMPARE(carousel.currentIndex(), 0);
+    QCOMPARE(second->geometry(), carousel.rect());
+    QVERIFY(!carousel.property("antCarouselTransitionRunning").toBool());
+    second->setParent(nullptr);
+    QCOMPARE(carousel.count(), 0);
+    delete second;
+}
+
 void TestAntDataDisplayB::carouselPausesAutoplayAndScopesTransitionWork()
 {
     AntCarousel carousel;
@@ -704,7 +762,8 @@ void TestAntDataDisplayB::collapseCachesSizeHintsAndScopesAnimationUpdates()
 
 void TestAntDataDisplayB::listyPropertiesGroupingAndSignals()
 {
-    auto* w = new AntListy;
+    AntListy list;
+    auto* w = &list;
     QCOMPARE(w->count(), 0);
     QCOMPARE(w->isGroupingEnabled(), false);
     QCOMPARE(w->hasStickyGroupHeader(), false);
@@ -791,6 +850,94 @@ void TestAntDataDisplayB::listyPropertiesGroupingAndSignals()
     QCOMPARE(clickSpy.count(), 0);
 }
 
+void TestAntDataDisplayB::listyGroupedRowsUseItemIndices()
+{
+    AntListy list;
+    list.resize(280, 160);
+    list.setGroupingEnabled(true);
+    list.setStickyGroupHeader(true);
+    QList<AntListyItem> items;
+    for (int i = 0; i < 27; ++i)
+    {
+        const QString key = QString::number(i);
+        items.append(AntListyItem{key, key, {}, QString::number(i / 3)});
+    }
+    list.setItems(items);
+    list.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&list));
+    auto* view = list.findChild<QListView*>();
+    QVERIFY(view);
+    QCOMPARE(view->model()->rowCount(), 36);
+    list.scrollToRow(12);
+    const QModelIndex target = view->model()->index(17, 0); // 第 13 个条目前有 5 个分组头
+    QCOMPARE(view->indexAt(view->viewport()->rect().center()), target);
+    QSignalSpy clicks(&list, &AntListy::itemClicked);
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->visualRect(target).center());
+    QCOMPARE(clicks.count(), 1);
+    QCOMPARE(clicks.first().at(0).toInt(), 12);
+    QCOMPARE(clicks.first().at(1).toString(), QStringLiteral("12"));
+    list.setCurrentRow(20);
+    QCOMPARE(view->currentIndex().row(), 27);
+    QCOMPARE(list.currentRow(), 20);
+
+    list.setLoading(true);
+    list.addItem(QStringLiteral("Same group"), QStringLiteral("8"));
+    list.addItem(QStringLiteral("Next group"), QStringLiteral("9"));
+    QCOMPARE(view->model()->rowCount(), 40); // 29 条目、10 组头、1 加载行
+    list.setLoading(false);
+    QCOMPARE(view->model()->rowCount(), 39);
+    QCOMPARE(list.currentRow(), 20);
+    list.setCurrentRow(28);
+    QCOMPARE(view->currentIndex().row(), 38);
+    list.setCurrentRow(-1);
+    list.setCurrentRow(list.count());
+    QCOMPARE(list.currentRow(), 28);
+}
+
+void TestAntDataDisplayB::listyCanLoadSuccessivePages()
+{
+    AntListy list;
+    list.resize(280, 160);
+    QList<AntListyItem> page;
+    for (int i = 0; i < 12; ++i)
+    {
+        page.append(AntListyItem{{}, QString::number(i), {}, {}});
+    }
+    list.setItems(page);
+    list.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&list));
+    auto* view = list.findChild<QListView*>();
+    QVERIFY(view);
+    auto* bar = view->verticalScrollBar();
+    QTRY_VERIFY(bar->maximum() > 0);
+    list.setCurrentRow(1);
+    QSignalSpy requests(&list, &AntListy::loadMoreRequested);
+    QSignalSpy resets(view->model(), &QAbstractItemModel::modelReset);
+    bar->setValue(bar->maximum());
+    QCOMPARE(requests.count(), 1);
+    list.addItems({});
+    bar->setValue(0);
+    bar->setValue(bar->maximum());
+    QCOMPARE(requests.count(), 1);
+
+    const int firstEnd = bar->maximum();
+    list.setLoading(true);
+    list.addItems(page);
+    QTRY_VERIFY(bar->maximum() > firstEnd);
+    bar->setValue(bar->maximum());
+    QCOMPARE(requests.count(), 1);
+    list.setLoading(false);
+    bar->setValue(0);
+    bar->setValue(bar->maximum());
+    QCOMPARE(requests.count(), 2);
+    list.addItem(QStringLiteral("Single item"));
+    bar->setValue(0);
+    bar->setValue(bar->maximum());
+    QCOMPARE(requests.count(), 3);
+    QCOMPARE(list.currentRow(), 1);
+    QCOMPARE(resets.count(), 0);
+}
+
 void TestAntDataDisplayB::listWidgetCompatibilityApis()
 {
     AntListWidget list;
@@ -852,6 +999,9 @@ void TestAntDataDisplayB::listWidgetCompatibilityApis()
 
 void TestAntDataDisplayB::listContextMenusUseAntMenu()
 {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    QTest::failOnWarning("QObject: shared QObject was deleted directly. The program is malformed and may crash.");
+#endif
     AntListWidget list;
     list.addItems({QStringLiteral("Alpha"), QStringLiteral("Beta"), QStringLiteral("Gamma")});
     list.resize(260, 180);
@@ -900,10 +1050,11 @@ void TestAntDataDisplayB::listContextMenusUseAntMenu()
                       Qt::LeftButton,
                       Qt::NoModifier,
                       QPoint(popupMenu->width() / 2, qMin(24, qMax(0, popupMenu->height() - 1))));
+    // 隐藏时立即结束当前上下文，不依赖弹窗的延迟销毁。
+    QCOMPARE(list.contextMenuItem(), nullptr);
     QTRY_COMPARE(itemMenuClickSpy.count(), 1);
     QCOMPARE(itemMenuClickSpy.takeFirst().at(0).toString(), QStringLiteral("open"));
     QTRY_VERIFY(!popupGuard || !popupGuard->isVisible());
-    QTRY_VERIFY(list.contextMenuItem() == nullptr);
 
     const QPoint blankPos(12, list.height() - 12);
     QContextMenuEvent blankContextEvent(QContextMenuEvent::Mouse, blankPos, list.mapToGlobal(blankPos));
@@ -921,6 +1072,7 @@ void TestAntDataDisplayB::listContextMenusUseAntMenu()
     popupMenu = popup->findChild<AntMenu*>(QStringLiteral("AntListContextMenu"));
     QVERIFY(popupMenu);
     QCOMPARE(popupMenu->itemAt(0).key, QStringLiteral("refresh"));
+    // 不处理 DeferredDelete，让列表析构时直接回收已关闭的子弹窗。
     popup->close();
 }
 
@@ -1081,6 +1233,50 @@ void TestAntDataDisplayB::listUsesExpandingLayoutPolicy()
     QCOMPARE(firstItem->property("antThemeRefreshUpdateGeometryCount").toInt(), itemThemeGeometryUpdates);
 }
 
+void TestAntDataDisplayB::treeCheckboxConduction()
+{
+    AntTree tree;
+    AntTreeNode root{QStringLiteral("root"), QStringLiteral("Root")};
+    root.expanded = true;
+    AntTreeNode locked{QStringLiteral("locked"), QStringLiteral("Locked")};
+    locked.disabled = true;
+    locked.children.append(AntTreeNode{QStringLiteral("nested"), QStringLiteral("Nested")});
+    root.children = {{QStringLiteral("a"), QStringLiteral("A")},
+                     {QStringLiteral("b"), QStringLiteral("B")}, locked};
+    tree.setTreeData({root});
+    const auto original = tree.treeData();
+    tree.resize(260, 160);
+    QTest::mouseClick(&tree, Qt::LeftButton, Qt::NoModifier, QPoint(60, 42));
+    QVERIFY(!original.first().children.first().checked);
+    QCOMPARE(tree.checkedKeys(), QStringList{QStringLiteral("a")});
+    QCOMPARE(tree.halfCheckedKeys(), QStringList{QStringLiteral("root")});
+    tree.setNodeChecked(QStringLiteral("root"), false);
+    QVERIFY(tree.checkedKeys().isEmpty());
+    QVERIFY(tree.halfCheckedKeys().isEmpty());
+
+    tree.setCheckedKeys({QStringLiteral("root")});
+    const QStringList linked{QStringLiteral("root"), QStringLiteral("a"), QStringLiteral("b")};
+    QCOMPARE(tree.checkedKeys(), linked);
+    tree.setNodeChecked(QStringLiteral("locked"), true);
+    QCOMPARE(tree.checkedKeys(), linked);
+    tree.setCheckedKeys({QStringLiteral("locked"), QStringLiteral("a")});
+    tree.setNodeChecked(QStringLiteral("root"), false);
+    QCOMPARE(tree.checkedKeys(), QStringList{QStringLiteral("locked")});
+
+    QSignalSpy strictSpy(&tree, &AntTree::checkStrictlyChanged);
+    tree.setCheckStrictly(true);
+    tree.setCheckStrictly(true);
+    QCOMPARE(strictSpy.count(), 1);
+    tree.setCheckedKeys({QStringLiteral("root")});
+    QCOMPARE(tree.checkedKeys(), QStringList{QStringLiteral("root")});
+    QTest::mouseClick(&tree, Qt::LeftButton, Qt::NoModifier, QPoint(60, 42));
+    tree.setNodeChecked(QStringLiteral("root"), false);
+    QCOMPARE(tree.checkedKeys(), QStringList{QStringLiteral("a")});
+    QVERIFY(tree.halfCheckedKeys().isEmpty());
+    tree.setCheckStrictly(false);
+    QCOMPARE(tree.halfCheckedKeys(), QStringList{QStringLiteral("root")});
+}
+
 void TestAntDataDisplayB::treeCachesFlattenedVisibleNodes()
 {
     QVector<AntTreeNode> roots;
@@ -1117,10 +1313,10 @@ void TestAntDataDisplayB::treeCachesFlattenedVisibleNodes()
     };
 
     renderTree();
-    QCOMPARE(tree.property("antTreeFlatCacheHit").toBool(), false);
+    QCOMPARE(tree.property("antTreeFlatCacheHit").toBool(), true);
     QCOMPARE(tree.property("antTreeFlatNodeCount").toInt(), 28);
     const int initialBuilds = tree.property("antTreeFlatCacheBuildCount").toInt();
-    QVERIFY(initialBuilds > buildsAfterSetData);
+    QCOMPARE(initialBuilds, buildsAfterSetData);
 
     renderTree();
     QCOMPARE(tree.property("antTreeFlatCacheHit").toBool(), true);
@@ -1211,10 +1407,10 @@ void TestAntDataDisplayB::tableWheelScrollUsesBitBltUpdates()
 
     QCOMPARE(table.scrollY(), 0);
 
-    const auto sendWheel = [&table](int y) {
+    const auto sendWheel = [&table](int y, int pixels = 0) {
         QWheelEvent event(QPointF(table.rect().center()),
                            QPointF(table.mapToGlobal(table.rect().center())),
-                           QPoint(),
+                           QPoint(0, pixels),
                            QPoint(0, y),
                            Qt::NoButton,
                            Qt::NoModifier,
@@ -1222,6 +1418,13 @@ void TestAntDataDisplayB::tableWheelScrollUsesBitBltUpdates()
                            false);
         QCoreApplication::sendEvent(&table, &event);
     };
+
+    sendWheel(0, -7);
+    QCOMPARE(table.scrollY(), 7);
+    sendWheel(0);
+    QCOMPARE(table.scrollY(), 7);
+    sendWheel(0, 7);
+    QCOMPARE(table.scrollY(), 0);
 
     // Hidden widget: the wheel handler falls back to a body-scoped update.
     sendWheel(-120);
@@ -1241,6 +1444,30 @@ void TestAntDataDisplayB::tableWheelScrollUsesBitBltUpdates()
     sendWheel(120);
     QCOMPARE(table.scrollY(), 0);
     QCOMPARE(table.property("antTableLastUpdateMode").toString(), QStringLiteral("none"));
+}
+
+void TestAntDataDisplayB::tableLargePageWindow()
+{
+    AntTable table;
+    table.setPageSize(1);
+    table.setRows(QVector<AntTableRow>(100));
+    table.resize(320, 150);
+    const auto click = [&table](int fromRight) {
+        QTest::mouseClick(&table, Qt::LeftButton, Qt::NoModifier,
+                          QPoint(table.width() - 32 - fromRight * 36, table.height() - 24));
+    };
+    click(5);
+    QCOMPARE(table.currentPage(), 2);
+    click(1);
+    QCOMPARE(table.currentPage(), 7);
+    click(3);
+    QCOMPARE(table.currentPage(), 7);
+    click(0);
+    QCOMPARE(table.currentPage(), 100);
+    click(5);
+    QCOMPARE(table.currentPage(), 95);
+    click(6);
+    QCOMPARE(table.currentPage(), 1);
 }
 
 void TestAntDataDisplayB::tableSelectionCompatibilityApis()
@@ -1279,6 +1506,100 @@ void TestAntDataDisplayB::tableSelectionCompatibilityApis()
 
     table.setRows(rows);
     QCOMPARE(table.currentRowIndex(), -1);
+}
+
+void TestAntDataDisplayB::tableSelectionByStableKey()
+{
+    AntTable table;
+    table.setRowSelection(Ant::TableSelectionMode::Checkbox);
+    table.setPageSize(2);
+    table.addColumn({QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name"), 120});
+    table.setRows({{{{QStringLiteral("name"), QStringLiteral("Bob")}, {QStringLiteral("id"), 11}}},
+                   {{{QStringLiteral("name"), QStringLiteral("Bob")}, {QStringLiteral("id"), 12}}},
+                   {{{QStringLiteral("name"), QStringLiteral("Alice")}, {QStringLiteral("id"), 13}}}});
+
+    QSignalSpy keySpy(&table, &AntTable::rowKeyChanged);
+    table.setRowKey(QStringLiteral("id"));
+    table.setRowKey(QStringLiteral("id"));
+    QCOMPARE(keySpy.count(), 1);
+    QCOMPARE(table.rowKey(), QStringLiteral("id"));
+
+    QSignalSpy selectionSpy(&table, &AntTable::selectionChanged);
+    table.setSelectedRowKeys({QStringLiteral("12"), QStringLiteral("13"), QStringLiteral("12"), QStringLiteral("missing")});
+    QCOMPARE(selectionSpy.count(), 1);
+    QCOMPARE(selectionSpy.first().first().toStringList(), QStringList({QStringLiteral("12"), QStringLiteral("13")}));
+    QCOMPARE(table.currentRowIndex(), 1);
+    QVERIFY(!table.rowAt(0).selected);
+    table.setSelectedRowKeys({QStringLiteral("12"), QStringLiteral("13")});
+    QCOMPARE(selectionSpy.count(), 1);
+
+    table.setSortOrder(QStringLiteral("name"), Ant::TableSortOrder::Ascending);
+    QCOMPARE(table.currentRowIndex(), 2);
+    QCOMPARE(table.selectedRowKeys(), QStringList({QStringLiteral("13"), QStringLiteral("12")}));
+    table.setCurrentPage(2);
+    QTest::mouseClick(&table, Qt::LeftButton, Qt::NoModifier, QPoint(24, 28));
+    QCOMPARE(table.selectedRowKeys(), QStringList({QStringLiteral("13")}));
+    table.setData(0, QStringLiteral("name"), QStringLiteral("Eve"));
+    QCOMPARE(table.selectedRowKeys(), QStringList({QStringLiteral("13")}));
+    table.setData(2, QStringLiteral("id"), 14);
+    QCOMPARE(table.selectedRowKeys(), QStringList({QStringLiteral("14")}));
+    QCOMPARE(selectionSpy.last().first().toStringList(), table.selectedRowKeys());
+    QSignalSpy pageSpy(&table, &AntTable::pageChanged);
+    table.removeRow(2);
+    QVERIFY(table.selectedRowKeys().isEmpty());
+    QVERIFY(selectionSpy.last().first().toStringList().isEmpty());
+    QCOMPARE(table.currentPage(), 1);
+    QCOMPARE(pageSpy.count(), 1);
+    table.setSelectedRowKeys({QStringLiteral("11")});
+    table.setSelectedRowKeys({});
+    QVERIFY(table.selectedRowKeys().isEmpty());
+    QCOMPARE(table.currentRowIndex(), -1);
+}
+
+void TestAntDataDisplayB::tableSelectionHeaderRespectsModeAndDisabledRows()
+{
+    AntTable table;
+    table.setRowKey(QStringLiteral("id"));
+    table.setRowSelection(Ant::TableSelectionMode::Radio);
+    table.setRows({{{{QStringLiteral("id"), 1}}}, {{{QStringLiteral("id"), 2}}}});
+    QSignalSpy spy(&table, &AntTable::selectionChanged);
+    table.setSelectedRowKeys({QStringLiteral("missing"), QStringLiteral("2"), QStringLiteral("1")});
+    QCOMPARE(table.selectedRowKeys(), QStringList({QStringLiteral("2")}));
+    const auto clickHeader = [&table]() {
+        QTest::mouseClick(&table, Qt::LeftButton, Qt::NoModifier, QPoint(24, 28));
+    };
+    clickHeader();
+    QTest::mouseClick(&table, Qt::LeftButton, Qt::NoModifier, QPoint(24, 140));
+    QCOMPARE(table.selectedRowKeys(), QStringList({QStringLiteral("2")}));
+    QCOMPARE(spy.count(), 1);
+
+    auto rows = table.rows();
+    rows[0].selected = true;
+    table.setRows(rows);
+    table.addRow(rows[1]);
+    QCOMPARE(table.selectedRowKeys(), QStringList({QStringLiteral("1")}));
+
+    table.setRowSelection(Ant::TableSelectionMode::Checkbox);
+    rows[1].selected = false;
+    rows[0].disabled = true;
+    rows[0].selected = true;
+    rows[1].disabled = true;
+    table.setRows(rows);
+    spy.clear();
+    clickHeader();
+    QCOMPARE(spy.count(), 0);
+    QCOMPARE(table.selectedRowKeys(), QStringList({QStringLiteral("1")}));
+    rows[1].disabled = false;
+    table.setRows(rows);
+    clickHeader();
+    QCOMPARE(table.selectedRowKeys(), QStringList({QStringLiteral("1"), QStringLiteral("2")}));
+    clickHeader();
+    QCOMPARE(table.selectedRowKeys(), QStringList({QStringLiteral("1")}));
+    QCOMPARE(spy.count(), 2);
+    table.clearRows();
+    spy.clear();
+    clickHeader();
+    QCOMPARE(spy.count(), 0);
 }
 
 void TestAntDataDisplayB::timelineCachesPaintLayoutAndColors()
@@ -1641,6 +1962,286 @@ void TestAntDataDisplayB::listSelectionHighlightUsesBalancedInset()
     QVERIFY2(nearColor(rightFill, selectedColor), "selected list row should fill immediately inside the right inset");
     QVERIFY2(nearColor(topFill, selectedColor), "selected list row should fill immediately inside the top inset");
     QVERIFY2(nearColor(bottomFill, selectedColor), "selected list row should fill immediately inside the bottom inset");
+}
+
+void TestAntDataDisplayB::tableCompoundFiltersAndPopup()
+{
+    AntTable table;
+    AntTableColumn id{QStringLiteral("ID"), QStringLiteral("id"), QStringLiteral("id"), 96};
+    id.sorter = true;
+    AntTableColumn city{QStringLiteral("City"), QStringLiteral("city"), QStringLiteral("location"), 120};
+    city.sorter = true;
+    city.filters = QStringList{QStringLiteral("London"), QStringLiteral("Tokyo"), QStringLiteral("Berlin")};
+    AntTableColumn team{QStringLiteral("Team"), QStringLiteral("team"), QString(), 140};
+    team.filters = QStringList{QStringLiteral("A"), QStringLiteral("B")};
+    table.setColumns({id, city, team});
+    table.setPageSize(2);
+    table.setRowSelection(Ant::TableSelectionMode::Checkbox);
+    table.setRowKey(id.dataIndex);
+    for (int i = 0; i < 6; ++i)
+        table.addRow({{{id.dataIndex, i}, {city.dataIndex, city.filters.at(i % 3)},
+                       {team.dataIndex, team.filters.at(i % 2)}}});
+    table.resize(520, 240);
+    table.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&table));
+    table.setCurrentPage(3);
+    table.setSelectedRowKeys({QStringLiteral("5")});
+    table.setSortOrder(id.key, Ant::TableSortOrder::Descending);
+    QSignalSpy filters(&table, &AntTable::filtersChanged);
+    table.setColumnFilter(city.key, {city.filters.at(1), city.filters.at(0), city.filters.at(1)});
+    QCOMPARE(table.currentPage(), 1);
+    QCOMPARE(table.rowCount(), 4);
+    QCOMPARE(table.sourceRowCount(), 6);
+    QCOMPARE(table.cellData(0, id.dataIndex).toInt(), 4);
+    table.setColumnFilter(team.dataIndex, {team.filters.first()});
+    QCOMPARE(table.rowCount(), 2);
+    QCOMPARE(table.cellData(1, id.dataIndex).toInt(), 0);
+    QCOMPARE(table.selectedRowKeys(), QStringList{QStringLiteral("5")});
+    table.setData(0, team.dataIndex, team.filters.last());
+    QCOMPARE(table.rowCount(), 1);
+    table.clearFilters();
+    QCOMPARE(filters.count(), 3);
+    QCOMPARE(table.rowCount(), 6);
+    QCOMPARE(table.currentRowIndex(), 0);
+    QVERIFY(table.rowAt(0).selected);
+
+    const QRect cityCell = table.cellRect(0, 1);
+    QTest::mouseClick(&table, Qt::LeftButton, Qt::NoModifier, QPoint(cityCell.right() - 8, 20));
+    auto* popup = table.findChild<QWidget*>(QStringLiteral("AntTableFilterPopup"));
+    QVERIFY(popup);
+    QTRY_VERIFY(popup->isVisible());
+    QCOMPARE(table.currentSortColumn(), id.key);
+    const auto options = popup->findChildren<AntCheckBox*>();
+    QCOMPARE(options.size(), 3);
+    QTest::mouseClick(options.first(), Qt::LeftButton, Qt::NoModifier, QPoint(8, options.first()->height() / 2));
+    auto* apply = popup->findChild<AntButton*>(QStringLiteral("AntTableFilterApply"));
+    QVERIFY(apply);
+    QTest::mouseClick(apply, Qt::LeftButton);
+    QCOMPARE(table.columnFilter(city.key), QStringList{city.filters.first()});
+    QCOMPARE(table.rowCount(), 2);
+    QCOMPARE(table.cellData(0, id.dataIndex).toInt(), 3);
+    table.removeColumn(city.key);
+    QCOMPARE(table.rowCount(), 6);
+    QVERIFY(table.columnFilter(city.key).isEmpty());
+}
+
+void TestAntDataDisplayB::tablePinnedColumnsAndDetailHitTesting()
+{
+    AntTable table;
+    AntTableColumn name{QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name"), 100};
+    name.fixed = true;
+    table.setColumns({name, {QStringLiteral("Age"), QStringLiteral("age"), QStringLiteral("age"), 180},
+                      {QStringLiteral("City"), QStringLiteral("city"), QStringLiteral("city"), 200}});
+    table.setRowSelection(Ant::TableSelectionMode::Checkbox);
+    table.setPageSize(4);
+    for (int i = 0; i < 6; ++i)
+    {
+        AntTableRow row;
+        row.data.insert(name.dataIndex, QString::number(i));
+        row.disabled = i == 2;
+        row.expandedText = QStringLiteral("Details %1").arg(i);
+        table.addRow(row);
+    }
+    table.resize(360, 260);
+    table.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&table));
+    const QRect pinned = table.cellRect(0, 0);
+    QCOMPARE(pinned.height(), 47);
+    table.setScrollX(3000);
+    QVERIFY(table.scrollX() > 0);
+    QCOMPARE(table.cellRect(0, 0), pinned);
+    QCOMPARE(table.cellRect(0, 2).right(), table.width() - 1);
+    QVERIFY(table.cellRect(0, 2).left() > pinned.right());
+    QSignalSpy clicked(&table, &AntTable::rowClicked);
+    QSignalSpy expanded(&table, &AntTable::rowExpanded);
+    QTest::mouseClick(&table, Qt::LeftButton, Qt::NoModifier, QPoint(pinned.left() - 16, pinned.center().y()));
+    QCOMPARE(expanded.count(), 1);
+    QVERIFY(table.isRowExpanded(0));
+    QCOMPARE(table.cellRect(1, 0).top(), pinned.top() + 2 * pinned.height());
+    QTest::mouseClick(&table, Qt::LeftButton, Qt::NoModifier, pinned.center() + QPoint(0, pinned.height()));
+    QCOMPARE(clicked.count(), 0);
+    QTest::mouseClick(&table, Qt::LeftButton, Qt::NoModifier, table.cellRect(1, 2).center());
+    QCOMPARE(clicked.count(), 1);
+    QCOMPARE(table.currentColumnIndex(), 2);
+    QCOMPARE(table.currentRowIndex(), 1);
+    QTest::keyClick(&table, Qt::Key_Down);
+    QCOMPARE(table.currentRowIndex(), 3);
+    QVERIFY(table.scrollY() > 0);
+    QTest::keyClick(&table, Qt::Key_Space);
+    QCOMPARE(table.selectedRowKeys(), QStringList{QStringLiteral("3")});
+    QTest::keyClick(&table, Qt::Key_Return);
+    QVERIFY(table.isRowExpanded(3));
+    QTest::keyClick(&table, Qt::Key_Left);
+    QCOMPARE(table.currentColumnIndex(), 1);
+    QVERIFY(!table.cellRect(3, 1).isEmpty());
+    QTest::keyClick(&table, Qt::Key_End);
+    QCOMPARE(table.currentPage(), 2);
+    QCOMPARE(table.currentRowIndex(), 5);
+    table.setLoading(true);
+    QTest::keyClick(&table, Qt::Key_Home);
+    QCOMPARE(table.currentRowIndex(), 5);
+    table.setLoading(false);
+    table.resize(600, 300);
+    QTRY_COMPARE(table.scrollX(), 0);
+}
+
+void TestAntDataDisplayB::treeKeyboardNavigationAndScroll()
+{
+    AntTree tree;
+    AntTreeNode root;
+    root.key = root.title = QStringLiteral("root");
+    for (int i = 0; i < 12; ++i)
+    {
+        AntTreeNode child;
+        child.title = child.key = QString::number(i);
+        child.isLeaf = true;
+        child.disabled = i == 1;
+        root.children.append(child);
+    }
+    tree.setTreeData({root});
+    tree.resize(240, 84);
+    tree.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&tree));
+    QTest::keyClick(&tree, Qt::Key_Down);
+    QCOMPARE(tree.currentNodeKey(), root.key);
+    QTest::keyClick(&tree, Qt::Key_Right);
+    QCOMPARE(tree.expandedKeys(), QStringList{root.key});
+    QTest::keyClick(&tree, Qt::Key_Right);
+    QCOMPARE(tree.currentNodeKey(), QStringLiteral("0"));
+    QTest::keyClick(&tree, Qt::Key_Down);
+    QCOMPARE(tree.currentNodeKey(), QStringLiteral("2"));
+    QTest::keyClick(&tree, Qt::Key_Space);
+    QCOMPARE(tree.checkedKeys(), QStringList{QStringLiteral("2")});
+    QCOMPARE(tree.halfCheckedKeys(), QStringList{root.key});
+    QTest::keyClick(&tree, Qt::Key_End);
+    QTest::keyClick(&tree, Qt::Key_Return);
+    QCOMPARE(tree.selectedKeys(), QStringList{QStringLiteral("11")});
+    QTest::mouseClick(&tree, Qt::LeftButton, Qt::NoModifier, QPoint(100, 70));
+    QCOMPARE(tree.currentNodeKey(), QStringLiteral("11"));
+    QTest::keyClick(&tree, Qt::Key_Left);
+    QCOMPARE(tree.currentNodeKey(), root.key);
+    QTest::keyClick(&tree, Qt::Key_Left);
+    QVERIFY(tree.expandedKeys().isEmpty());
+    tree.removeNode(root.key);
+    QVERIFY(tree.currentNodeKey().isEmpty());
+    QVERIFY(tree.selectedKeys().isEmpty());
+}
+
+void TestAntDataDisplayB::tableSortHandlesMixedAndMissingValues()
+{
+    AntTable table;
+    const auto field = QStringLiteral("value");
+    const auto id = QStringLiteral("id");
+    table.setColumns({{field, field, field}});
+    const QVariantList mixed{QVariant(), 10, QStringLiteral("2"), 2, QStringLiteral("end")};
+    for (int i = 0; i < mixed.size(); ++i)
+        table.addRow({{{field, mixed.at(i)}, {id, i}}});
+    const auto order = [&table, id]() {
+        QList<int> ids;
+        for (int i = 0; i < table.rowCount(); ++i)
+            ids.append(table.cellData(i, id).toInt());
+        return ids;
+    };
+    table.setSortOrder(field, Ant::TableSortOrder::Ascending);
+    QCOMPARE(order(), QList<int>({2, 3, 1, 4, 0}));
+    table.setSortOrder(field, Ant::TableSortOrder::Descending);
+    QCOMPARE(order(), QList<int>({4, 1, 2, 3, 0}));
+    table.setSortOrder(field, Ant::TableSortOrder::None);
+    QCOMPARE(order(), QList<int>({0, 1, 2, 3, 4}));
+}
+
+void TestAntDataDisplayB::tableModelChangesDuringActivation()
+{
+    AntTableColumn name{QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name"), 120};
+    name.filters = QStringList{QStringLiteral("A"), QStringLiteral("B")};
+    AntTable table;
+    table.setColumns({name});
+    table.setPageSize(1);
+    table.setRows({{{{name.dataIndex, QStringLiteral("A")}}}, {{{name.dataIndex, QStringLiteral("B")}}}});
+    table.setColumnFilter(name.key, name.filters);
+    table.setCurrentPage(2);
+    table.setSelectedRowKeys({QStringLiteral("B")});
+    const auto reset = connect(&table, &AntTable::pageChanged, &table, &AntTable::clearRows);
+    table.setData(1, name.dataIndex, QStringLiteral("C"));
+    QCOMPARE(table.sourceRowCount(), 0);
+    disconnect(reset);
+
+    table.clearFilters();
+    table.setPageSize(5);
+    table.setRows({{{{name.dataIndex, QStringLiteral("A")}}}, {{{name.dataIndex, QStringLiteral("B")}}}});
+    table.resize(380, 245);
+    table.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&table));
+    connect(&table, &AntTable::currentCellChanged, &table, [&table, name]() {
+        table.setSortOrder(name.key, Ant::TableSortOrder::Descending);
+    });
+    QSignalSpy clicked(&table, &AntTable::rowClicked);
+    QTest::mouseClick(&table, Qt::LeftButton, Qt::NoModifier, table.cellRect(0, 0).center());
+    QCOMPARE(table.cellData(0, name.dataIndex).toString(), QStringLiteral("B"));
+    QVERIFY(!table.rowAt(0).selected);
+    QCOMPARE(clicked.count(), 0);
+
+    QPointer<AntTable> transient = new AntTable;
+    transient->setColumns({name});
+    transient->setRows(table.rows());
+    connect(transient, &AntTable::currentCellChanged, transient, [transient]() { delete transient.data(); });
+    transient->setCurrentCell(0, 0);
+    QVERIFY(transient.isNull());
+}
+
+void TestAntDataDisplayB::tableEmptyFilterAndDisabledKeyboard()
+{
+    AntTableColumn name{QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name"), 180};
+    name.filters = QStringList{QStringLiteral("A"), QStringLiteral("B")};
+    AntTable table;
+    table.setColumns({name});
+    AntTableRow row;
+    row.disabled = true;
+    row.expandedText = QStringLiteral("Details");
+    row.data.insert(name.dataIndex, name.filters.first());
+    table.setRows({row});
+    table.resize(380, 220);
+    table.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&table));
+    table.setSelectedRowKeys({name.filters.first()});
+    QTest::keyClick(&table, Qt::Key_Return);
+    QVERIFY(!table.isRowExpanded(0));
+    table.setColumnFilter(name.key, {name.filters.last()});
+    QCOMPARE(table.rowCount(), 0);
+    QTest::keyClick(&table, Qt::Key_Down, Qt::AltModifier);
+    auto* popup = table.findChild<QWidget*>(QStringLiteral("AntTableFilterPopup"));
+    QVERIFY(popup);
+    QTRY_VERIFY(popup->isVisible());
+    auto* reset = popup->findChild<AntButton*>(QStringLiteral("AntTableFilterReset"));
+    auto* apply = popup->findChild<AntButton*>(QStringLiteral("AntTableFilterApply"));
+    QVERIFY(reset && apply);
+    QTest::mouseClick(reset, Qt::LeftButton);
+    QTest::mouseClick(apply, Qt::LeftButton);
+    QCOMPARE(table.rowCount(), 1);
+    QVERIFY(table.rowAt(0).selected);
+}
+
+void TestAntDataDisplayB::treeRecomputesChecksAfterInsertionAndRemoval()
+{
+    AntTree tree;
+    AntTreeNode root;
+    root.key = QStringLiteral("root");
+    AntTreeNode child;
+    child.key = QStringLiteral("A");
+    root.children.append(child);
+    tree.setTreeData({root});
+    tree.setCheckedKeys({child.key});
+    QVERIFY(tree.checkedKeys().contains(root.key));
+    child.key = QStringLiteral("B");
+    tree.addNode(root.key, child);
+    QCOMPARE(tree.halfCheckedKeys(), QStringList{root.key});
+    child.disabled = true;
+    child.key = QStringLiteral("C");
+    tree.addNode(root.key, child);
+    tree.removeNode(QStringLiteral("A"));
+    tree.removeNode(QStringLiteral("B"));
+    QVERIFY(tree.halfCheckedKeys().isEmpty());
+    QVERIFY(tree.checkedKeys().isEmpty());
 }
 
 QTEST_MAIN(TestAntDataDisplayB)

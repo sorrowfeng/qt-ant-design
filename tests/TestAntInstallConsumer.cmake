@@ -41,6 +41,15 @@ if(NOT install_result EQUAL 0)
     message(FATAL_ERROR "Install failed:\n${install_output}\n${install_error}")
 endif()
 
+file(GLOB_RECURSE private_headers
+    "${prefix_dir}/*_p.h"
+    "${prefix_dir}/AntSelectPopup.h"
+    "${prefix_dir}/CascaderPopup.h"
+)
+if(private_headers)
+    message(FATAL_ERROR "Installed package exposes private headers: ${private_headers}")
+endif()
+
 file(WRITE "${consumer_source_dir}/CMakeLists.txt" [=[
 cmake_minimum_required(VERSION 3.16)
 project(qt_ant_design_consumer LANGUAGES CXX)
@@ -196,6 +205,11 @@ if(DEFINED ANT_CMAKE_GENERATOR_PLATFORM AND NOT ANT_CMAKE_GENERATOR_PLATFORM STR
 endif()
 if(DEFINED ANT_CMAKE_GENERATOR_TOOLSET AND NOT ANT_CMAKE_GENERATOR_TOOLSET STREQUAL "")
     list(APPEND configure_args -T "${ANT_CMAKE_GENERATOR_TOOLSET}")
+endif()
+if(APPLE AND ANT_OSX_ARCHITECTURES)
+    # Propagate the caller's architecture, including universal builds.
+    string(REPLACE ";" "\;" osx_archs "${ANT_OSX_ARCHITECTURES}")
+    list(APPEND configure_args "-DCMAKE_OSX_ARCHITECTURES=${osx_archs}")
 endif()
 if(DEFINED ANT_CMAKE_MAKE_PROGRAM AND NOT ANT_CMAKE_MAKE_PROGRAM STREQUAL "")
     list(APPEND configure_args "-DCMAKE_MAKE_PROGRAM=${ANT_CMAKE_MAKE_PROGRAM}")

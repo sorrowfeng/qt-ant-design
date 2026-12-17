@@ -202,6 +202,31 @@ void AntProgress::setStrokeWidth(int width)
     Q_EMIT strokeWidthChanged(m_strokeWidth);
 }
 
+int AntProgress::gapDegree() const { return m_gapDegree; }
+
+void AntProgress::setGapDegree(int degrees)
+{
+    degrees = std::clamp(degrees, 0, 295);
+    if (degrees == m_gapDegree)
+        return;
+    m_gapDegree = degrees;
+    invalidateProgressLayout();
+    requestProgressUpdate(rect(), QStringLiteral("gapDegree"));
+    Q_EMIT gapDegreeChanged(degrees);
+}
+
+Ant::EdgePlacement AntProgress::gapPlacement() const { return m_gapPlacement; }
+
+void AntProgress::setGapPlacement(Ant::EdgePlacement placement)
+{
+    if (placement == m_gapPlacement)
+        return;
+    m_gapPlacement = placement;
+    invalidateProgressLayout();
+    requestProgressUpdate(rect(), QStringLiteral("gapPlacement"));
+    Q_EMIT gapPlacementChanged(placement);
+}
+
 int AntProgress::circleSize() const { return m_circleSize; }
 
 void AntProgress::setCircleSize(int size)
@@ -252,6 +277,11 @@ void AntProgress::changeEvent(QEvent* event)
         invalidateProgressLayout();
         updateAnimationState();
         requestProgressUpdate(progressVisualRect(), QStringLiteral("enabled"));
+    }
+    else if (event->type() == QEvent::LayoutDirectionChange)
+    {
+        invalidateProgressLayout();
+        update();
     }
     QWidget::changeEvent(event);
 }
@@ -377,8 +407,22 @@ const AntProgress::ProgressLayoutCache& AntProgress::progressLayout() const
                                      (height() - cache.circleVisualSize) / 2.0 + cache.circleLineWidth,
                                      cache.circleVisualSize - cache.circleLineWidth * 2,
                                      cache.circleVisualSize - cache.circleLineWidth * 2);
-        cache.circleStartAngle = m_progressType == Ant::ProgressType::Dashboard ? 225 * 16 : 90 * 16;
-        cache.circleFullSpan = m_progressType == Ant::ProgressType::Dashboard ? -270 * 16 : -360 * 16;
+        cache.circleStartAngle = 90 * 16;
+        cache.circleFullSpan = -360 * 16;
+        if (m_progressType == Ant::ProgressType::Dashboard && m_gapDegree > 0)
+        {
+            int centerDegrees = 270;
+            switch (m_gapPlacement)
+            {
+            case Ant::EdgePlacement::Top: centerDegrees = 90; break;
+            case Ant::EdgePlacement::Bottom: break;
+            case Ant::EdgePlacement::Start: centerDegrees = isRightToLeft() ? 0 : 180; break;
+            case Ant::EdgePlacement::End: centerDegrees = isRightToLeft() ? 180 : 0; break;
+            }
+            // QPainter angles are sixteenths of a degree. Sweep clockwise from the gap edge.
+            cache.circleStartAngle = centerDegrees * 16 - m_gapDegree * 8;
+            cache.circleFullSpan = (m_gapDegree - 360) * 16;
+        }
         cache.circleProgressSpan = cache.circleFullSpan * m_percent / 100;
         cache.circleInfoFontSize = std::max(12, static_cast<int>(cache.circleVisualSize / 7));
         const qreal mark = std::max<qreal>(18.0, cache.circleVisualSize / 3.6);

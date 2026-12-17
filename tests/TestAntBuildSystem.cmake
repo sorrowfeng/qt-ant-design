@@ -224,12 +224,18 @@ if(DEFINED ANT_CMAKE_GENERATOR_TOOLSET AND NOT ANT_CMAKE_GENERATOR_TOOLSET STREQ
     list(APPEND generator_args -T "${ANT_CMAKE_GENERATOR_TOOLSET}")
 endif()
 set(toolchain_args)
+if(APPLE AND ANT_OSX_ARCHITECTURES)
+    # Propagate the caller's architecture, including universal builds.
+    string(REPLACE ";" "\;" osx_archs "${ANT_OSX_ARCHITECTURES}")
+    list(APPEND toolchain_args "-DCMAKE_OSX_ARCHITECTURES=${osx_archs}")
+endif()
 if(DEFINED ANT_CMAKE_MAKE_PROGRAM AND NOT ANT_CMAKE_MAKE_PROGRAM STREQUAL "")
     list(APPEND toolchain_args "-DCMAKE_MAKE_PROGRAM=${ANT_CMAKE_MAKE_PROGRAM}")
 endif()
 if(DEFINED ANT_QT_PACKAGE AND NOT ANT_QT_PACKAGE STREQUAL "" AND
    DEFINED ANT_QT_PACKAGE_DIR AND NOT ANT_QT_PACKAGE_DIR STREQUAL "")
-    list(APPEND toolchain_args "-D${ANT_QT_PACKAGE}_DIR=${ANT_QT_PACKAGE_DIR}")
+    # Match both the generic QT lookup and the version-specific package in the child.
+    list(APPEND toolchain_args "-DQT_DIR=${ANT_QT_PACKAGE_DIR}" "-D${ANT_QT_PACKAGE}_DIR=${ANT_QT_PACKAGE_DIR}")
 endif()
 set(build_config_args)
 if(DEFINED ANT_CONFIG AND NOT ANT_CONFIG STREQUAL "")

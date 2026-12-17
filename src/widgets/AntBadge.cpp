@@ -70,7 +70,7 @@ AntBadge::AntBadge(QWidget* parent)
     m_animationTimer = new QTimer(this);
     connect(m_animationTimer, &QTimer::timeout, this, [this]() {
         const QRect oldDirty = processingDirtyRectForPulse(processingPulseProgress());
-        m_pulse = (m_pulse + 6) % 100;
+        m_pulse = (m_pulse + 1) % 60;
         requestBadgeUpdate(oldDirty.united(processingDirtyRectForPulse(processingPulseProgress())),
                            QStringLiteral("processing"),
                            true,
@@ -114,6 +114,7 @@ void AntBadge::setCount(int count)
     const QRect oldDirty = badgeVisualDirtyRect();
     m_count = count;
     invalidateBadgePaintCache();
+    updateContentGeometry();
     updateGeometry();
     requestBadgeUpdate(oldDirty.united(badgeVisualDirtyRect()), QStringLiteral("count"), true);
     Q_EMIT countChanged(m_count);
@@ -150,12 +151,15 @@ void AntBadge::setColor(const QString& color)
     Q_EMIT colorChanged(m_color);
 }
 
-bool AntBadge::isDot() const { return m_dot; }
+bool AntBadge::isDot() const { return m_dot || m_badgeMode == Ant::BadgeMode::Dot; }
 
 void AntBadge::setDot(bool dot)
 {
-    if (m_dot == dot)
+    if (isDot() == dot)
+        return;
+    if (!dot && m_badgeMode == Ant::BadgeMode::Dot)
     {
+        setBadgeMode(Ant::BadgeMode::Default);
         return;
     }
     const QRect oldDirty = badgeVisualDirtyRect();
@@ -262,10 +266,15 @@ void AntBadge::setBadgeMode(Ant::BadgeMode mode)
     if (m_badgeMode == mode)
         return;
     const QRect oldDirty = badgeVisualDirtyRect();
+    const bool wasDot = isDot();
     m_badgeMode = mode;
+    m_dot = false;
     invalidateBadgePaintCache();
     updateGeometry();
     requestBadgeUpdate(oldDirty.united(badgeVisualDirtyRect()), QStringLiteral("mode"), true);
+    updateContentGeometry();
+    if (wasDot != isDot())
+        Q_EMIT dotChanged(isDot());
     Q_EMIT badgeModeChanged(m_badgeMode);
 }
 
@@ -300,7 +309,7 @@ QWidget* AntBadge::contentWidget() const { return m_contentWidget; }
 
 qreal AntBadge::processingPulseProgress() const
 {
-    return std::clamp(m_pulse / 100.0, 0.0, 1.0);
+    return std::clamp(m_pulse / 60.0, 0.0, 1.0);
 }
 
 void AntBadge::setContentWidget(QWidget* widget)
@@ -344,7 +353,7 @@ QSize AntBadge::sizeHint() const
         QFont f = font();
         f.setPixelSize(token.fontSize);
         const int textWidth = m_text.isEmpty() ? 0 : QFontMetrics(f).horizontalAdvance(m_text);
-        return QSize(statusDotSize() + (m_text.isEmpty() ? 0 : token.marginXS + textWidth), token.controlHeightSM);
+        return QSize(statusDotSize() + (m_text.isEmpty() ? 0 : token.marginXS + textWidth), QFontMetrics(f).height());
     }
 
     const int w = indicatorWidth();
@@ -356,7 +365,7 @@ QSize AntBadge::sizeHint() const
         return QSize(kShadowMargin + content.width() + contentRightReserve(),
                      contentTopReserve() + content.height() + kShadowMargin);
     }
-    return QSize(w + 2, indicatorHeight() + 2);
+    return QSize(w, isDot() ? dotSize() : indicatorHeight());
 }
 
 QSize AntBadge::minimumSizeHint() const
@@ -367,7 +376,7 @@ QSize AntBadge::minimumSizeHint() const
         return QSize(kShadowMargin + cmin.width() + contentRightReserve(),
                      contentTopReserve() + cmin.height() + kShadowMargin);
     }
-    return QSize(dotSize() + 2, dotSize() + 2);
+    return QSize(dotSize(), dotSize());
 }
 
 void AntBadge::paintEvent(QPaintEvent* event)
@@ -426,7 +435,7 @@ void AntBadge::resizeEvent(QResizeEvent* event)
 
 void AntBadge::mouseMoveEvent(QMouseEvent* event)
 {
-    const bool hovered = indicatorRect().contains(event->pos());
+    const bool hovered = hitIndicator(event->pos());
     if (m_hovered != hovered)
     {
         const QRect dirty = badgeVisualDirtyRect();
@@ -438,13 +447,26 @@ void AntBadge::mouseMoveEvent(QMouseEvent* event)
 
 void AntBadge::mousePressEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton && shouldShowIndicator() && indicatorRect().contains(event->pos()))
+    if (event->button() == Qt::LeftButton && hitIndicator(event->pos()))
     {
-        Q_EMIT clicked();
+        m_pressed = true;
         event->accept();
         return;
     }
     QWidget::mousePressEvent(event);
+}
+
+void AntBadge::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton && m_pressed)
+    {
+        m_pressed = false;
+        event->accept();
+        if (isEnabled() && hitIndicator(event->pos()))
+            Q_EMIT clicked();
+        return;
+    }
+    QWidget::mouseReleaseEvent(event);
 }
 
 void AntBadge::leaveEvent(QEvent* event)
@@ -473,7 +495,9 @@ void AntBadge::hideEvent(QHideEvent* event)
 
 int AntBadge::indicatorHeight() const
 {
-    return m_size == Ant::Size::Small ? antTheme->tokens().fontSize : 20;
+    const auto& token = antTheme->tokens();
+    return m_size == Ant::Size::Small ? token.fontSize
+        : qRound(token.fontSize * token.lineHeight) - 2 * token.lineWidth;
 }
 
 int AntBadge::dotSize() const
@@ -488,13 +512,15 @@ int AntBadge::statusDotSize() const
 
 int AntBadge::indicatorWidth() const
 {
-    if (m_dot)
+    if (isDot())
     {
         return dotSize();
     }
     const int h = indicatorHeight();
     QFont f = font();
-    f.setPixelSize(m_size == Ant::Size::Small ? antTheme->tokens().fontSizeSM : antTheme->tokens().fontSizeSM);
+    if (displayText().size() == 1)
+        return h;
+    f.setPixelSize(antTheme->tokens().fontSizeSM);
     const int textWidth = QFontMetrics(f).horizontalAdvance(displayText());
     return std::max(h, textWidth + antTheme->tokens().paddingXS * 2);
 }
@@ -509,7 +535,7 @@ int AntBadge::contentTopReserve() const
     {
         return kShadowMargin;
     }
-    return std::max(indicatorHeight() / 2 + 4 + std::max(0, -m_offset.y()), kShadowMargin);
+    return std::max((isDot() ? dotSize() : indicatorHeight()) / 2 + 4 + std::max(0, -m_offset.y()), kShadowMargin);
 }
 
 int AntBadge::contentRightReserve() const
@@ -543,25 +569,14 @@ QRect AntBadge::contentRect() const
     return QRect(kShadowMargin, contentTopReserve(), hint.width(), hint.height());
 }
 
-QRectF AntBadge::indicatorRect() const
+bool AntBadge::hitIndicator(const QPoint& point) const
 {
-    const int w = indicatorWidth();
-    const int h = m_dot ? dotSize() : indicatorHeight();
-    if (!m_contentWidget)
-    {
-        return QRectF(1, (height() - h) / 2.0, w, h);
-    }
-    const QRect content = contentRect();
-    return QRectF(content.right() + 1 - w / 2.0 + m_offset.x(),
-                  content.top() - h / 2.0 + m_offset.y(),
-                  w,
-                  h);
-}
-
-QRectF AntBadge::standaloneStatusDotRect() const
-{
-    const int d = statusDotSize();
-    return QRectF(1, (height() - d) / 2.0, d, d);
+    const auto& cache = badgePaintCache(rect());
+    if (isStatusMode() && !m_contentWidget)
+        return cache.statusDotRect.contains(point) || (!m_text.isEmpty() && cache.statusTextRect.contains(point));
+    if (m_badgeMode == Ant::BadgeMode::Ribbon)
+        return cache.ribbonPath.contains(point);
+    return shouldShowIndicator() && cache.indicatorRect.contains(point);
 }
 
 QColor AntBadge::badgeColor() const
@@ -605,7 +620,7 @@ QColor AntBadge::statusColor() const
     case Ant::BadgeStatus::Success:
         return token.colorSuccess;
     case Ant::BadgeStatus::Processing:
-        return token.colorPrimary;
+        return token.colorInfo;
     case Ant::BadgeStatus::Default:
         return token.colorTextPlaceholder;
     case Ant::BadgeStatus::Error:
@@ -652,7 +667,7 @@ bool AntBadge::shouldShowIndicator() const
     {
         return true;
     }
-    if (m_dot)
+    if (isDot())
     {
         return true;
     }
@@ -676,7 +691,7 @@ const AntBadge::BadgePaintCache& AntBadge::badgePaintCache(const QRect& widgetRe
         m_paintCache.badgeSize == m_size &&
         m_paintCache.status == m_status &&
         m_paintCache.badgeMode == m_badgeMode &&
-        m_paintCache.dot == m_dot &&
+        m_paintCache.dot == isDot() &&
         m_paintCache.showZero == m_showZero &&
         m_paintCache.enabled == isEnabled() &&
         m_paintCache.count == m_count &&
@@ -701,7 +716,7 @@ const AntBadge::BadgePaintCache& AntBadge::badgePaintCache(const QRect& widgetRe
     cache.badgeSize = m_size;
     cache.status = m_status;
     cache.badgeMode = m_badgeMode;
-    cache.dot = m_dot;
+    cache.dot = isDot();
     cache.showZero = m_showZero;
     cache.enabled = isEnabled();
     cache.count = m_count;
@@ -721,18 +736,18 @@ const AntBadge::BadgePaintCache& AntBadge::badgePaintCache(const QRect& widgetRe
     cache.contentRect = m_contentWidget
                             ? QRect(kShadowMargin, cache.contentTopReserve, contentSize.width(), contentSize.height())
                             : widgetRect;
-    cache.indicatorRect = QRectF(1,
-                                 (widgetRect.height() - (m_dot ? cache.dotSize : cache.indicatorHeight)) / 2.0,
+    cache.indicatorRect = QRectF(0,
+                                 (widgetRect.height() - (isDot() ? cache.dotSize : cache.indicatorHeight)) / 2.0,
                                  cache.indicatorWidth,
-                                 m_dot ? cache.dotSize : cache.indicatorHeight);
+                                 isDot() ? cache.dotSize : cache.indicatorHeight);
     if (m_contentWidget)
     {
         cache.indicatorRect = QRectF(cache.contentRect.right() + 1 - cache.indicatorWidth / 2.0 + m_offset.x(),
-                                     cache.contentRect.top() - (m_dot ? cache.dotSize : cache.indicatorHeight) / 2.0 + m_offset.y(),
+                                     cache.contentRect.top() - (isDot() ? cache.dotSize : cache.indicatorHeight) / 2.0 + m_offset.y(),
                                      cache.indicatorWidth,
-                                     m_dot ? cache.dotSize : cache.indicatorHeight);
+                                     isDot() ? cache.dotSize : cache.indicatorHeight);
     }
-    cache.statusDotRect = QRectF(1,
+    cache.statusDotRect = QRectF(0,
                                  (widgetRect.height() - cache.statusDotSize) / 2.0,
                                  cache.statusDotSize,
                                  cache.statusDotSize);
@@ -824,7 +839,7 @@ QRect AntBadge::processingDirtyRectForPulse(qreal pulse) const
     }
     const auto& cache = badgePaintCache(rect());
     const QRectF dot = cache.statusDotRect;
-    const qreal scale = 1.0 + 1.4 * std::clamp(pulse, 0.0, 1.0);
+    const qreal scale = 0.8 + 1.6 * std::clamp(pulse, 0.0, 1.0);
     const QRectF ringRect(dot.center().x() - dot.width() * scale / 2.0,
                           dot.center().y() - dot.height() * scale / 2.0,
                           dot.width() * scale,
@@ -896,70 +911,11 @@ void AntBadge::updateAnimationState()
     const bool animate = isVisible() && isEnabled() && m_status == Ant::BadgeStatus::Processing && !m_contentWidget;
     if (animate && !m_animationTimer->isActive())
     {
-        m_animationTimer->start(40);
+        m_animationTimer->start(20);
     }
     else if (!animate)
     {
         m_animationTimer->stop();
     }
     syncBadgePerfCounters();
-}
-
-void AntBadge::drawIndicator(QPainter& painter)
-{
-    const auto& token = antTheme->tokens();
-    const QRectF r = indicatorRect();
-    QColor fill = isEnabled() ? badgeColor() : token.colorTextDisabled;
-
-    painter.setPen(QPen(token.colorBgContainer, token.lineWidth));
-    painter.setBrush(fill);
-    if (m_dot)
-    {
-        painter.drawEllipse(r);
-        return;
-    }
-
-    painter.drawRoundedRect(r, r.height() / 2.0, r.height() / 2.0);
-
-    QFont f = painter.font();
-    f.setPixelSize(token.fontSizeSM);
-    f.setWeight(QFont::Normal);
-    painter.setFont(f);
-    painter.setPen(token.colorTextLightSolid);
-    painter.drawText(r.adjusted(token.paddingXXS, 0, -token.paddingXXS, 0), Qt::AlignCenter, displayText());
-}
-
-void AntBadge::drawStatus(QPainter& painter)
-{
-    const auto& token = antTheme->tokens();
-    const QRectF dot = standaloneStatusDotRect();
-    const QColor color = isEnabled() ? statusColor() : token.colorTextDisabled;
-
-    if (m_status == Ant::BadgeStatus::Processing)
-    {
-        QColor ring = color;
-        ring.setAlphaF(std::max(0.0, 0.45 * (1.0 - m_pulse / 100.0)));
-        const qreal scale = 1.0 + 1.4 * (m_pulse / 100.0);
-        QRectF ringRect(dot.center().x() - dot.width() * scale / 2.0,
-                        dot.center().y() - dot.height() * scale / 2.0,
-                        dot.width() * scale,
-                        dot.height() * scale);
-        painter.setPen(QPen(ring, token.lineWidth));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawEllipse(ringRect);
-    }
-
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(color);
-    painter.drawEllipse(dot);
-
-    if (!m_text.isEmpty())
-    {
-        QFont f = painter.font();
-        f.setPixelSize(token.fontSize);
-        painter.setFont(f);
-        painter.setPen(isEnabled() ? token.colorText : token.colorTextDisabled);
-        const QRectF textRect(dot.right() + token.marginXS, 0, width() - dot.right() - token.marginXS, height());
-        painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, m_text);
-    }
 }

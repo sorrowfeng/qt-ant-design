@@ -1327,6 +1327,8 @@ int AntFormList::minCount() const { return m_minCount; }
 void AntFormList::setMinCount(int count)
 {
     count = qMax(0, count);
+    if (m_maxCount > 0)
+        count = qMin(count, m_maxCount);
     if (m_minCount == count)
     {
         return;
@@ -1346,6 +1348,8 @@ int AntFormList::maxCount() const { return m_maxCount; }
 void AntFormList::setMaxCount(int count)
 {
     count = qMax(0, count);
+    if (count > 0)
+        count = qMax(count, m_minCount);
     if (m_maxCount == count)
     {
         return;
@@ -1400,7 +1404,7 @@ void AntFormList::addItem()
     QFont btnFont = removeBtn->font();
     btnFont.setPixelSize(token.fontSizeSM);
     removeBtn->setFont(btnFont);
-    connect(removeBtn, &QPushButton::clicked, this, [this, index]() {
+    connect(removeBtn, &QPushButton::clicked, this, [this]() {
         // Find the actual index at click time (indices shift after removal)
         for (int i = 0; i < m_items.size(); ++i)
         {
@@ -1417,6 +1421,11 @@ void AntFormList::addItem()
     item.container = container;
     item.content = content;
     item.removeButton = removeBtn;
+    const auto notify = [this]() { Q_EMIT fieldsChanged(itemValues()); };
+    if (auto* form = qobject_cast<AntForm*>(content))
+        item.fieldConnection = connect(form, &AntForm::fieldChanged, this, notify);
+    else if (auto* field = qobject_cast<AntFormItem*>(content))
+        item.fieldConnection = connect(field, &AntFormItem::fieldValueChanged, this, notify);
     m_items.append(item);
 
     m_layout->insertWidget(m_layout->count() - 1, container);
@@ -1438,6 +1447,8 @@ void AntFormList::removeItem(int index)
     }
 
     ListItem item = m_items.takeAt(index);
+    disconnect(item.fieldConnection);
+    item.container->hide();
     m_layout->removeWidget(item.container);
     item.container->deleteLater();
 
@@ -1452,6 +1463,8 @@ void AntFormList::clearItems()
     while (!m_items.isEmpty())
     {
         ListItem item = m_items.takeLast();
+        disconnect(item.fieldConnection);
+        item.container->hide();
         m_layout->removeWidget(item.container);
         item.container->deleteLater();
     }
@@ -1465,10 +1478,16 @@ QList<QVariantMap> AntFormList::itemValues() const
     QList<QVariantMap> values;
     for (const ListItem& item : m_items)
     {
-        Q_UNUSED(item)
-        // Each item's content widget values would need to be extracted
-        // by the factory-created widget. This is a structural placeholder.
-        values.append(QVariantMap());
+        QVariantMap row;
+        if (auto* form = qobject_cast<AntForm*>(item.content.data()))
+            row = form->values();
+        else if (auto* field = qobject_cast<AntFormItem*>(item.content.data()))
+        {
+            const QString name = field->fieldName().isEmpty() ? field->label().trimmed() : field->fieldName();
+            if (!name.isEmpty())
+                row.insert(name, field->fieldValue());
+        }
+        values.append(row);
     }
     return values;
 }
@@ -1484,7 +1503,7 @@ void AntFormList::changeEvent(QEvent* event)
                 item.container->setEnabled(isEnabled());
             }
         }
-        m_addButton->setEnabled(isEnabled());
+        updateAddButton();
     }
     QWidget::changeEvent(event);
 }
@@ -1531,6 +1550,8 @@ void AntFormList::refreshTheme()
 
 void AntFormList::updateAddButton()
 {
+    for (const auto& item : std::as_const(m_items))
+        item.removeButton->setEnabled(m_items.size() > m_minCount);
     const bool canAdd = m_maxCount == 0 || m_items.size() < m_maxCount;
     m_addButton->setVisible(canAdd);
     m_addButton->setEnabled(isEnabled() && canAdd);

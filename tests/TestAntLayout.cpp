@@ -665,6 +665,15 @@ void TestAntLayout::borderBeam()
     w->setContentWidget(nullptr);
     QCOMPARE(w->contentWidget(), nullptr);
 
+    delete content;
+    const QSize fallback = w->sizeHint();
+    auto* temporary = new AntDivider;
+    w->setContentWidget(temporary);
+    delete temporary;
+    QCOMPARE(w->contentWidget(), nullptr);
+    QCOMPARE(w->sizeHint(), fallback);
+    w->setContentWidget(new AntDivider);
+
     // 渲染烟测：隐藏状态下仍应绘制光束像素
     w->resize(200, 120);
     QImage img(w->size(), QImage::Format_ARGB32);

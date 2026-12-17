@@ -7,18 +7,52 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmap>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QTimer>
 
 #include <algorithm>
+#include <utility>
 
 #include "core/AntCompat.h"
 #include "core/AntTheme.h"
 
 namespace
 {
+bool verticalSlides(const AntCarousel& carousel)
+{
+    return carousel.dotPlacement() == Ant::EdgePlacement::Start || carousel.dotPlacement() == Ant::EdgePlacement::End;
+}
+
+// Drawing and hit testing must use the same geometry, including the wider active indicator.
+QRectF dotRect(const AntCarousel& carousel, int index)
+{
+    const bool vertical = verticalSlides(carousel);
+    const qreal length = vertical ? carousel.height() : carousel.width();
+    const qreal extent = vertical ? carousel.width() : carousel.height();
+    const bool start = carousel.dotPlacement() == Ant::EdgePlacement::Start;
+    const bool nearEdge = vertical ? (start != carousel.isRightToLeft())
+                                   : carousel.dotPlacement() == Ant::EdgePlacement::Top;
+    const qreal cross = nearEdge ? 12.0 : extent - 15.0;
+    const qreal width = index == carousel.currentIndex() ? 24.0 : 16.0;
+    qreal offset = (length - 24.0 * carousel.count()) / 2.0 + 24.0 * index;
+    if (index > carousel.currentIndex())
+        offset += 8.0;
+    if (!vertical && carousel.isRightToLeft())
+        offset = length - offset - width;
+    return vertical ? QRectF(cross, offset, 3.0, width) : QRectF(offset, cross, width, 3.0);
+}
+
+QRect arrowRect(const AntCarousel& carousel, bool previous)
+{
+    if (verticalSlides(carousel))
+        return QRect((carousel.width() - 28) / 2, previous ? 12 : carousel.height() - 40, 28, 28);
+    const bool left = previous != carousel.isRightToLeft();
+    return QRect(left ? 12 : carousel.width() - 40, (carousel.height() - 28) / 2, 28, 28);
+}
+
 class CarouselDotsOverlay : public QWidget
 {
 public:
@@ -43,29 +77,15 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
 
-        constexpr qreal dotWidth = 16.0;
-        constexpr qreal dotActiveWidth = 24.0;
-        constexpr qreal dotHeight = 3.0;
-        constexpr qreal dotGap = 8.0;
-        constexpr qreal dotOffset = 12.0;
-
         const int count = m_carousel->count();
         if (m_carousel->showDots())
         {
-            const int active = m_carousel->currentIndex();
-            const qreal totalWidth = dotActiveWidth + (count - 1) * dotWidth + (count - 1) * dotGap;
-            qreal x = (width() - totalWidth) / 2.0;
-            const qreal y = height() - dotOffset - dotHeight;
-
             for (int i = 0; i < count; ++i)
             {
-                const bool isActive = i == active;
-                const qreal w = isActive ? dotActiveWidth : dotWidth;
                 QColor color = token.colorBgContainer;
-                color.setAlphaF(isActive ? 1.0 : 0.2);
+                color.setAlphaF(i == m_carousel->currentIndex() ? 1.0 : 0.2);
                 painter.setBrush(color);
-                painter.drawRoundedRect(QRectF(x, y, w, dotHeight), dotHeight / 2.0, dotHeight / 2.0);
-                x += w + dotGap;
+                painter.drawRoundedRect(dotRect(*m_carousel, i), 1.5, 1.5);
             }
         }
 
@@ -93,14 +113,17 @@ protected:
                 path.lineTo(center.x() - tipOffset, center.y() + halfHeight);
                 painter.drawPath(path);
             };
-            const QSize arrowSize(28, 28);
-            const int margin = 12;
-            drawArrow(QRect(margin, (height() - arrowSize.height()) / 2, arrowSize.width(), arrowSize.height()), true);
-            drawArrow(QRect(width() - margin - arrowSize.width(),
-                            (height() - arrowSize.height()) / 2,
-                            arrowSize.width(),
-                            arrowSize.height()),
-                      false);
+            for (const bool previous : {true, false})
+            {
+                const QRect rect = arrowRect(*m_carousel, previous);
+                painter.save();
+                painter.translate(QRectF(rect).center());
+                const bool vertical = verticalSlides(*m_carousel);
+                if (vertical)
+                    painter.rotate(90);
+                drawArrow(QRect(-14, -14, 28, 28), vertical ? previous : previous != m_carousel->isRightToLeft());
+                painter.restore();
+            }
         }
     }
 
@@ -108,6 +131,67 @@ private:
     AntCarousel* m_carousel = nullptr;
 };
 }
+
+// Keep the incoming slide live and paint the outgoing frame above it. Never
+// replace a graphics effect installed by the owner of either slide.
+class AntCarousel::FadeOverlay final : public QWidget
+{
+public:
+    explicit FadeOverlay(AntCarousel* parent) : QWidget(parent)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        hide();
+    }
+
+    void capture(QWidget* from)
+    {
+        QPixmap frame = from->grab();
+        if (!m_frame.isNull() && !frame.isNull())
+        {
+            // A second navigation during a fade starts from the displayed blend.
+            QPainter painter(&frame);
+            drawFrame(painter);
+        }
+        m_frame = frame;
+    }
+
+    void display(qreal progress)
+    {
+        m_opacity = 1.0 - progress;
+        setGeometry(parentWidget()->rect());
+        if (isHidden())
+        {
+            show();
+            raise();
+        }
+        update();
+    }
+
+    void reset()
+    {
+        hide();
+        m_frame = QPixmap();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        drawFrame(painter);
+    }
+
+private:
+    void drawFrame(QPainter& painter)
+    {
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setOpacity(m_opacity);
+        painter.drawPixmap(rect(), m_frame);
+    }
+
+    qreal m_opacity = 1.0;
+    QPixmap m_frame;
+};
 
 AntCarousel::AntCarousel(QWidget* parent)
     : QWidget(parent)
@@ -147,6 +231,28 @@ AntCarousel::AntCarousel(QWidget* parent)
     syncCarouselPerfCounters();
 }
 
+AntCarousel::~AntCarousel()
+{
+    for (auto* slide : std::as_const(m_slides))
+    {
+        slide->removeEventFilter(this);
+        disconnect(slide, &QObject::destroyed, this, &AntCarousel::slideDestroyed);
+    }
+}
+
+void AntCarousel::setFade(bool fade)
+{
+    if (m_fade == fade)
+        return;
+    if (isTransitionRunning())
+    {
+        m_transitionAnimation->stop();
+        finishTransition();
+    }
+    m_fade = fade;
+    Q_EMIT fadeChanged(m_fade);
+}
+
 bool AntCarousel::autoPlay() const { return m_autoPlay; }
 void AntCarousel::setAutoPlay(bool autoPlay)
 {
@@ -164,6 +270,18 @@ void AntCarousel::setInterval(int ms)
     m_timer->setInterval(ms);
     updateAutoPlayTimer();
     Q_EMIT intervalChanged(m_interval);
+}
+
+Ant::EdgePlacement AntCarousel::dotPlacement() const { return m_dotPlacement; }
+
+void AntCarousel::setDotPlacement(Ant::EdgePlacement placement)
+{
+    if (m_dotPlacement == placement)
+        return;
+    m_dotPlacement = placement;
+    layoutTransitionSlides();
+    updateDotsOverlay();
+    Q_EMIT dotPlacementChanged(placement);
 }
 
 bool AntCarousel::showDots() const { return m_showDots; }
@@ -225,10 +343,11 @@ int AntCarousel::count() const { return m_slides.size(); }
 
 void AntCarousel::addSlide(QWidget* widget)
 {
-    if (!widget)
+    if (!widget || widget == this || widget->isAncestorOf(this) || m_slides.contains(widget))
         return;
     widget->setParent(this);
     widget->installEventFilter(this);
+    connect(widget, &QObject::destroyed, this, &AntCarousel::slideDestroyed);
     widget->hide();
     m_slides.append(widget);
     updateSlideVisibility();
@@ -238,22 +357,56 @@ void AntCarousel::addSlide(QWidget* widget)
 void AntCarousel::removeSlide(int index)
 {
     if (index < 0 || index >= m_slides.size()) return;
+    auto* slide = m_slides.at(index);
+    slide->removeEventFilter(this);
+    disconnect(slide, &QObject::destroyed, this, &AntCarousel::slideDestroyed);
+    slide->hide();
+    slide->deleteLater();
+    forgetSlide(index);
+}
+
+void AntCarousel::slideDestroyed(QObject* slide)
+{
+    for (int i = 0; i < count(); ++i)
+    {
+        if (m_slides.at(i) == slide)
+        {
+            forgetSlide(i);
+            return;
+        }
+    }
+}
+
+void AntCarousel::forgetSlide(int index)
+{
     m_transitionAnimation->stop();
+    if (m_fadeOverlay)
+        m_fadeOverlay->reset();
     m_previousIndex = -1;
-    m_slides[index]->removeEventFilter(this);
-    m_slides[index]->deleteLater();
+    m_transitionProgress = 1.0;
+    const int oldIndex = m_currentIndex;
     m_slides.removeAt(index);
-    if (m_currentIndex >= m_slides.size()) m_currentIndex = 0;
+    if (index < m_currentIndex)
+        --m_currentIndex;
+    else if (m_currentIndex >= count())
+        m_currentIndex = 0;
     updateSlideVisibility();
     updateAutoPlayTimer();
+    update();
+    if (oldIndex != m_currentIndex)
+        Q_EMIT currentIndexChanged(m_currentIndex);
 }
 
 void AntCarousel::clearSlides()
 {
     m_transitionAnimation->stop();
+    if (m_fadeOverlay)
+        m_fadeOverlay->reset();
     for (auto* w : m_slides)
     {
         w->removeEventFilter(this);
+        disconnect(w, &QObject::destroyed, this, &AntCarousel::slideDestroyed);
+        w->hide();
         w->deleteLater();
     }
     m_slides.clear();
@@ -283,6 +436,17 @@ void AntCarousel::next()
 
 bool AntCarousel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::ParentChange)
+    {
+        auto* slide = qobject_cast<QWidget*>(watched);
+        const int index = m_slides.indexOf(slide);
+        if (index >= 0 && slide->parentWidget() != this)
+        {
+            slide->removeEventFilter(this);
+            disconnect(slide, &QObject::destroyed, this, &AntCarousel::slideDestroyed);
+            forgetSlide(index);
+        }
+    }
     if (event->type() == QEvent::MouseButtonRelease)
     {
         auto* slide = qobject_cast<QWidget*>(watched);
@@ -300,6 +464,11 @@ bool AntCarousel::eventFilter(QObject* watched, QEvent* event)
 void AntCarousel::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
+    if (event->type() == QEvent::LayoutDirectionChange)
+    {
+        layoutTransitionSlides();
+        updateDotsOverlay();
+    }
     if (event->type() == QEvent::EnabledChange)
         updateAutoPlayTimer();
 }
@@ -316,6 +485,11 @@ void AntCarousel::hideEvent(QHideEvent* event)
     if (m_timer->isActive())
         m_timer->stop();
     m_restartAutoPlayAfterTransition = false;
+    if (m_fade && isTransitionRunning())
+    {
+        m_transitionAnimation->stop();
+        finishTransition();
+    }
     syncCarouselPerfCounters();
     QWidget::hideEvent(event);
 }
@@ -476,53 +650,16 @@ void AntCarousel::raiseDotsOverlay()
     ++m_dotsRaiseCount;
 }
 
-QRect AntCarousel::previousArrowRect() const
-{
-    const QSize arrowSize(28, 28);
-    const int margin = 12;
-    return QRect(margin, (height() - arrowSize.height()) / 2, arrowSize.width(), arrowSize.height());
-}
-
-QRect AntCarousel::nextArrowRect() const
-{
-    const QSize arrowSize(28, 28);
-    const int margin = 12;
-    return QRect(width() - margin - arrowSize.width(),
-                 (height() - arrowSize.height()) / 2,
-                 arrowSize.width(),
-                 arrowSize.height());
-}
-
 int AntCarousel::dotIndexAt(const QPoint& pos) const
 {
-    if (!m_showDots || m_slides.size() <= 1)
+    if (!m_showDots || count() <= 1)
         return -1;
-
-    constexpr qreal dotWidth = 16.0;
-    constexpr qreal dotActiveWidth = 24.0;
-    constexpr qreal dotHeight = 3.0;
-    constexpr qreal dotGap = 8.0;
-    constexpr qreal dotOffset = 12.0;
-
-    const int slideCount = m_slides.size();
-    const qreal totalWidth = dotActiveWidth + (slideCount - 1) * dotWidth + (slideCount - 1) * dotGap;
-    qreal x = (width() - totalWidth) / 2.0;
-    const qreal y = height() - dotOffset - dotHeight;
-    const QRectF hitBand((width() - totalWidth) / 2.0 - dotGap / 2.0,
-                         y - 8.0,
-                         totalWidth + dotGap,
-                         dotHeight + 16.0);
-    if (!hitBand.contains(pos))
-        return -1;
-
-    for (int i = 0; i < slideCount; ++i)
+    const bool vertical = verticalSlides(*this);
+    const QMarginsF hitPadding = vertical ? QMarginsF(8, 4, 8, 4) : QMarginsF(4, 8, 4, 8);
+    for (int i = 0; i < count(); ++i)
     {
-        const bool active = i == m_currentIndex;
-        const qreal w = active ? dotActiveWidth : dotWidth;
-        const QRectF hitRect(x - dotGap / 2.0, y - 8.0, w + dotGap, dotHeight + 16.0);
-        if (hitRect.contains(pos))
+        if (dotRect(*this, i).marginsAdded(hitPadding).contains(pos))
             return i;
-        x += w + dotGap;
     }
     return -1;
 }
@@ -543,12 +680,12 @@ bool AntCarousel::handleManualClick(const QPoint& pos, bool emitSlideClick)
                 resetAutoPlayTimer();
             return true;
         }
-        if (m_showArrows && previousArrowRect().contains(pos))
+        if (m_showArrows && arrowRect(*this, true).contains(pos))
         {
             previous();
             return true;
         }
-        if (m_showArrows && nextArrowRect().contains(pos))
+        if (m_showArrows && arrowRect(*this, false).contains(pos))
         {
             next();
             return true;
@@ -611,7 +748,7 @@ void AntCarousel::pauseAutoPlayTimerForTransition()
 
 void AntCarousel::startTransition(int from, int to, int requestedIndex)
 {
-    if (from < 0 || from >= m_slides.size() || to < 0 || to >= m_slides.size() || rect().isEmpty())
+    if ((m_fade && !isVisible()) || from < 0 || from >= m_slides.size() || to < 0 || to >= m_slides.size() || rect().isEmpty())
     {
         m_previousIndex = -1;
         m_transitionProgress = 1.0;
@@ -622,6 +759,12 @@ void AntCarousel::startTransition(int from, int to, int requestedIndex)
 
     pauseAutoPlayTimerForTransition();
     m_transitionAnimation->stop();
+    if (m_fade)
+    {
+        if (!m_fadeOverlay)
+            m_fadeOverlay = new FadeOverlay(this);
+        m_fadeOverlay->capture(m_slides.at(from));
+    }
     m_previousIndex = from;
     m_transitionDirection = transitionDirection(from, to, requestedIndex);
     m_transitionProgress = 0.0;
@@ -629,13 +772,15 @@ void AntCarousel::startTransition(int from, int to, int requestedIndex)
 
     for (int i = 0; i < m_slides.size(); ++i)
     {
-        if (i == from || i == to)
+        if ((!m_fade && i == from) || i == to)
             m_slides[i]->show();
         else
             m_slides[i]->hide();
     }
 
     layoutTransitionSlides();
+    if (m_fade)
+        m_fadeOverlay->raise();
     updateDotsOverlay(true);
     m_transitionAnimation->setStartValue(0.0);
     m_transitionAnimation->setEndValue(1.0);
@@ -649,11 +794,28 @@ void AntCarousel::layoutTransitionSlides()
         return;
 
     const QRect base = rect();
-    const int dx = qRound(base.width() * m_transitionProgress);
+    if (m_fade)
+    {
+        auto* current = m_slides.at(m_currentIndex);
+        if (current->geometry() != base)
+        {
+            current->setGeometry(base);
+            ++m_slideGeometryUpdateCount;
+        }
+        m_fadeOverlay->display(m_transitionProgress);
+        if (m_dotsOverlay->geometry() != base)
+            updateDotsOverlay();
+        syncCarouselPerfCounters();
+        return;
+    }
+    const bool vertical = verticalSlides(*this);
+    const int direction = !vertical && isRightToLeft() ? -m_transitionDirection : m_transitionDirection;
+    const QPoint travel = vertical ? QPoint(0, direction * base.height()) : QPoint(direction * base.width(), 0);
+    const QPoint offset = travel * m_transitionProgress;
     auto* previousSlide = m_slides[m_previousIndex];
     auto* currentSlide = m_slides[m_currentIndex];
-    const QRect previousRect = base.translated(-m_transitionDirection * dx, 0);
-    const QRect currentRect = base.translated(m_transitionDirection * (base.width() - dx), 0);
+    const QRect previousRect = base.translated(-offset);
+    const QRect currentRect = base.translated(travel - offset);
 
     if (previousSlide->geometry() != previousRect)
     {
@@ -676,6 +838,8 @@ void AntCarousel::layoutTransitionSlides()
 
 void AntCarousel::finishTransition()
 {
+    if (m_fadeOverlay)
+        m_fadeOverlay->reset();
     const bool restartAutoPlay = m_restartAutoPlayAfterTransition;
     m_restartAutoPlayAfterTransition = false;
     m_previousIndex = -1;

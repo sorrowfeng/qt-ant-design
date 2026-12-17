@@ -4,6 +4,7 @@
 #include <QChildEvent>
 #include <QContextMenuEvent>
 #include <QFrame>
+#include <QFocusEvent>
 #include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHideEvent>
@@ -17,10 +18,12 @@
 #include <QtMath>
 #include <QWheelEvent>
 #include <QWindow>
+#include <utility>
 
 #include "../styles/AntListStyle.h"
 #include "AntMenu.h"
 #include "core/AntCompat.h"
+#include "core/AntStyleBase.h"
 #include "core/AntTheme.h"
 #include "core/AntThemeRefresh_p.h"
 #include "styles/AntPalette.h"
@@ -73,7 +76,25 @@ int listItemPaddingV(const AntList* list)
 int listItemPaddingH(const AntList* list)
 {
     const auto& token = antTheme->tokens();
-    return list && list->isBordered() ? token.paddingLG : 0;
+    if (list && list->listSize() == AntList::Small)
+        return token.padding;
+    return list && (list->isBordered() || list->listSize() == AntList::Large) ? token.paddingLG : 0;
+}
+
+int listItemSeparator(const AntListItem* item)
+{
+    const auto* list = parentListForItem(item);
+    if (!list || !list->isSplit())
+        return 0;
+    if (list->footerWidget())
+        return antTheme->tokens().lineWidth;
+    for (int i = list->itemCount() - 1; i >= 0; --i)
+    {
+        const auto* last = list->itemAt(i);
+        if (last && !last->isHidden())
+            return last == item ? 0 : antTheme->tokens().lineWidth;
+    }
+    return 0;
 }
 
 int tokenLineHeight(int fontSize)
@@ -1023,7 +1044,7 @@ QSize AntListItem::sizeHint() const
         }
     }
 
-    return QSize(200, contentHeight + paddingV * 2);
+    return QSize(200, contentHeight + paddingV * 2 + listItemSeparator(this));
 }
 
 void AntListItem::paintEvent(QPaintEvent* event)
@@ -1042,6 +1063,10 @@ void AntListItem::paintEvent(QPaintEvent* event)
         painter.drawRoundedRect(selectedRect, token.borderRadiusSM, token.borderRadiusSM);
     }
 
+    const auto* list = parentListForItem(this);
+    if (list && list->m_keyboardFocus && list->currentItem() == this && isEnabled())
+        AntStyleBase::drawButtonFocusOutline(&painter, QRectF(rect()).adjusted(5, 5, -5, -5), token.borderRadiusSM);
+
     if (usesPaintedIcon())
     {
         drawPaintedIcon(&painter, leadingIconRect());
@@ -1049,19 +1074,33 @@ void AntListItem::paintEvent(QPaintEvent* event)
 
     if (!m_text.isEmpty() && !m_meta && !m_content)
     {
-        const auto* list = parentListForItem(this);
         const int paddingV = listItemPaddingV(list);
         const int paddingH = listItemPaddingH(list);
-        const int checkSize = m_checkState == Qt::Unchecked ? 0 : 14;
-        int x = paddingH + token.paddingSM;
+        const int checkSize = m_checkState == Qt::Unchecked && !(m_flags & Qt::ItemIsUserCheckable) ? 0 : token.fontSizeLG;
+        int x = paddingH;
         const int centerY = height() / 2;
 
         if (checkSize > 0)
         {
             const QRect checkRect(x, centerY - checkSize / 2, checkSize, checkSize);
-            painter.setPen(QPen(token.colorBorder, token.lineWidth));
-            painter.setBrush(m_checkState == Qt::Checked ? token.colorPrimary : token.colorBgContainer);
-            painter.drawRoundedRect(checkRect, token.borderRadiusSM / 2.0, token.borderRadiusSM / 2.0);
+            const bool checked = m_checkState == Qt::Checked;
+            const bool enabled = isEnabled() && (m_flags & Qt::ItemIsEnabled);
+            const QColor border = checked && enabled ? token.colorPrimary : token.colorBorder;
+            const QColor bg = !enabled ? token.colorBgContainerDisabled : checked ? token.colorPrimary : token.colorBgContainer;
+            AntStyleBase::drawCrispRoundedRect(&painter, checkRect, QPen(border, token.lineWidth), bg,
+                                                token.borderRadiusSM, token.borderRadiusSM);
+            if (checked)
+            {
+                painter.setPen(QPen(enabled ? token.colorTextLightSolid : token.colorTextDisabled, 2));
+                const auto mark = [&](qreal x, qreal y) { return QPointF(checkRect.x() + x * checkSize, checkRect.y() + y * checkSize); };
+                const QPointF points[] = {mark(.24, .48), mark(.43, .68), mark(.77, .30)};
+                painter.drawPolyline(points, 3);
+            }
+            else if (m_checkState == Qt::PartiallyChecked)
+            {
+                painter.fillRect(checkRect.adjusted(checkSize / 4, checkSize / 4, -checkSize / 4, -checkSize / 4),
+                                 enabled ? token.colorPrimary : token.colorTextDisabled);
+            }
             x += checkSize + token.paddingXS;
         }
 
@@ -1074,11 +1113,11 @@ void AntListItem::paintEvent(QPaintEvent* event)
         QFont textFont = painter.font();
         textFont.setPixelSize(token.fontSize);
         painter.setFont(textFont);
-        painter.setPen(isEnabled() ? token.colorText : token.colorTextDisabled);
+        painter.setPen(isEnabled() && (m_flags & Qt::ItemIsEnabled) ? token.colorText : token.colorTextDisabled);
         painter.drawText(QRect(x,
                                paddingV,
-                               qMax(0, width() - x - paddingH - token.paddingSM),
-                               height() - paddingV * 2),
+                               qMax(0, width() - x - paddingH),
+                               height() - paddingV * 2 - listItemSeparator(this)),
                          Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
                          m_text);
     }
@@ -1201,8 +1240,8 @@ QRect AntListItem::leadingIconRect() const
     const auto& token = antTheme->tokens();
     const auto* list = parentListForItem(this);
     const int paddingH = listItemPaddingH(list);
-    const int checkSize = m_checkState == Qt::Unchecked ? 0 : 14;
-    int x = paddingH + token.paddingSM;
+    const int checkSize = m_checkState == Qt::Unchecked && !(m_flags & Qt::ItemIsUserCheckable) ? 0 : token.fontSizeLG;
+    int x = paddingH;
     if (checkSize > 0)
     {
         x += checkSize + token.paddingXS;
@@ -1361,6 +1400,23 @@ AntList::AntList(QWidget* parent)
     installAntStyle<AntListStyle>(this);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setFocusPolicy(Qt::StrongFocus);
+    connect(antTheme, &AntTheme::themeChanged, this, [this]() {
+        syncLayout();
+        updateGeometry();
+        update();
+    });
+}
+
+AntList::~AntList()
+{
+    if (m_contextMenuPopup)
+    {
+        m_contextMenuPopup->removeEventFilter(this);
+    }
+    for (const auto& item : std::as_const(m_items))
+    {
+        uninstallContextMenuFilters(item);
+    }
 }
 
 bool AntList::isBordered() const { return m_bordered; }
@@ -1372,6 +1428,8 @@ void AntList::setBordered(bool bordered)
         return;
     }
     m_bordered = bordered;
+    syncLayout();
+    updateGeometry();
     update();
     Q_EMIT borderedChanged(m_bordered);
 }
@@ -1385,6 +1443,8 @@ void AntList::setSplit(bool split)
         return;
     }
     m_split = split;
+    syncLayout();
+    updateGeometry();
     update();
     Q_EMIT splitChanged(m_split);
 }
@@ -1572,6 +1632,8 @@ AntListItem* AntList::item(int index) const
 
 AntListItem* AntList::itemAt(const QPoint& pos) const
 {
+    if (!contentRect().contains(pos))
+        return nullptr;
     for (const auto& item : m_items)
     {
         if (item && item->isVisible() && item->geometry().contains(pos))
@@ -1956,6 +2018,7 @@ void AntList::detachItem(AntListItem* item)
         item->setSelected(false);
         Q_EMIT itemSelectionChanged();
     }
+    item->clearMask();
     item->setParent(nullptr);
 }
 
@@ -2077,7 +2140,7 @@ AntListItem* AntList::enabledSelectableItem(int startRow, int direction) const
 QSize AntList::sizeHint() const
 {
     const Metrics m = metrics();
-    const int edge = m_bordered ? 2 : 0;
+    const int edge = m.padding * 2;
     int height = edge;
     if (m_header)
     {
@@ -2105,7 +2168,14 @@ QSize AntList::minimumSizeHint() const
 
 bool AntList::eventFilter(QObject* watched, QEvent* event)
 {
-    if (event && event->type() == QEvent::ContextMenu)
+    if (event && event->type() == QEvent::Hide && watched == m_contextMenuPopup.data())
+    {
+        // 弹窗隐藏后由 deleteLater 回收。等到子控件 destroyed 时，列表成员可能已经析构。
+        watched->removeEventFilter(this);
+        m_contextMenuPopup = nullptr;
+        m_contextMenuItem = nullptr;
+    }
+    else if (event && event->type() == QEvent::ContextMenu)
     {
         AntListItem* item = itemForContextObject(watched);
         if (item)
@@ -2156,6 +2226,9 @@ void AntList::mousePressEvent(QMouseEvent* event)
         if (clickedItem && clickedItem->isEnabled() &&
             (clickedItem->flags() & Qt::ItemIsEnabled))
         {
+            if (m_keyboardFocus && m_currentItem)
+                m_currentItem->update();
+            m_keyboardFocus = false;
             setFocus(Qt::MouseFocusReason);
             const bool wasSelected = clickedItem->isSelected();
             setCurrentItemInternal(clickedItem);
@@ -2174,8 +2247,18 @@ void AntList::mousePressEvent(QMouseEvent* event)
                 }
             }
 
-            Q_EMIT itemClicked(clickedItem);
             event->accept();
+            if ((clickedItem->flags() & Qt::ItemIsUserCheckable) &&
+                event->pos().x() - clickedItem->x() >= listItemPaddingH(this) &&
+                event->pos().x() - clickedItem->x() < listItemPaddingH(this) + antTheme->tokens().fontSizeLG)
+            {
+                QPointer<AntListItem> guard(clickedItem);
+                QPointer<AntList> self(this);
+                clickedItem->setCheckState(clickedItem->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+                if (!guard || !self)
+                    return;
+            }
+            Q_EMIT itemClicked(clickedItem);
             return;
         }
     }
@@ -2200,24 +2283,80 @@ void AntList::mouseDoubleClickEvent(QMouseEvent* event)
     QWidget::mouseDoubleClickEvent(event);
 }
 
+void AntList::focusInEvent(QFocusEvent* event)
+{
+    QWidget::focusInEvent(event);
+    m_keyboardFocus = event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason;
+    if (m_currentItem)
+        m_currentItem->update();
+}
+
+void AntList::focusOutEvent(QFocusEvent* event)
+{
+    m_keyboardFocus = false;
+    if (m_currentItem)
+        m_currentItem->update();
+    QWidget::focusOutEvent(event);
+}
+
 void AntList::keyPressEvent(QKeyEvent* event)
 {
-    if (event->key() == Qt::Key_Down || event->key() == Qt::Key_Up)
+    const int key = event->key();
+    const bool home = key == Qt::Key_Home;
+    const bool end = key == Qt::Key_End;
+    const bool page = key == Qt::Key_PageDown || key == Qt::Key_PageUp;
+    if (!m_items.isEmpty() && (home || end || page || key == Qt::Key_Down || key == Qt::Key_Up))
     {
-        const int direction = event->key() == Qt::Key_Down ? 1 : -1;
-        const int start = currentRow() < 0 ? (direction > 0 ? 0 : m_items.size() - 1) : currentRow() + direction;
-        if (AntListItem* nextItem = enabledSelectableItem(start, direction))
+        event->accept();
+        const int direction = home || key == Qt::Key_Down || key == Qt::Key_PageDown ? 1 : -1;
+        int start = direction > 0 ? 0 : count() - 1;
+        if (m_currentItem && !home && !end)
         {
-            setCurrentItemInternal(nextItem);
+            start = currentRow() + direction;
+            if (page)
+            {
+                const int distance = qMax(1, contentRect().height() - m_currentItem->height());
+                for (; start >= 0 && start < count(); start += direction)
+                {
+                    const auto* candidate = itemAt(start);
+                    if (candidate && !candidate->isHidden() && qAbs(candidate->y() - m_currentItem->y()) >= distance)
+                        break;
+                }
+            }
+        }
+        AntListItem* next = enabledSelectableItem(start, direction);
+        if (!next && page)
+            next = enabledSelectableItem(direction > 0 ? count() - 1 : 0, -direction);
+        if (next)
+        {
+            m_keyboardFocus = true;
+            if (m_currentItem)
+                m_currentItem->update();
+            next->update();
+            setCurrentItemInternal(next);
+        }
+        return;
+    }
+    if (m_currentItem && m_currentItem->isEnabled() && !m_currentItem->isHidden() &&
+        (m_currentItem->flags() & Qt::ItemIsEnabled))
+    {
+        if (key == Qt::Key_Return || key == Qt::Key_Enter)
+        {
             event->accept();
+            Q_EMIT itemActivated(m_currentItem.data());
             return;
         }
-    }
-    if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && m_currentItem)
-    {
-        Q_EMIT itemActivated(m_currentItem.data());
-        event->accept();
-        return;
+        if (key == Qt::Key_Space)
+        {
+            event->accept();
+            if (event->isAutoRepeat())
+                return;
+            if (m_currentItem->flags() & Qt::ItemIsUserCheckable)
+                m_currentItem->setCheckState(m_currentItem->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+            else
+                setItemSelected(m_currentItem, m_selectionMode == QAbstractItemView::SingleSelection || !m_currentItem->isSelected());
+            return;
+        }
     }
     QWidget::keyPressEvent(event);
 }
@@ -2242,7 +2381,7 @@ void AntList::wheelEvent(QWheelEvent* event)
         }
         const int wheelSteps = angleDelta / 120;
         const int direction = wheelSteps != 0 ? wheelSteps : (angleDelta > 0 ? 1 : -1);
-        delta = direction * qMax(24, metrics().fontSize * 3);
+        delta = direction * qMax(24, antTheme->tokens().fontSize * 3);
     }
 
     setVerticalScrollOffset(m_verticalScrollOffset - delta);
@@ -2264,6 +2403,10 @@ AntMenu* AntList::menuForContextItem(AntListItem* item) const
 
 bool AntList::showContextMenuForPosition(const QPoint& pos, const QPoint& globalPos)
 {
+    if (m_contextMenuPopup)
+    {
+        m_contextMenuPopup->close();
+    }
     AntListItem* clickedItem = itemAt(pos);
     const QPoint popupPos = globalPos.isNull() ? mapToGlobal(pos) : globalPos;
     m_contextMenuItem = clickedItem;
@@ -2290,20 +2433,9 @@ bool AntList::showContextMenuForPosition(const QPoint& pos, const QPoint& global
         return false;
     }
 
-    if (m_contextMenuPopup)
-    {
-        m_contextMenuPopup->close();
-    }
-
     auto* popup = new AntListContextMenuPopup(this);
     m_contextMenuPopup = popup;
-    connect(popup, &QObject::destroyed, this, [this, popup]() {
-        if (m_contextMenuPopup == popup)
-        {
-            m_contextMenuPopup = nullptr;
-            m_contextMenuItem = nullptr;
-        }
-    });
+    popup->installEventFilter(this);
     popup->setSourceMenu(menu);
     popup->popupAt(popupPos);
     return true;
@@ -2386,25 +2518,10 @@ void AntList::resizeEvent(QResizeEvent* event)
 AntList::Metrics AntList::metrics() const
 {
     Metrics m;
-    switch (m_listSize)
-    {
-    case Small:
-        m.itemPaddingV = antTheme->tokens().paddingXS;
-        m.fontSize = 14;
-        break;
-    case Large:
-        m.itemPaddingV = antTheme->tokens().padding;
-        m.fontSize = 16;
-        break;
-    default:
-        m.itemPaddingV = antTheme->tokens().paddingSM;
-        m.fontSize = 14;
-        break;
-    }
-    m.padding = m_bordered ? 1 : 0;
-    m.itemPaddingH = m_bordered ? antTheme->tokens().paddingLG : 0;
-    m.headerHeight = tokenLineHeight(antTheme->tokens().fontSize) + antTheme->tokens().paddingSM * 2;
-    m.footerHeight = m.headerHeight;
+    const auto& token = antTheme->tokens();
+    m.padding = m_bordered ? token.lineWidth : 0;
+    m.footerHeight = tokenLineHeight(token.fontSize) + token.paddingSM * 2;
+    m.headerHeight = m.footerHeight + (m_split ? token.lineWidth : 0);
     m.radius = antTheme->tokens().borderRadiusLG;
     return m;
 }
@@ -2436,13 +2553,13 @@ QRect AntList::contentRect() const
     int bottom = height() - m.padding;
     if (m_header)
     {
-        top = headerRect().bottom();
+        top = headerRect().bottom() + 1;
     }
     if (m_footer)
     {
         bottom = footerRect().top();
     }
-    return QRect(0, top, width(), bottom - top);
+    return QRect(m.padding, top, qMax(0, width() - m.padding * 2), qMax(0, bottom - top));
 }
 
 int AntList::itemsHeight() const
@@ -2485,6 +2602,10 @@ void AntList::syncLayout()
             }
             const int h = item->sizeHint().height();
             item->setGeometry(cr.left(), y, cr.width(), h);
+            if (!cr.contains(item->geometry()) && !cr.isEmpty())
+                item->setMask(cr.translated(-item->pos()));
+            else if (!item->mask().isEmpty())
+                item->clearMask();
             item->show();
             y += h;
         }

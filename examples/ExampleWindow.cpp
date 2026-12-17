@@ -107,11 +107,11 @@ void ExampleWindow::buildSidebar()
     search->setPlaceholderText(QStringLiteral("Search components"));
     search->setSearchMode(true);
     search->setAllowClear(true);
-    search->setContentsMargins(12, 0, 12, 0);
     QObject::connect(search, &AntInput::textChanged, this, [this](const QString& text) {
         m_nav->setFilterText(text);
     });
     sideLayout->addWidget(search);
+    sideLayout->addSpacing(8);
 
     m_nav = new AntNav(m_sidebar);
     m_nav->setObjectName(QStringLiteral("ExampleNavigation"));

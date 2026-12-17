@@ -6,8 +6,86 @@
 #include <QResizeEvent>
 #include <QTimer>
 
+#include <cmath>
+#include <limits>
+
 #include "core/AntTheme.h"
 #include "styles/AntStatisticStyle.h"
+
+namespace
+{
+qint64 timestampFromSeconds(double value)
+{
+    const double ms = value * 1000;
+    if (std::isnan(ms))
+        return 0;
+    if (ms >= double(std::numeric_limits<qint64>::max()))
+        return std::numeric_limits<qint64>::max();
+    if (ms <= double(std::numeric_limits<qint64>::min()))
+        return std::numeric_limits<qint64>::min();
+    return qRound64(ms);
+}
+
+// As in Statistic.Timer, skipped fields accumulate into the next listed unit,
+// and bracketed text is literal, e.g. "HH [hours] mm:ss.SSS".
+QString formatDuration(qint64 ms, const QString& format)
+{
+    static const QString names = QStringLiteral("YMDHmsS");
+    constexpr qint64 units[] = {31536000000LL, 2592000000LL, 86400000, 3600000, 60000, 1000, 1};
+    bool used[7] = {};
+    qint64 values[7] = {};
+    for (int i = 0; i < format.size(); ++i)
+    {
+        if (format.at(i) == QLatin1Char('['))
+        {
+            const int end = format.indexOf(QLatin1Char(']'), i + 1);
+            if (end >= 0)
+            {
+                i = end;
+                continue;
+            }
+        }
+        const int index = names.indexOf(format.at(i));
+        if (index >= 0)
+            used[index] = true;
+    }
+    for (int i = 0; i < 7; ++i)
+    {
+        if (used[i])
+        {
+            values[i] = ms / units[i];
+            ms %= units[i];
+        }
+    }
+    QString result;
+    for (int i = 0; i < format.size();)
+    {
+        const QChar ch = format.at(i);
+        if (ch == QLatin1Char('['))
+        {
+            const int end = format.indexOf(QLatin1Char(']'), i + 1);
+            if (end >= 0)
+            {
+                result += format.mid(i + 1, end - i - 1);
+                i = end + 1;
+                continue;
+            }
+        }
+        const int index = names.indexOf(ch);
+        if (index < 0)
+        {
+            result += ch;
+            ++i;
+            continue;
+        }
+        const int start = i++;
+        while (i < format.size() && format.at(i) == ch)
+            ++i;
+        result += QString::number(values[index]).rightJustified(i - start, QLatin1Char('0'));
+    }
+    return result;
+}
+}
 
 AntStatistic::AntStatistic(QWidget* parent)
     : QWidget(parent)
@@ -41,12 +119,20 @@ double AntStatistic::value() const { return m_value; }
 
 void AntStatistic::setValue(double value)
 {
-    if (qFuzzyCompare(m_value, value))
+    if (m_timerType == TimerType::Plain ? qFuzzyCompare(m_value, value) : m_value == value)
     {
         return;
     }
     m_value = value;
-    refreshFormattedValue();
+    if (m_timerType != TimerType::Plain)
+    {
+        QPointer<AntStatistic> guard(this);
+        configureTimer(m_timerType, timestampFromSeconds(value));
+        if (!guard || m_value != value)
+            return;
+    }
+    else
+        refreshFormattedValue();
     update();
     Q_EMIT valueChanged(m_value);
 }
@@ -132,47 +218,104 @@ void AntStatistic::setValueWidget(QWidget* widget)
 
 QString AntStatistic::formattedValue() const { return m_formattedValue; }
 
-bool AntStatistic::isCountdownMode() const { return m_countdownMode; }
+bool AntStatistic::isCountdownMode() const { return m_timerType == TimerType::Countdown; }
 
 void AntStatistic::setCountdownMode(bool countdown)
 {
-    if (m_countdownMode == countdown)
+    if (countdown)
+        configureTimer(TimerType::Countdown, timestampFromSeconds(m_value));
+    else
+        clearTimer();
+}
+
+void AntStatistic::setTimer(TimerType type, qint64 timestampMs)
+{
+    if (type == TimerType::Plain)
     {
+        clearTimer();
         return;
     }
-    m_countdownMode = countdown;
-    refreshFormattedValue();
-    if (m_countdownMode)
+    const double seconds = timestampMs / 1000.0;
+    const bool valueChangedByTimer = m_value != seconds;
+    m_value = seconds;
+    QPointer<AntStatistic> guard(this);
+    configureTimer(type, timestampMs);
+    if (guard && valueChangedByTimer && m_value == seconds)
+        Q_EMIT valueChanged(m_value);
+}
+
+void AntStatistic::clearTimer()
+{
+    configureTimer(TimerType::Plain, 0);
+}
+
+void AntStatistic::configureTimer(TimerType type, qint64 timestampMs)
+{
+    if (m_timerType == type && m_timerTimestampMs == timestampMs)
+        return;
+    const bool wasCountdown = isCountdownMode();
+    const bool typeChanged = type != m_timerType;
+    m_timerType = type;
+    m_timerTimestampMs = timestampMs;
+    if (type != TimerType::Plain)
     {
         if (!m_countdownTimer)
         {
             m_countdownTimer = new QTimer(this);
-            connect(m_countdownTimer, &QTimer::timeout, this, [this]() {
-                const bool changed = refreshFormattedValue();
-                const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
-                const double remaining = m_value - now;
-                if (remaining <= 0)
-                {
-                    m_countdownTimer->stop();
-                    Q_EMIT countdownFinished();
-                }
-                if (changed || remaining <= 0)
-                {
-                    update();
-                }
-            });
+            m_countdownTimer->setTimerType(Qt::PreciseTimer);
+            connect(m_countdownTimer, &QTimer::timeout, this, [this]() { refreshTimer(true); });
         }
-        m_countdownTimer->start(1000);
+        m_countdownTimer->start(16);
     }
-    else
+    else if (m_countdownTimer)
     {
-        if (m_countdownTimer)
+        m_countdownTimer->stop();
+    }
+    QPointer<AntStatistic> guard(this);
+    refreshTimer(false);
+    if (!guard || type != m_timerType || timestampMs != m_timerTimestampMs)
+        return;
+    updateGeometry();
+    update();
+    if (typeChanged)
+        Q_EMIT timerTypeChanged(type);
+    if (guard && type == m_timerType && wasCountdown != isCountdownMode())
+        Q_EMIT countdownModeChanged(isCountdownMode());
+}
+
+void AntStatistic::refreshTimer(bool tick)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 start = isCountdownMode() ? now : m_timerTimestampMs;
+    const qint64 end = isCountdownMode() ? m_timerTimestampMs : now;
+    const qint64 previous = m_timerValueMs;
+    // Subtract as unsigned so even the oldest representable timestamp is safe.
+    m_timerValueMs = m_timerType == TimerType::Plain || end <= start ? 0
+        : qint64(qMin(quint64(end) - quint64(start), quint64(std::numeric_limits<qint64>::max())));
+    const bool finished = tick && isCountdownMode() && m_timerValueMs == 0;
+    if (finished)
+        m_countdownTimer->stop();
+    if (!tick || previous / 1000 != m_timerValueMs / 1000 || m_countdownFormat.contains(QLatin1Char('S')))
+    {
+        const int previousLength = m_formattedValue.size();
+        if (refreshFormattedValue())
         {
-            m_countdownTimer->stop();
+            if (previousLength != m_formattedValue.size())
+                updateGeometry();
+            update();
         }
     }
-    update();
-    Q_EMIT countdownModeChanged(m_countdownMode);
+    if (!finished)
+    {
+        if (previous != m_timerValueMs)
+            Q_EMIT timerValueChanged(m_timerValueMs);
+        return;
+    }
+    QPointer<AntStatistic> guard(this);
+    if (previous != m_timerValueMs)
+        Q_EMIT timerValueChanged(m_timerValueMs);
+    if (guard && isCountdownMode() && !m_countdownTimer->isActive())
+        Q_EMIT countdownFinished();
 }
 
 QString AntStatistic::countdownFormat() const { return m_countdownFormat; }
@@ -185,10 +328,11 @@ void AntStatistic::setCountdownFormat(const QString& format)
     }
     m_countdownFormat = format;
     const bool changed = refreshFormattedValue();
-    if (m_countdownMode && changed)
+    if (m_timerType != TimerType::Plain && changed)
     {
         update();
     }
+    updateGeometry();
     Q_EMIT countdownFormatChanged(m_countdownFormat);
 }
 
@@ -293,26 +437,8 @@ QRect AntStatistic::valueRect() const
 
 QString AntStatistic::formatValueForCurrentState() const
 {
-    // Countdown mode: format remaining time
-    if (m_countdownMode)
-    {
-        const double now = QDateTime::currentMSecsSinceEpoch() / 1000.0;
-        const double remaining = qMax(0.0, m_value - now);
-        const int totalSecs = static_cast<int>(remaining);
-
-        const int days = totalSecs / 86400;
-        const bool hasDayToken = m_countdownFormat.contains(QStringLiteral("DD"));
-        const int hours = hasDayToken ? (totalSecs % 86400) / 3600 : totalSecs / 3600;
-        const int minutes = (totalSecs % 3600) / 60;
-        const int seconds = totalSecs % 60;
-
-        QString result = m_countdownFormat;
-        result.replace(QStringLiteral("DD"), QString::number(days));
-        result.replace(QStringLiteral("HH"), QString::number(hours).rightJustified(2, QChar('0')));
-        result.replace(QStringLiteral("mm"), QString::number(minutes).rightJustified(2, QChar('0')));
-        result.replace(QStringLiteral("ss"), QString::number(seconds).rightJustified(2, QChar('0')));
-        return result;
-    }
+    if (m_timerType != TimerType::Plain)
+        return formatDuration(m_timerValueMs, m_countdownFormat);
 
     QString numStr;
 
@@ -322,7 +448,7 @@ QString AntStatistic::formatValueForCurrentState() const
     }
     else
     {
-        numStr = QString::number(static_cast<qlonglong>(m_value));
+        numStr = QString::number(std::trunc(m_value), 'f', 0);
     }
 
     if (m_groupSeparator.isEmpty())

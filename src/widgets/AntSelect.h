@@ -3,27 +3,28 @@
 #include "core/QtAntDesignExport.h"
 
 #include <QList>
+#include <QPointer>
 #include <QRect>
 #include <QSize>
 #include <QStringList>
 #include <QVariant>
+#include <QVariantAnimation>
 #include <QWidget>
 
 #include "core/AntSpinner.h"
 #include "core/AntTypes.h"
 
+class AntFocusRing;
 class AntSelectOptionWidget;
+class AntSelectPopup;
 class AntSelectStyle;
 class QEnterEvent;
 class QEvent;
 class QLineEdit;
-class QFrame;
 class QFocusEvent;
 class QKeyEvent;
 class QMouseEvent;
 class QPaintEvent;
-class QPropertyAnimation;
-class QVBoxLayout;
 
 struct AntSelectOption
 {
@@ -41,14 +42,18 @@ class QT_ANT_DESIGN_EXPORT AntSelect : public QWidget
     Q_PROPERTY(Ant::Variant variant READ variant WRITE setVariant NOTIFY variantChanged)
     Q_PROPERTY(QString placeholderText READ placeholderText WRITE setPlaceholderText NOTIFY placeholderTextChanged)
     Q_PROPERTY(bool allowClear READ allowClear WRITE setAllowClear NOTIFY allowClearChanged)
+    Q_PROPERTY(bool editable READ isEditable WRITE setEditable NOTIFY editableChanged)
     Q_PROPERTY(bool loading READ isLoading WRITE setLoading NOTIFY loadingChanged)
     Q_PROPERTY(bool open READ isOpen WRITE setOpen NOTIFY openChanged)
+    Q_PROPERTY(bool popupMatchSelectWidth READ popupMatchSelectWidth WRITE setPopupMatchSelectWidth NOTIFY popupMatchSelectWidthChanged)
+    Q_PROPERTY(int popupWidth READ popupWidth WRITE setPopupWidth NOTIFY popupWidthChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(QVariant value READ value WRITE setValue NOTIFY valueChanged)
     // Deprecated - use AntSelect::value instead.
     Q_PROPERTY(QVariant currentValue READ currentValue WRITE setCurrentValue NOTIFY currentValueChanged)
     Q_PROPERTY(int maxVisibleItems READ maxVisibleItems WRITE setMaxVisibleItems NOTIFY maxVisibleItemsChanged)
     Q_PROPERTY(Ant::SelectMode selectMode READ selectMode WRITE setSelectMode NOTIFY selectModeChanged)
+    Q_PROPERTY(int maxCount READ maxCount WRITE setMaxCount NOTIFY maxCountChanged)
     Q_PROPERTY(int maxTagCount READ maxTagCount WRITE setMaxTagCount NOTIFY maxTagCountChanged)
     Q_PROPERTY(qreal arrowRotation READ arrowRotation WRITE setArrowRotation)
 
@@ -82,6 +87,15 @@ public:
 
     bool isOpen() const;
     void setOpen(bool open);
+    // The panel follows the trigger by default. Disable matching to measure the
+    // options, or set a positive width (in logical pixels) for an explicit override.
+    bool popupMatchSelectWidth() const;
+    void setPopupMatchSelectWidth(bool match);
+    int popupWidth() const;
+    void setPopupWidth(int width);
+    // The popup owns the footer. Replacing it schedules the old footer for deletion.
+    QWidget* popupFooterWidget() const;
+    void setPopupFooterWidget(QWidget* footer);
 
     int currentIndex() const;
     void setCurrentIndex(int index);
@@ -97,7 +111,6 @@ public:
             return;
         }
         setCurrentValue(value);
-        Q_EMIT valueChanged(currentValue());
     }
     // Deprecated - prefer value()/setValue().
     QVariant currentValue() const;
@@ -134,6 +147,10 @@ public:
     Ant::SelectMode selectMode() const;
     void setSelectMode(Ant::SelectMode mode);
 
+    // Multiple/Tags only. Zero means unlimited. Lowering the limit keeps the first selections.
+    int maxCount() const;
+    void setMaxCount(int count);
+
     int maxTagCount() const;
     void setMaxTagCount(int count);
 
@@ -155,6 +172,7 @@ public:
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
+    int heightForWidth(int width) const override;
 
 Q_SIGNALS:
     void sizeChanged(Ant::Size size);
@@ -166,6 +184,8 @@ Q_SIGNALS:
     void editableChanged(bool editable);
     void loadingChanged(bool loading);
     void openChanged(bool open);
+    void popupMatchSelectWidthChanged(bool match);
+    void popupWidthChanged(int width);
     void currentIndexChanged(int index);
     void currentTextChanged(const QString& text);
     void valueChanged(const QVariant& value);
@@ -179,15 +199,19 @@ Q_SIGNALS:
     void cleared();
     void maxVisibleItemsChanged(int count);
     void selectModeChanged(Ant::SelectMode mode);
+    void maxCountChanged(int count);
     void maxTagCountChanged(int count);
     void selectionChanged(const QList<QVariant>& values);
     void tagRemoved(const QVariant& value);
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void enterEvent(AntEnterEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
     void changeEvent(QEvent* event) override;
@@ -202,7 +226,7 @@ private:
         int height = 32;
         int fontSize = 14;
         int radius = 6;
-        int paddingX = 11;
+        int paddingX = 12;
         int arrowWidth = 28;
         int optionHeight = 32;
     };
@@ -215,6 +239,18 @@ private:
         bool valid = false;
     };
 
+    struct TagLayout
+    {
+        QRectF rect;
+        QRectF closeRect;
+        QString label;
+        int index;
+    };
+
+    int layoutTags(int availableWidth, QList<TagLayout>* tags = nullptr, QRect* editor = nullptr) const;
+    void layoutEditor();
+    bool isSearching() const;
+    void updateFocusFrame();
     Metrics metrics() const;
     QRectF controlRect() const;
     QRectF clearButtonRect(const Metrics& metrics) const;
@@ -222,6 +258,11 @@ private:
     QColor backgroundColor() const;
     void updateEditFieldPalette();
     void rebuildPopup();
+    void bindPopupRows();
+    int visibleRowForOption(int index) const;
+    void ensureHighlightVisible();
+    bool atSelectionLimit() const;
+    bool isOptionEnabled(int index) const;
     void updatePopupGeometry();
     void selectOptionFromPopup(int index);
     void toggleOptionFromPopup(int index);
@@ -231,7 +272,6 @@ private:
     void invalidateMetricsCache() const;
     void syncSelectPerfCounters() const;
     int nextEnabledIndex(int start, int direction) const;
-    void animateArrow(bool open);
     void updateCursor();
     bool canClear() const;
 
@@ -241,6 +281,7 @@ private:
     int m_maxVisibleItems = 6;
     Ant::SelectMode m_selectMode = Ant::SelectMode::Single;
     QList<int> m_selectedIndices;
+    int m_maxCount = 0;
     int m_maxTagCount = 0; // 0 = show all
     Ant::Size m_size = Ant::Size::Middle;
     Ant::Status m_status = Ant::Status::Normal;
@@ -252,14 +293,21 @@ private:
     bool m_hovered = false;
     bool m_pressed = false;
     bool m_open = false;
+    bool m_popupMatchSelectWidth = true;
+    int m_popupWidth = 0;
+    int m_measuredPopupWidth = 0;
+    QPointer<QWidget> m_popupFooter;
+    QMetaObject::Connection m_popupFooterDestroyed;
+    int popupFooterHeight() const;
     qreal m_arrowRotation = 0.0;
-    QFrame* m_popup = nullptr;
-    QVBoxLayout* m_popupLayout = nullptr;
+    AntSelectPopup* m_popup = nullptr;
     QList<AntSelectOptionWidget*> m_popupOptionWidgets;
     QList<int> m_visiblePopupIndices;
     QRect m_lastPopupGeometry;
-    QPropertyAnimation* m_arrowAnimation = nullptr;
+    QPointer<AntFocusRing> m_focusRing;
+    QVariantAnimation m_frameTransition;
     AntSpinner m_loadingSpinner;
+    QString m_preedit;
     QLineEdit* m_editField = nullptr;
     mutable MetricsCache m_metricsCache;
     mutable int m_metricsResolveCount = 0;

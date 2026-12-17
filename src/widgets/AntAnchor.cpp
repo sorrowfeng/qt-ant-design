@@ -45,8 +45,16 @@ AntAnchor::AntAnchor(QWidget* parent)
     syncAnchorPerfCounters();
 }
 
+AntAnchor::~AntAnchor()
+{
+    for (const auto& label : m_linkLabels)
+        if (label)
+            label->removeEventFilter(this);
+}
+
 void AntAnchor::setScrollArea(QScrollArea* area)
 {
+    m_scrollResolveTimer->stop();
     if (m_scrollArea)
         m_scrollArea->verticalScrollBar()->disconnect(this);
 
@@ -63,20 +71,63 @@ void AntAnchor::setScrollArea(QScrollArea* area)
 
 int AntAnchor::activeIndex() const { return m_activeIndex; }
 
+int AntAnchor::count() const { return static_cast<int>(m_links.size()); }
+
+AntAnchorItem AntAnchor::itemAt(int index) const { return m_links.value(index); }
+
+void AntAnchor::clearItems() { setItems({}); }
+
+void AntAnchor::setItems(const QVector<AntAnchorItem>& items)
+{
+    m_scrollResolveTimer->stop();
+    m_indicatorAnimation->stop();
+    const int previous = m_activeIndex;
+    m_activeIndex = -1;
+    m_indicatorRect = {};
+    for (const auto& label : m_linkLabels)
+    {
+        if (!label)
+            continue;
+        label->removeEventFilter(this);
+        m_layout->removeWidget(label);
+        label->hide();
+        label->deleteLater();
+    }
+    m_linkLabels.clear();
+    m_links.clear();
+    m_links.reserve(items.size());
+    m_linkLabels.reserve(items.size());
+    for (const auto& item : items)
+        appendLink(item);
+    if (m_scrollArea)
+        m_activeIndex = linkForScrollPosition(m_scrollArea->verticalScrollBar()->value());
+    applyLabelVisualState();
+    invalidateLinkRectCache();
+    updateGeometry();
+    update();
+    if (previous != m_activeIndex)
+        Q_EMIT activeIndexChanged(m_activeIndex);
+}
+
 void AntAnchor::addLink(const QString& title, int targetY)
 {
-    m_links.append({title, targetY});
+    appendLink({title, targetY});
+    invalidateLinkRectCache();
+    applyLabelVisualState();
+}
 
-    auto* label = new QLabel(title, this);
-    label->setCursor(Qt::PointingHandCursor);
+void AntAnchor::appendLink(const AntAnchorItem& item)
+{
+    m_links.append(item);
+    auto* label = new QLabel(item.title, this);
+    label->setEnabled(!item.disabled);
+    label->setCursor(item.disabled ? Qt::ForbiddenCursor : Qt::PointingHandCursor);
     label->setContentsMargins(16, 4, 8, 4);
     label->setProperty("anchorIndex", m_links.size() - 1);
     label->installEventFilter(this);
     m_linkLabels.append(label);
 
     m_layout->addWidget(label);
-    invalidateLinkRectCache();
-    applyLabelVisualState();
 }
 
 bool AntAnchor::eventFilter(QObject* watched, QEvent* event)
@@ -91,17 +142,18 @@ bool AntAnchor::eventFilter(QObject* watched, QEvent* event)
         }
     }
 
-    if (event->type() == QEvent::MouseButtonPress)
+    if (label && label->isEnabled() && event->type() == QEvent::MouseButtonPress &&
+        static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
     {
-        if (label)
+        const int idx = label->property("anchorIndex").toInt();
+        if (idx >= 0 && idx < count() && !m_links.at(idx).disabled && m_linkLabels.at(idx) == label)
         {
-            int idx = label->property("anchorIndex").toInt();
-            if (idx >= 0 && idx < m_links.size())
-            {
-                setActiveIndexInternal(idx, true);
-                Q_EMIT linkClicked(idx, m_links[idx].targetY);
-                return true;
-            }
+            const int target = m_links.at(idx).targetY;
+            QPointer<AntAnchor> guard(this);
+            setActiveIndexInternal(idx, true);
+            if (guard && m_linkLabels.value(idx) == label)
+                Q_EMIT linkClicked(idx, target);
+            return true;
         }
     }
     return QWidget::eventFilter(watched, event);
@@ -184,16 +236,18 @@ void AntAnchor::scheduleScrollResolve(int value)
     }
 }
 
-void AntAnchor::resolvePendingScrollPosition()
+int AntAnchor::linkForScrollPosition(int value) const
 {
     int best = -1;
-    for (int i = 0; i < m_links.size(); ++i)
-    {
-        if (m_pendingScrollValue >= m_links[i].targetY - 16)
-        {
+    for (int i = 0; i < count(); ++i)
+        if (!m_links.at(i).disabled && qint64(value) + 16 >= m_links.at(i).targetY)
             best = i;
-        }
-    }
+    return best;
+}
+
+void AntAnchor::resolvePendingScrollPosition()
+{
+    const int best = linkForScrollPosition(m_pendingScrollValue);
     ++m_scrollResolveCount;
     syncAnchorPerfCounters();
     if (best != m_activeIndex)
@@ -223,7 +277,8 @@ void AntAnchor::applyLabelVisualState()
         }
 
         QPalette palette = label->palette();
-        const QColor targetColor = (i == m_activeIndex) ? token.colorPrimary : token.colorText;
+        const QColor targetColor = m_links.at(i).disabled ? token.colorTextDisabled
+                                  : (i == m_activeIndex) ? token.colorPrimary : token.colorText;
         if (palette.color(QPalette::WindowText) != targetColor)
         {
             palette.setColor(QPalette::WindowText, targetColor);

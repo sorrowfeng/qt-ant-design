@@ -45,6 +45,13 @@ void AntLocale::rebuildTable()
         m_table.insert(QStringLiteral("Popconfirm.okText"), QStringLiteral("确定"));
         m_table.insert(QStringLiteral("Popconfirm.cancelText"), QStringLiteral("取消"));
         m_table.insert(QStringLiteral("Table.emptyText"), QStringLiteral("暂无数据"));
+        m_table.insert(QStringLiteral("Table.filterReset"), QStringLiteral("重置"));
+        m_table.insert(QStringLiteral("Table.filterApply"), QStringLiteral("确定"));
+        m_table.insert(QStringLiteral("Table.summary"), QStringLiteral("第 %1–%2 条，共 %3 条"));
+        m_table.insert(QStringLiteral("Pagination.page"), QStringLiteral("页"));
+        m_table.insert(QStringLiteral("Select.search"), QStringLiteral("搜索"));
+        m_table.insert(QStringLiteral("Select.searchOptions"), QStringLiteral("搜索选项"));
+        m_table.insert(QStringLiteral("Select.emptyText"), QStringLiteral("暂无数据"));
         m_table.insert(QStringLiteral("Pagination.itemsPerPage"), QStringLiteral("条/页"));
         m_table.insert(QStringLiteral("Pagination.jumpTo"), QStringLiteral("跳至"));
     }
@@ -55,6 +62,13 @@ void AntLocale::rebuildTable()
         m_table.insert(QStringLiteral("Popconfirm.okText"), QStringLiteral("OK"));
         m_table.insert(QStringLiteral("Popconfirm.cancelText"), QStringLiteral("Cancel"));
         m_table.insert(QStringLiteral("Table.emptyText"), QStringLiteral("No data"));
+        m_table.insert(QStringLiteral("Table.filterReset"), QStringLiteral("Reset"));
+        m_table.insert(QStringLiteral("Table.filterApply"), QStringLiteral("OK"));
+        m_table.insert(QStringLiteral("Table.summary"), QStringLiteral("Showing %1-%2 of %3"));
+        m_table.insert(QStringLiteral("Pagination.page"), QStringLiteral("Page"));
+        m_table.insert(QStringLiteral("Select.search"), QStringLiteral("Search"));
+        m_table.insert(QStringLiteral("Select.searchOptions"), QStringLiteral("Search options"));
+        m_table.insert(QStringLiteral("Select.emptyText"), QStringLiteral("No data"));
         m_table.insert(QStringLiteral("Pagination.itemsPerPage"), QStringLiteral("/ page"));
         m_table.insert(QStringLiteral("Pagination.jumpTo"), QStringLiteral("Go to"));
     }

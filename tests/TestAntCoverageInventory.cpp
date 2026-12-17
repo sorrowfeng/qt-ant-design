@@ -66,7 +66,8 @@ QSet<QString> publicWidgetHeaders()
     for (const QFileInfo& file : files)
     {
         const QString baseName = file.completeBaseName();
-        if (baseName == QStringLiteral("AntSelectPopup") || aliasHeaders.contains(baseName))
+        if (file.fileName().endsWith(QStringLiteral("_p.h")) || baseName == QStringLiteral("AntSelectPopup")
+            || aliasHeaders.contains(baseName))
         {
             continue;
         }

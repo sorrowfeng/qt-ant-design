@@ -172,9 +172,12 @@ AntDropdown::AntDropdown(QWidget* parent)
     m_menu->setCompact(true);
     layout->addWidget(m_menu);
 
+    connect(m_menu, &AntMenu::actionItemsChanged, this, &AntDropdown::syncMenuItems);
     connect(m_menu, &AntMenu::itemClicked, this, [this](const QString& key) {
+        QPointer<AntDropdown> guard(this);
         Q_EMIT itemTriggered(key);
-        setOpen(false);
+        if (guard)
+            setOpen(false);
     });
 
     m_openTimer = new QTimer(this);
@@ -254,12 +257,16 @@ void AntDropdown::setItemLabels(const QStringList& labels)
     {
         return;
     }
-    clearItems();
+    QVector<AntMenuItem> items;
+    items.reserve(labels.size());
     for (int i = 0; i < labels.size(); ++i)
     {
-        addItem(QStringLiteral("item-%1").arg(i), labels.at(i));
+        AntMenuItem item;
+        item.key = QStringLiteral("item-%1").arg(i);
+        item.label = labels.at(i);
+        items.append(item);
     }
-    Q_EMIT itemLabelsChanged(m_itemLabels);
+    setItems(items);
 }
 
 Ant::Placement AntDropdown::placement() const
@@ -395,13 +402,33 @@ AntMenu* AntDropdown::menu() const
 
 void AntDropdown::clearItems()
 {
-    m_itemLabels.clear();
-    m_menu->clearItems();
+    setItems({});
+}
+
+void AntDropdown::setItems(const QVector<AntMenuItem>& items)
+{
+    QPointer<AntDropdown> guard(this);
+    m_menu->setItems(items);
+    if (guard)
+        syncMenuItems();
+}
+
+void AntDropdown::syncMenuItems()
+{
+    QStringList labels;
+    for (int i = 0; i < m_menu->itemCount(); ++i)
+    {
+        const auto item = m_menu->itemAt(i);
+        if (!item.divider)
+            labels.append(item.label);
+    }
+    const bool changed = labels != m_itemLabels;
+    m_itemLabels = labels;
     invalidatePopupCaches();
     if (m_open)
-    {
         updatePopupGeometry(m_lastContextPos);
-    }
+    if (changed)
+        Q_EMIT itemLabelsChanged(m_itemLabels);
 }
 
 void AntDropdown::addItem(const QString& key, const QString& label, const QString& iconText, bool disabled)

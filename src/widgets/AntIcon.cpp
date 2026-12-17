@@ -427,7 +427,7 @@ Ant::IconType AntIcon::iconType() const { return m_iconType; }
 void AntIcon::setIconType(Ant::IconType iconType)
 {
     const QString newIconName = iconNameForType(iconType);
-    if (m_iconType == iconType && m_iconName == newIconName)
+    if (!m_hasCustomPath && m_iconType == iconType && m_iconName == newIconName)
     {
         return;
     }
@@ -436,6 +436,7 @@ void AntIcon::setIconType(Ant::IconType iconType)
     m_iconType = iconType;
     m_iconName = newIconName;
     m_hasCustomPath = false;
+    updateTimerState();
     update();
     if (typeChanged)
     {
@@ -453,7 +454,7 @@ void AntIcon::setIconName(const QString& iconName)
 {
     Ant::IconTheme parsedTheme = m_iconTheme;
     const QString newIconName = normalizedIconBaseName(iconName, &parsedTheme);
-    if (m_iconType == Ant::IconType::None && m_iconName == newIconName && m_iconTheme == parsedTheme)
+    if (!m_hasCustomPath && m_iconType == Ant::IconType::None && m_iconName == newIconName && m_iconTheme == parsedTheme)
     {
         return;
     }
@@ -466,6 +467,7 @@ void AntIcon::setIconName(const QString& iconName)
     m_iconName = newIconName;
     m_iconTheme = parsedTheme;
     m_hasCustomPath = false;
+    updateTimerState();
     update();
 
     if (typeChanged)
@@ -583,6 +585,7 @@ void AntIcon::setCustomPath(const QPainterPath& primaryPath, const QPainterPath&
     m_customPrimaryPath = primaryPath;
     m_customSecondaryPath = secondaryPath;
     m_hasCustomPath = !m_customPrimaryPath.isEmpty() || !m_customSecondaryPath.isEmpty();
+    updateTimerState();
     update();
 }
 
@@ -591,6 +594,7 @@ void AntIcon::clearCustomPath()
     m_customPrimaryPath = QPainterPath();
     m_customSecondaryPath = QPainterPath();
     m_hasCustomPath = false;
+    updateTimerState();
     update();
 }
 
@@ -934,9 +938,10 @@ QPixmap AntIcon::renderPixmap(const QString& iconName,
     }
 
     const bool twoTone = parsedTheme == Ant::IconTheme::TwoTone;
-    const QColor effectivePrimary = primary.isValid() ? primary : antTheme->tokens().colorText;
+    const QColor effectivePrimary = primary.isValid() ? primary
+        : twoTone ? antTheme->tokens(Ant::ThemeMode::Default).colorPrimary : antTheme->tokens().colorText;
     const QColor effectiveSecondary = twoTone
-        ? (secondary.isValid() ? secondary : AntPalette::tint(effectivePrimary, 0.72))
+        ? (secondary.isValid() ? secondary : AntIconStyle::twoToneSecondaryColor(effectivePrimary))
         : (secondary.isValid() ? secondary : effectivePrimary);
 
     const QString cacheKey = QStringLiteral("antIcon:%1:%2:%3:%4")
@@ -976,6 +981,7 @@ QPixmap AntIcon::renderPixmap(const QString& iconName,
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
+    painter.setOpacity(effectivePrimary.alphaF());
     renderer.render(&painter, QRectF(0, 0, size, size));
     painter.end();
 
@@ -996,44 +1002,12 @@ QPainterPath AntIcon::transformPath(const QPainterPath& path, const QRectF& targ
     return transform.map(path);
 }
 
-QColor AntIcon::effectivePrimaryColor() const
-{
-    const auto& token = antTheme->tokens();
-    QColor base = m_color.isValid() ? m_color : token.colorText;
-    if (!isEnabled())
-    {
-        base = token.colorTextDisabled;
-    }
-    if (m_iconTheme == Ant::IconTheme::TwoTone)
-    {
-        return m_twoToneColor.isValid() ? m_twoToneColor : token.colorPrimary;
-    }
-    return base;
-}
-
-QColor AntIcon::effectiveSecondaryColor() const
-{
-    const auto& token = antTheme->tokens();
-    if (!isEnabled())
-    {
-        return token.colorBgContainerDisabled;
-    }
-    if (m_iconTheme == Ant::IconTheme::TwoTone)
-    {
-        const QColor tone = m_twoToneColor.isValid() ? m_twoToneColor : token.colorPrimary;
-        return AntPalette::tint(tone, 0.72);
-    }
-    if (m_iconTheme == Ant::IconTheme::Filled)
-    {
-        return token.colorTextLightSolid;
-    }
-    return m_color.isValid() ? m_color : token.colorText;
-}
-
 void AntIcon::updateTimerState()
 {
-    m_spinner.setRunning(m_spin && isVisible());
-    if (!m_spin)
+    // 官方 LoadingOutlined 无需额外指定 spin。
+    const bool rotate = m_spin || (!m_hasCustomPath && m_iconName == QStringLiteral("Loading"));
+    m_spinner.setRunning(rotate && isVisible());
+    if (!rotate)
     {
         m_spinner.setAngle(0);
     }

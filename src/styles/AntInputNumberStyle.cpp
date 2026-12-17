@@ -1,4 +1,5 @@
 #include "AntInputNumberStyle.h"
+#include "AntPickerStyle_p.h"
 
 #include <QApplication>
 #include <QEvent>
@@ -29,8 +30,8 @@ InputNumberMetrics metricsFor(const AntInputNumber* input)
     metrics.height = token.controlHeight;
     metrics.fontSize = token.fontSize;
     metrics.radius = token.borderRadius;
-    metrics.paddingX = token.paddingSM - token.lineWidth;
-    metrics.handlerWidth = token.fontSize + token.paddingSM;
+    metrics.paddingX = token.paddingSM;
+    metrics.handlerWidth = token.controlHeightSM - 2 * token.lineWidth;
 
     if (!input)
     {
@@ -43,14 +44,12 @@ InputNumberMetrics metricsFor(const AntInputNumber* input)
         metrics.height = token.controlHeightLG;
         metrics.fontSize = token.fontSizeLG;
         metrics.radius = token.borderRadiusLG;
-        metrics.handlerWidth = token.fontSizeLG + token.padding;
         break;
     case Ant::Size::Small:
         metrics.height = token.controlHeightSM;
-        metrics.fontSize = token.fontSizeSM;
+        metrics.fontSize = token.fontSize;
         metrics.radius = token.borderRadiusSM;
         metrics.paddingX = token.paddingXS;
-        metrics.handlerWidth = token.fontSize + token.paddingXS + token.paddingXXS;
         break;
     case Ant::Size::Middle:
         break;
@@ -62,7 +61,7 @@ InputNumberMetrics metricsFor(const AntInputNumber* input)
 QRectF controlRectFor(const AntInputNumber* input, const QRect& rect)
 {
     const InputNumberMetrics metrics = metricsFor(input);
-    return QRectF(1, (rect.height() - metrics.height) / 2.0, rect.width() - 2, metrics.height);
+    return QRectF(0, (rect.height() - metrics.height) / 2.0, rect.width(), metrics.height);
 }
 
 bool focusedFor(const AntInputNumber* input)
@@ -79,41 +78,9 @@ bool focusedFor(const AntInputNumber* input)
     return focusWidget && input->isAncestorOf(focusWidget);
 }
 
-QColor borderColorFor(const AntInputNumber* input)
-{
-    const auto& token = antTheme->tokens();
-    if (!input || !input->isEnabled())
-    {
-        return token.colorBorderDisabled;
-    }
-    if (input->status() == Ant::Status::Error)
-    {
-        return (input->isHoveredState() || focusedFor(input)) ? token.colorErrorHover : token.colorError;
-    }
-    if (input->status() == Ant::Status::Warning)
-    {
-        return (input->isHoveredState() || focusedFor(input)) ? token.colorWarningHover : token.colorWarning;
-    }
-    if (focusedFor(input))
-    {
-        return token.colorPrimary;
-    }
-    if (input->isHoveredState())
-    {
-        return token.colorPrimaryHover;
-    }
-    return token.colorBorder;
-}
-
-QColor backgroundColorFor(const AntInputNumber* input)
-{
-    return AntStyleBase::variantBackgroundColor(antTheme->tokens(), input->variant(),
-        input->isEnabled(), input->isHoveredState(), false, false);
-}
-
 bool handlersVisibleFor(const AntInputNumber* input)
 {
-    return input && input->controlsVisible() && input->isEnabled() && input->controlsProgress() > 0.01;
+    return input && !input->isReadOnly() && input->controlsVisible() && input->isEnabled() && input->controlsProgress() > 0.01;
 }
 
 int handlerWidthFor(const AntInputNumber* input, const InputNumberMetrics& metrics)
@@ -183,24 +150,19 @@ QRect AntInputNumberStyle::subControlRect(ComplexControl control,
 
         if (subControl == SC_SpinBoxEditField)
         {
-            return controlRect.adjusted(metrics.paddingX,
-                                        token.lineWidth,
-                                        -(metrics.paddingX + handlerWidth + addonAfterWidth),
+            const bool sides = input && (input->variant() == Ant::Variant::Outlined || input->variant() == Ant::Variant::Filled);
+            const int margin = metrics.paddingX - (sides ? 0 : token.lineWidth) - 2;
+            return controlRect.adjusted(margin, token.lineWidth, -(margin + handlerWidth + addonAfterWidth),
                                         -token.lineWidth).toRect();
         }
-        if (subControl == SC_SpinBoxUp && handlerWidth > 0)
+        if (subControl == SC_SpinBoxUp || subControl == SC_SpinBoxDown)
         {
-            return QRect(controlRect.right() - handlerWidth + 1,
-                         controlRect.top() + 1,
-                         handlerWidth,
-                         controlRect.height() / 2);
-        }
-        if (subControl == SC_SpinBoxDown && handlerWidth > 0)
-        {
-            return QRect(controlRect.right() - handlerWidth + 1,
-                         controlRect.center().y(),
-                         handlerWidth,
-                         controlRect.height() / 2);
+            if (handlerWidth <= 0)
+                return {};
+            const int h = (controlRect.height() - 2 * token.lineWidth) / 2;
+            return QRect(controlRect.right() - handlerWidth - token.lineWidth - addonAfterWidth,
+                         controlRect.top() + token.lineWidth + (subControl == SC_SpinBoxDown ? h : 0),
+                         handlerWidth, h);
         }
         if (subControl == SC_SpinBoxFrame)
         {
@@ -220,7 +182,7 @@ QSize AntInputNumberStyle::sizeFromContents(ContentsType type,
     {
         const auto* input = qobject_cast<const AntInputNumber*>(widget);
         const InputNumberMetrics metrics = metricsFor(input);
-        return QSize(qMax(contentsSize.width(), 120), metrics.height);
+        return QSize(qMax(contentsSize.width(), 90), metrics.height);
     }
 
     return QProxyStyle::sizeFromContents(type, option, contentsSize, widget);
@@ -274,7 +236,6 @@ bool AntInputNumberStyle::drawWidget(QWidget* widget, QPaintEvent* event)
 void AntInputNumberStyle::drawSpinBox(const QStyleOptionComplex* option, QPainter* painter, const QWidget* widget) const
 {
     const auto* input = qobject_cast<const AntInputNumber*>(widget);
-    const auto* spinOption = qstyleoption_cast<const QStyleOptionSpinBox*>(option);
     if (!input || !painter || !option)
     {
         return;
@@ -283,82 +244,13 @@ void AntInputNumberStyle::drawSpinBox(const QStyleOptionComplex* option, QPainte
     const auto& token = antTheme->tokens();
     const InputNumberMetrics metrics = metricsFor(input);
     const QRectF control = controlRectFor(input, option->rect);
-    const QRect frameRect = subControlRect(CC_SpinBox, option, SC_SpinBoxFrame, widget);
-    const QRect upRect = subControlRect(CC_SpinBox, option, SC_SpinBoxUp, widget);
-    const QRect downRect = subControlRect(CC_SpinBox, option, SC_SpinBoxDown, widget);
     const int addonAfterWidth = addonAfterWidthFor(input, metrics);
-    const QColor borderColor = borderColorFor(input);
-    const QColor backgroundColor = backgroundColorFor(input);
-    const bool focused = focusedFor(input);
-    const bool disabled = !option->state.testFlag(State_Enabled);
-
+    const bool disabled = !input->isEnabled();
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-
-    if (focused
-        && !disabled
-        && input->variant() != Ant::Variant::Borderless
-        && input->variant() != Ant::Variant::Underlined)
-    {
-        AntStyleBase::drawInputFocusGlow(painter, control, metrics.radius,
-            AntPalette::alpha(borderColor, 0.16), token.controlOutlineWidth);
-    }
-
-    if (input->variant() != Ant::Variant::Borderless
-        && input->variant() != Ant::Variant::Underlined)
-    {
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(), QPen(borderColor, token.lineWidth),
-            backgroundColor, metrics.radius, metrics.radius);
-    }
-    else
-    {
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(), Qt::NoPen,
-            backgroundColor, metrics.radius, metrics.radius);
-        if (input->variant() == Ant::Variant::Underlined)
-        {
-            painter->setPen(QPen(borderColor, focused ? 2 : token.lineWidth));
-            painter->drawLine(QPointF(control.left(), control.bottom() - 0.5),
-                              QPointF(control.right(), control.bottom() - 0.5));
-        }
-    }
-
-    if (handlersVisibleFor(input))
-    {
-        const QColor splitColor = disabled ? token.colorBorderDisabled : token.colorSplit;
-        const QColor hoverColor = token.colorFillTertiary;
-        const QColor pressedColor = token.colorFillQuaternary;
-        const QColor iconColor = disabled ? token.colorTextDisabled : token.colorTextTertiary;
-        const qreal progress = input->controlsProgress();
-
-        painter->save();
-        painter->setOpacity(progress);
-        painter->setPen(QPen(splitColor, token.lineWidth));
-        painter->drawLine(QPointF(upRect.left() + 0.5, control.top() + 3),
-                          QPointF(upRect.left() + 0.5, control.bottom() - 3));
-        painter->drawLine(QPointF(upRect.left() + 2, control.center().y()),
-                          QPointF(control.right() - 2, control.center().y()));
-
-        const bool upHovered = spinOption && spinOption->activeSubControls == SC_SpinBoxUp;
-        const bool downHovered = spinOption && spinOption->activeSubControls == SC_SpinBoxDown;
-        const bool pressed = option->state.testFlag(State_Sunken);
-
-        if (upHovered)
-        {
-            painter->fillRect(upRect.adjusted(1, 1, -1, 0), pressed ? pressedColor : hoverColor);
-        }
-        if (downHovered)
-        {
-            painter->fillRect(downRect.adjusted(1, 0, -1, -1), pressed ? pressedColor : hoverColor);
-        }
-
-        if (upRect.width() >= 12)
-        {
-            const int iconInsetX = qMin(6, qMax(2, upRect.width() / 4));
-            AntIconPainter::drawIcon(*painter, Ant::IconType::Up, upRect.adjusted(iconInsetX, 2, -iconInsetX, -2), iconColor);
-            AntIconPainter::drawIcon(*painter, Ant::IconType::Down, downRect.adjusted(iconInsetX, 2, -iconInsetX, -2), iconColor);
-        }
-        painter->restore();
-    }
+    AntPickerStyle::draw(painter, control, input->m_frameTransition, input->size(),
+        input->status(), input->variant(), !disabled, input->isHoveredState(), focusedFor(input),
+        AntPickerStyle::Family::Input);
 
     if (addonAfterWidth > 0)
     {
@@ -381,6 +273,5 @@ void AntInputNumberStyle::drawSpinBox(const QStyleOptionComplex* option, QPainte
         painter->drawText(addonRect, Qt::AlignCenter, input->addonAfterText());
     }
 
-    Q_UNUSED(frameRect)
     painter->restore();
 }

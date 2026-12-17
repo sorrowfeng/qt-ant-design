@@ -29,6 +29,7 @@ class QT_ANT_DESIGN_EXPORT AntToolTip : public QWidget
     Q_PROPERTY(Ant::Placement placement READ placement WRITE setPlacement NOTIFY placementChanged)
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)
     Q_PROPERTY(bool arrowVisible READ arrowVisible WRITE setArrowVisible NOTIFY arrowVisibleChanged)
+    Q_PROPERTY(int closeDelay READ closeDelay WRITE setCloseDelay NOTIFY closeDelayChanged)
     Q_PROPERTY(int openDelay READ openDelay WRITE setOpenDelay NOTIFY openDelayChanged)
 
 public:
@@ -48,6 +49,8 @@ public:
     bool arrowVisible() const;
     void setArrowVisible(bool visible);
 
+    int closeDelay() const { return m_closeDelay; }
+    void setCloseDelay(int delayMs);
     int openDelay() const;
     void setOpenDelay(int delayMs);
 
@@ -65,6 +68,7 @@ Q_SIGNALS:
     void placementChanged(Ant::Placement placement);
     void colorChanged(const QColor& color);
     void arrowVisibleChanged(bool visible);
+    void closeDelayChanged(int delayMs);
     void openDelayChanged(int delayMs);
 
 protected:
@@ -78,12 +82,12 @@ private:
 
     struct Metrics
     {
-        int paddingX = 12;
-        int paddingY = 8;
-        int radius = 6;
+        int paddingX = 8;
+        int paddingY = 6;
+        int shadow = 14;
         int arrowSize = 8;
-        int gap = 10;
-        int maxWidth = 280;
+        int gap = 4;
+        int maxWidth = 250;
     };
 
     struct ToolTipLayoutCache
@@ -92,8 +96,8 @@ private:
         QSize widgetSize;
         QFont font;
         Ant::ThemeMode themeMode = Ant::ThemeMode::Default;
-        int tokenFontSizeSM = 0;
-        int tokenBorderRadiusSM = 0;
+        int tokenFontSize = 0;
+        int tokenBorderRadius = 0;
         QString title;
         QColor customColor;
         bool arrowVisible = true;
@@ -130,7 +134,12 @@ private:
     Ant::Placement m_renderPlacement = Ant::Placement::Top;
     QColor m_color;
     bool m_arrowVisible = true;
-    int m_openDelay = 120;
+    int m_openDelay = 100;
+    int m_closeDelay = 100;
+    bool m_pointerOver = false;
+    bool m_keyboardFocus = false;
+    QTimer* m_closeTimer = nullptr;
+    QPointer<QWidget> m_host;
     QPointer<QWidget> m_target;
     QTimer* m_openTimer = nullptr;
     QMetaObject::Connection m_targetDestroyedConnection;

@@ -2,9 +2,11 @@
 
 #include <QEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QStyleOption>
 
 #include "widgets/AntToolTip.h"
+#include "widgets/AntFeedbackOverlay_p.h"
 
 AntToolTipStyle::AntToolTipStyle(QStyle* style)
     : AntStyleBase(style)
@@ -69,19 +71,22 @@ void AntToolTipStyle::drawTooltip(const QStyleOption* option, QPainter* painter,
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
-    painter->setPen(Qt::NoPen);
-    painter->setBrush(layout.bubbleColor);
-    painter->drawRoundedRect(layout.bubbleRect, layout.tokenBorderRadiusSM, layout.tokenBorderRadiusSM);
-
+    AntFeedbackOverlay::drawShadow(*painter, layout.bubbleRect, layout.tokenBorderRadius, 0.6);
+    QPainterPath bubble;
+    bubble.addRoundedRect(layout.bubbleRect, layout.tokenBorderRadius, layout.tokenBorderRadius);
     if (layout.arrowVisible)
     {
-        painter->drawPolygon(layout.arrowPolygon);
+        QPainterPath arrow;
+        arrow.addPolygon(layout.arrowPolygon);
+        arrow.closeSubpath();
+        bubble = bubble.united(arrow);
     }
+    painter->fillPath(bubble, layout.bubbleColor);
 
     painter->setPen(layout.textColor);
-    const QFont textFont = AntStyleBase::withPixelSize(painter->font(), layout.tokenFontSizeSM);
+    const QFont textFont = AntStyleBase::withPixelSize(painter->font(), layout.tokenFontSize);
     painter->setFont(textFont);
-    painter->drawText(layout.textRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap, layout.title);
+    painter->drawText(layout.textRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap | Qt::TextWrapAnywhere, layout.title);
 
     painter->restore();
 }

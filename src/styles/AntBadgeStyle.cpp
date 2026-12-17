@@ -89,8 +89,8 @@ void AntBadgeStyle::drawBadge(const QStyleOption* option, QPainter* painter, con
         {
             const qreal pulse = badge->processingPulseProgress();
             QColor ring = color;
-            ring.setAlphaF(std::max(0.0, 0.45 * (1.0 - pulse)));
-            const qreal scale = 1.0 + 1.4 * pulse;
+            ring.setAlphaF(std::max(0.0, 0.5 * (1.0 - pulse)));
+            const qreal scale = 0.8 + 1.6 * pulse;
             const QRectF dot = metrics.statusDotRect;
             const QRectF ringRect(dot.center().x() - dot.width() * scale / 2.0,
                                   dot.center().y() - dot.height() * scale / 2.0,
@@ -136,26 +136,27 @@ void AntBadgeStyle::drawBadge(const QStyleOption* option, QPainter* painter, con
     {
         const QRectF r = metrics.indicatorRect;
         const QColor fill = enabled ? metrics.badgeColor : token.colorTextDisabled;
-        painter->setPen(QPen(token.colorBgContainer, token.lineWidth));
+        // 徽标外沿的白圈只用于分隔被覆盖的内容，不能缩小纯数字或圆点。
+        painter->setPen(Qt::NoPen);
+        if (badge->contentWidget())
+        {
+            const qreal margin = token.lineWidth;
+            painter->setBrush(token.colorBgContainer);
+            painter->drawRoundedRect(r.adjusted(-margin, -margin, margin, margin),
+                                     r.height() / 2 + margin, r.height() / 2 + margin);
+        }
         painter->setBrush(fill);
+        painter->drawRoundedRect(r, r.height() / 2, r.height() / 2);
         if (badge->isDot())
         {
-            painter->drawEllipse(r);
             painter->restore();
             return;
         }
 
-        AntStyleBase::drawCrispRoundedRect(painter,
-                                           r.toRect(),
-                                           QPen(token.colorBgContainer, token.lineWidth),
-                                           fill,
-                                           r.height() / 2.0,
-                                           r.height() / 2.0);
-
         const QFont f = AntStyleBase::withPixelSize(painter->font(), token.fontSizeSM, QFont::Normal);
         painter->setFont(f);
         painter->setPen(token.colorTextLightSolid);
-        painter->drawText(r.adjusted(token.paddingXXS, 0, -token.paddingXXS, 0),
+        painter->drawText(r,
                           Qt::AlignCenter,
                           metrics.displayText);
     }

@@ -204,6 +204,7 @@ add_ant_test(TestAntDataDisplayA)
 
 # Data Display B (10 widgets)
 add_ant_test(TestAntDataDisplayB)
+add_ant_test(TestAntDisplayExtras)
 add_ant_test(TestAntQRGenerator)
 add_ant_test(TestAntTag)
 
@@ -279,7 +280,7 @@ add_ant_test(TestAntWindowsSystemLibrary)
 # Windows / Qt high-DPI logical geometry coverage
 add_executable(TestAntHighDpiScaling TestAntHighDpiScaling.cpp)
 target_link_libraries(TestAntHighDpiScaling PRIVATE qt-ant-design Qt${QT_VERSION_MAJOR}::Test)
-foreach(ANT_HIGH_DPI_SCALE IN ITEMS 1.0 1.25 1.5)
+foreach(ANT_HIGH_DPI_SCALE IN ITEMS 1.0 1.25 1.5 1.75 2.0)
     string(REPLACE "." "_" ANT_HIGH_DPI_SCALE_NAME "${ANT_HIGH_DPI_SCALE}")
     add_test(NAME TestAntHighDpiScaling_${ANT_HIGH_DPI_SCALE_NAME}
         COMMAND $<TARGET_FILE:TestAntHighDpiScaling>
@@ -305,6 +306,7 @@ add_test(NAME TestAntInstallConsumer
         -DANT_QT_PACKAGE_DIR=${${QT_ANT_DESIGN_QT_PACKAGE}_DIR}
         -DANT_EXPECTED_VERSION=${PROJECT_VERSION}
         -DANT_CMAKE_GENERATOR=${CMAKE_GENERATOR}
+        "-DANT_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
         -DANT_CMAKE_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}
         -DANT_CMAKE_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
         -DANT_CMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
@@ -319,6 +321,7 @@ add_test(NAME TestAntBuildSystem
         -DANT_QT_PACKAGE=${QT_ANT_DESIGN_QT_PACKAGE}
         -DANT_QT_PACKAGE_DIR=${${QT_ANT_DESIGN_QT_PACKAGE}_DIR}
         -DANT_CMAKE_GENERATOR=${CMAKE_GENERATOR}
+        "-DANT_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
         -DANT_CMAKE_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}
         -DANT_CMAKE_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
         -DANT_CMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}

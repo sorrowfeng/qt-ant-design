@@ -4,9 +4,11 @@
 
 #include <QColor>
 #include <QWidget>
+#include <QPointer>
 
 #include "core/AntTypes.h"
 
+class AntFocusRing;
 class QEvent;
 class QMouseEvent;
 class QPaintEvent;
@@ -68,17 +70,22 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     friend class AntTagStyle;
     QRect closeRect() const;
     bool isPressedState() const;
     bool isCloseHoveredState() const;
-    QColor baseColor() const;
+    void updateInteraction();
+    void requestClose();
     QColor backgroundColor() const;
     QColor borderColor() const;
     QColor textColor() const;
-    bool hasCustomColor() const;
+
     void invalidateSizeHintCache();
     void invalidateColorCache();
     void ensureColorCache() const;
@@ -92,10 +99,14 @@ private:
     bool m_hovered = false;
     bool m_closeHovered = false;
     bool m_pressed = false;
+    bool m_closePressed = false;
+    bool m_keyboardFocus = false;
+    QPointer<AntFocusRing> m_focusRing;
     Ant::TagVariant m_variant = Ant::TagVariant::Filled;
     mutable bool m_sizeHintDirty = true;
     mutable QSize m_cachedSizeHint;
     mutable bool m_colorCacheDirty = true;
-    mutable bool m_cachedHasCustomColor = false;
-    mutable QColor m_cachedBaseColor;
+    mutable QColor m_cachedText;
+    mutable QColor m_cachedBackground;
+    mutable QColor m_cachedBorder;
 };

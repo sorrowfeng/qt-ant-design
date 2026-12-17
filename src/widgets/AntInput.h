@@ -4,13 +4,16 @@
 
 #include <QIcon>
 #include <QRect>
+#include <QPointer>
 #include <QLineEdit>
 #include <QSize>
 #include <QToolButton>
+#include <QVariantAnimation>
 #include <QWidget>
 
 #include "core/AntTypes.h"
 
+class AntFocusRing;
 class QHBoxLayout;
 class QLabel;
 
@@ -32,6 +35,7 @@ class QT_ANT_DESIGN_EXPORT AntInput : public QWidget
 
 public:
     explicit AntInput(QWidget* parent = nullptr);
+    ~AntInput() override;
 
     QLineEdit* lineEdit() const;
     QString text() const;
@@ -99,6 +103,7 @@ public:
 
 Q_SIGNALS:
     void textChanged(const QString& text);
+    void cleared();
     void searchTriggered(const QString& text);
     void sizeChanged(Ant::Size size);
     void inputSizeChanged(Ant::Size size);
@@ -121,6 +126,7 @@ protected:
     void changeEvent(QEvent* event) override;
 
 private:
+    friend class AntInputStyle;
     struct Metrics
     {
         int height = 32;
@@ -137,6 +143,7 @@ private:
     void updateButtonVisibility();
     void updateVisualState();
     void updateFrameChrome();
+    void updateFocusFrame();
     void updateActionRegion(const QRect& oldRect = QRect(), const QRect& newRect = QRect());
     void updateIconLabel(QLabel* label, const QIcon& icon);
     void syncInputPerfCounters() const;
@@ -150,6 +157,8 @@ private:
     QWidget* m_prefixWidget = nullptr;
     QWidget* m_suffixWidget = nullptr;
     QLineEdit* m_lineEdit = nullptr;
+    QPointer<AntFocusRing> m_focusRing;
+    QVariantAnimation m_frameTransition;
     QToolButton* m_clearButton = nullptr;
     QToolButton* m_passwordButton = nullptr;
 

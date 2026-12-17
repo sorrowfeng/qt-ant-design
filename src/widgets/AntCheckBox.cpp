@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <QEvent>
+#include <QFocusEvent>
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -9,14 +10,10 @@
 #include <QSizePolicy>
 
 #include "../styles/AntCheckBoxStyle.h"
+#include "core/AntFocusRing_p.h"
 #include "core/AntTheme.h"
 #include "core/AntThemeRefresh_p.h"
 #include "core/AntWave.h"
-
-namespace
-{
-constexpr int IndicatorSize = 16;
-}
 
 AntCheckBox::AntCheckBox(QWidget* parent)
     : QWidget(parent)
@@ -24,6 +21,7 @@ AntCheckBox::AntCheckBox(QWidget* parent)
     setAttribute(Qt::WA_Hover, true);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    setAttribute(Qt::WA_MacShowFocusRect, false);
     setCursor(Qt::PointingHandCursor);
     setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
 
@@ -37,8 +35,14 @@ AntCheckBox::AntCheckBox(QWidget* parent)
     connect(antTheme, &AntTheme::themeChanged, this, [this]() {
         invalidateLayoutCache();
         AntThemeRefresh::updateGeometryIfSizeHintChanged(this);
+        updateFocusFrame();
         update();
     });
+    m_markAnimation.setDuration(300);
+    m_markAnimation.setStartValue(0.0);
+    m_markAnimation.setKeyValueAt(1.0 / 3.0, 0.0);
+    m_markAnimation.setEndValue(1.0);
+    connect(&m_markAnimation, &QVariantAnimation::valueChanged, this, [this]() { updateIndicatorRegion(); });
     syncCheckBoxPerfCounters();
 }
 
@@ -90,6 +94,9 @@ void AntCheckBox::setCheckState(Qt::CheckState state)
         return;
     }
 
+    m_markAnimation.stop();
+    if (newState == Qt::Checked && isVisible())
+        m_markAnimation.start();
     updateIndicatorRegion();
     if (oldChecked != m_checked)
     {
@@ -162,7 +169,13 @@ void AntCheckBox::click()
     {
         return;
     }
+    QPointer<AntCheckBox> guard(this);
     toggle();
+    if (!guard)
+        return;
+    if (isVisible() && checkState() == Qt::Checked)
+        AntWave::triggerRect(this, indicatorRect().toRect(), antTheme->tokens().colorPrimary,
+                             antTheme->tokens().borderRadiusSM, true);
     Q_EMIT clicked(m_checked);
 }
 
@@ -189,7 +202,8 @@ QSize AntCheckBox::sizeHint() const
 
 QSize AntCheckBox::minimumSizeHint() const
 {
-    return QSize(16, 16);
+    const int side = antTheme->tokens().controlHeight / 2;
+    return QSize(side, side);
 }
 
 void AntCheckBox::enterEvent(AntEnterEvent* event)
@@ -218,6 +232,8 @@ void AntCheckBox::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton && isEnabled())
     {
+        m_keyboardFocus = false;
+        updateFocusFrame();
         m_pressed = true;
         updateIndicatorRegion();
         event->accept();
@@ -231,19 +247,11 @@ void AntCheckBox::mouseReleaseEvent(QMouseEvent* event)
     if (event->button() == Qt::LeftButton && m_pressed)
     {
         m_pressed = false;
-        if (rect().contains(event->pos()))
-        {
-            toggle();
-            Q_EMIT clicked(m_checked);
-            if (m_checked)
-            {
-                // Wave only around the 16x16 indicator (not the whole label row)
-                const QRect box = indicatorRect().toRect();
-                AntWave::triggerRect(this, box, antTheme->tokens().colorPrimary, 2, true);
-            }
-        }
+        const bool activate = rect().contains(event->pos());
         updateIndicatorRegion();
         event->accept();
+        if (activate)
+            click();
         return;
     }
     QWidget::mouseReleaseEvent(event);
@@ -253,13 +261,17 @@ void AntCheckBox::changeEvent(QEvent* event)
 {
     if (event->type() == QEvent::EnabledChange)
     {
-        setCursor(isEnabled() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        if (!isEnabled())
+            m_pressed = m_spaceDown = m_keyboardFocus = false;
+        setCursor(isEnabled() ? Qt::PointingHandCursor : Qt::ForbiddenCursor);
+        updateFocusFrame();
         update();
     }
-    else if (event->type() == QEvent::FontChange || event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::StyleChange)
+    else if (event->type() == QEvent::FontChange || event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::StyleChange || event->type() == QEvent::LayoutDirectionChange)
     {
         invalidateLayoutCache();
         updateGeometry();
+        updateFocusFrame();
         update();
     }
     QWidget::changeEvent(event);
@@ -267,14 +279,63 @@ void AntCheckBox::changeEvent(QEvent* event)
 
 void AntCheckBox::keyPressEvent(QKeyEvent* event)
 {
-    if ((event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && isEnabled())
+    if (event->key() == Qt::Key_Space && isEnabled())
     {
-        toggle();
-        Q_EMIT clicked(m_checked);
+        if (!event->isAutoRepeat())
+        {
+            m_spaceDown = true;
+            m_keyboardFocus = true;
+            updateFocusFrame();
+        }
         event->accept();
         return;
     }
     QWidget::keyPressEvent(event);
+}
+
+void AntCheckBox::keyReleaseEvent(QKeyEvent* event)
+{
+    if (event->key() == Qt::Key_Space && m_spaceDown)
+    {
+        event->accept();
+        if (!event->isAutoRepeat())
+        {
+            m_spaceDown = false;
+            click();
+        }
+        return;
+    }
+    QWidget::keyReleaseEvent(event);
+}
+
+void AntCheckBox::focusInEvent(QFocusEvent* event)
+{
+    QWidget::focusInEvent(event);
+    m_keyboardFocus = event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason
+                      || event->reason() == Qt::ShortcutFocusReason;
+    updateFocusFrame();
+}
+
+void AntCheckBox::focusOutEvent(QFocusEvent* event)
+{
+    m_keyboardFocus = m_spaceDown = false;
+    updateFocusFrame();
+    QWidget::focusOutEvent(event);
+}
+
+void AntCheckBox::updateFocusFrame()
+{
+    if (!m_keyboardFocus && !m_focusRing)
+        return;
+    AntFocusRing::syncButton(m_focusRing, this, m_keyboardFocus, antTheme->tokens().borderRadiusSM,
+                             Qt::transparent, indicatorRect());
+}
+
+void AntCheckBox::resizeEvent(QResizeEvent* event)
+{
+    invalidateLayoutCache();
+    updateFocusFrame();
+    QWidget::resizeEvent(event);
 }
 
 QRectF AntCheckBox::indicatorRect() const
@@ -335,27 +396,21 @@ const AntCheckBox::LayoutData& AntCheckBox::layoutData() const
         return m_cachedLayout;
     }
 
-    constexpr int textSpacing = 8;
-    QFontMetrics fm(f);
-    const int textWidth = m_text.isEmpty() ? 0 : textSpacing + fm.horizontalAdvance(m_text);
-    const int hintHeight = std::max(IndicatorSize, fm.height());
-
+    const auto& token = antTheme->tokens();
+    const int side = token.controlHeight / 2;
+    const int textWidth = m_text.isEmpty() ? 0 : 2 * token.paddingXS + QFontMetrics(f).horizontalAdvance(m_text);
     LayoutData data;
-    data.indicatorRect = QRectF(0.5, (height() - IndicatorSize) / 2.0 + 0.5, IndicatorSize - 1, IndicatorSize - 1);
-    data.textRect = QRectF(data.indicatorRect.right() + textSpacing,
-                           0,
-                           std::max<qreal>(0, width() - data.indicatorRect.right() - textSpacing),
-                           height());
-    data.sizeHint = QSize(IndicatorSize + textWidth, hintHeight);
+    data.sizeHint = QSize(side + textWidth, qMax(side, qRound(token.fontSize * token.lineHeight)));
+    data.indicatorRect = QRectF(isRightToLeft() ? width() - side : 0, (height() - side) / 2, side, side);
+    data.textRect = QRectF(isRightToLeft() ? 0 : side + token.paddingXS, 0,
+                           qMax(0, width() - side - token.paddingXS), height());
 
-    const QRectF mark = data.indicatorRect.adjusted(3.5, 3.5, -3.0, -3.0);
-    data.checkPath.moveTo(mark.left(), mark.center().y());
-    data.checkPath.lineTo(mark.left() + mark.width() * 0.36, mark.bottom() - 1.0);
-    data.checkPath.lineTo(mark.right(), mark.top() + 1.0);
-    data.indeterminateRect = QRectF(data.indicatorRect.left() + 4,
-                                    data.indicatorRect.center().y() - 1.5,
-                                    data.indicatorRect.width() - 8,
-                                    3);
+    const QPointF center = data.indicatorRect.center();
+    data.checkPath.moveTo(center + QPointF(-0.26 * side, -0.03 * side));
+    data.checkPath.lineTo(center + QPointF(-0.07 * side, 0.16 * side));
+    data.checkPath.lineTo(center + QPointF(0.26 * side, -0.17 * side));
+    const int partial = token.fontSizeLG / 2;
+    data.indeterminateRect = QRectF(center.x() - partial / 2.0, center.y() - partial / 2.0, partial, partial);
 
     m_cachedLayout = data;
     m_layoutCacheRevision = m_layoutRevision;

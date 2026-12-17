@@ -172,6 +172,21 @@ IMAGE_OVERRIDES = {
 }
 
 PROPERTY_PURPOSES = {
+    "autoInsertSpace": "是否为符合条件的两个汉字按钮标题自动添加字间距。",
+    "extraClickable": "是否允许点击卡片标题栏的附加内容。",
+    "fade": "启用时轮播页淡入淡出，关闭时滑动切换。",
+    "dotPlacement": "轮播指示点的位置。放在起始侧或结束侧时，页面沿垂直方向滑动。",
+    "gapDegree": "仪表盘缺口的角度，范围为 0° 至 295°，默认 75°。",
+    "gapPlacement": "仪表盘缺口的位置。起始侧与结束侧随布局方向变化。",
+    "rowKey": "唯一标识一行的数据字段名，可独立于可见列。",
+    "blockNode": "是否将树节点的悬停和选中背景延伸到整行。",
+    "checkStrictly": "启用后父子节点独立勾选，关闭时勾选状态联动。",
+    "timerValueMs": "正计时已过去或倒计时剩余的毫秒数，最小为 0。",
+    "popupWidth": "弹层的指定宽度，单位为逻辑像素。0 表示按 popupMatchSelectWidth 的规则计算。",
+    "popupMatchSelectWidth": "未指定宽度时，默认与选择框等宽。关闭后根据选项内容扩宽。",
+    "AntSelect.maxCount": "多选或标签模式的选择上限。0 表示不限，降低上限时保留最先选中的项。",
+    "AntSelect.editable": "是否允许在选择框内直接输入文字筛选选项。",
+    "AntSlider.keyboard": "是否允许通过键盘调整滑块的值。",
     "buttonType": "按钮视觉类型，用于在默认、主按钮、虚线、文本和链接形态之间切换。",
     "buttonSize": "组件尺寸，用于匹配 Large、Middle、Small 三种密度。",
     "buttonShape": "按钮轮廓形状，用于切换普通、圆形或圆角胶囊按钮。",
@@ -390,6 +405,18 @@ PROPERTY_PURPOSES = {
 }
 
 PROPERTY_NOUNS = {
+    "autoInsertSpace": "双汉字按钮自动间距",
+    "extraClickable": "附加内容的可点击状态",
+    "fade": "淡入淡出效果",
+    "dotPlacement": "指示点位置",
+    "gapDegree": "缺口角度",
+    "gapPlacement": "缺口位置",
+    "rowKey": "行键字段",
+    "blockNode": "整行高亮状态",
+    "checkStrictly": "父子节点独立勾选状态",
+    "popupWidth": "弹层指定宽度",
+    "popupMatchSelectWidth": "弹层宽度匹配策略",
+    "AntSelect.maxCount": "选择上限",
     "sourceItems": "Source 源列表的字符串项",
     "targetItems": "Target 目标列表的字符串项",
     "buttonType": "按钮视觉类型",
@@ -741,6 +768,52 @@ TOKEN_CN = {
 }
 
 METHOD_PURPOSES = {
+    ("AntAnchor", "setItems"): "用给定的锚点列表替换现有链接。",
+    ("AntBreadcrumb", "setItems"): "按列表顺序替换整条面包屑路径。",
+    ("AntDropdown", "setItems"): "一次替换下拉菜单中的全部菜单项。",
+    ("AntMenu", "setItems"): "按列表顺序替换菜单项及其子菜单。",
+    ("AntSteps", "setItems"): "按列表顺序替换全部步骤。",
+    ("AntCard", "extraClicked"): "启用 extraClickable 后，用户点击标题栏附加内容时发出。",
+    ("AntCarousel", "setFade"): "传入 true 启用淡入淡出，传入 false 恢复滑动切换。",
+    ("AntListy", "scrollToGroup"): "滚动到指定分组的标题，默认顶部对齐。offset 以逻辑像素指定对齐偏移。",
+    ("AntListy", "scrollToKey"): "滚动到第一个匹配该键的条目。默认居中，可指定对齐方式和逻辑像素偏移。",
+    ("AntListy", "scrollToRow"): "按从 0 开始的数据索引定位，跳过分组标题和加载提示行。默认居中。",
+    ("AntSelect", "setPopupMatchSelectWidth"): "未设置显式宽度时，传入 true 与选择框等宽，传入 false 按选项内容扩宽。",
+    ("AntSelect", "setPopupWidth"): "以逻辑像素指定弹层宽度，面板至少与选择框等宽。传入 0 恢复自动计算。",
+    ("AntSelect", "popupWidth"): "返回指定的逻辑像素宽度。自动计算时返回 0。",
+    ("AntSelect", "popupWidthChanged"): "指定的弹层宽度变化时发出，参数为逻辑像素数，0 表示自动计算。",
+    ("AntSelect", "popupFooterWidget"): "返回弹层持有的页脚控件。未设置时返回 nullptr。",
+    ("AntSelect", "setPopupFooterWidget"): "弹层接管页脚控件的所有权。传入 nullptr 可移除页脚，替换或移除时旧控件将延迟删除。",
+    ("AntStatistic", "setTimer"): "传入 Unix 毫秒时间戳。Countup 从该时刻开始正计时，Countdown 以该时刻为截止时间，Plain 停止计时。",
+    ("AntStatistic", "setCountdownMode"): "开启时以 value 的 Unix 秒时间戳为截止时间，关闭时恢复普通数值显示。",
+    ("AntStatistic", "clearTimer"): "停止计时，恢复普通数值显示。",
+    ("AntStatistic", "timerType"): "返回当前模式，分别为普通数值、倒计时或正计时。",
+    ("AntStatistic", "timerTimestampMs"): "返回正计时起点或倒计时终点的 Unix 毫秒时间戳，普通模式返回 0。",
+    ("AntStatistic", "timerValueMs"): "返回正计时已过去或倒计时剩余的毫秒数。",
+    ("AntStatistic", "timerTypeChanged"): "在普通数值、倒计时与正计时之间切换时发出。",
+    ("AntStatistic", "timerValueChanged"): "计时时长变化时发出，参数为已过去或剩余的毫秒数。",
+    ("AntStatistic", "countdownFinished"): "倒计时归零并停止时发出一次。",
+    ("AntTable", "setColumnFilter"): "从该列的 filters 中选择筛选值。同列满足任一值即可，不同列需同时满足。传入空列表可清除该列条件。",
+    ("AntTable", "columnFilter"): "返回指定列当前选中的筛选值。",
+    ("AntTable", "clearFilters"): "清除所有列的筛选条件，保留排序。",
+    ("AntTable", "filtersChanged"): "列筛选条件变化时发出，可调用 columnFilter 查询各列的筛选值。",
+    ("AntTable", "sourceRowCount"): "返回筛选前已加载的总行数。",
+    ("AntTable", "rowCount"): "返回筛选后的总行数，包含所有分页。",
+    ("AntTable", "rowAt"): "按筛选和排序后的行索引读取一行，索引从 0 开始。",
+    ("AntTable", "setRowKey"): "指定存放唯一行键的数据字段。传入空字符串恢复使用首列，无列时使用行索引。",
+    ("AntTable", "setSelectedRowKeys"): "跨已加载的分页替换选中行，忽略未匹配的键。单选模式采用首个匹配键。",
+    ("AntTable", "setRowExpanded"): "按筛选和排序后的行索引展开或收起详情。仅 expandedText 非空的行支持展开。",
+    ("AntTable", "isRowExpanded"): "返回指定行是否已展开详情。",
+    ("AntTable", "rowExpanded"): "详情展开状态改变时发出，参数为视图行索引和新的展开状态。",
+    ("AntTable", "setScrollX"): "以逻辑像素设置表格的水平滚动偏移。",
+    ("AntTable", "scrollX"): "返回表格的水平滚动偏移，单位为逻辑像素。",
+    ("AntTable", "setCurrentCell"): "按视图行索引和列索引定位单元格，必要时翻页和滚动。禁用行和隐藏列无法定位。",
+    ("AntTable", "currentCellChanged"): "当前单元格变化时发出，参数为视图行索引和列索引。",
+    ("AntTree", "halfCheckedKeys"): "返回处于半选状态的树节点键列表。",
+    ("AntTree", "currentNodeKey"): "返回当前键盘导航节点的键。",
+    ("AntTree", "setCurrentNodeKey"): "定位到已展开路径中的可用节点，并滚动到该节点。",
+    ("AntTimePicker", "timeChanged"): "已提交的时间变化时发出。在弹层中预览时间不会触发此信号。",
+    ("AntTimePicker", "accepted"): "确认时间时发出。范围模式下在确认结束时间后发出。",
     ("AntTransfer", "sourceItems"): "返回 Source 源列表中的字符串集合，即尚未转移到 Target 目标列表的数据。",
     ("AntTransfer", "targetItems"): "返回 Target 目标列表中的字符串集合，即已经从 Source 源列表转移完成的数据。",
     ("AntTransfer", "setSourceItems"): "替换 Source 源列表的全部字符串项，并刷新穿梭框左侧列表和转移按钮状态。",
@@ -1444,8 +1517,8 @@ def api_description(decl: str, kind: str, component: dict[str, object] | str = "
     return f"执行{cn_name}的{property_noun(name, class_name)}操作，用于控制该控件的内容、交互或显示状态。"
 
 
-def property_description(prop: dict[str, str]) -> str:
-    bits = [property_label(prop.get("name", ""))]
+def property_description(prop: dict[str, str], class_name: str = "") -> str:
+    bits = [property_label(prop.get("name", ""), class_name)]
     if prop.get("read"):
         bits.append(f"读取：{prop['read']}")
     if prop.get("write"):
@@ -1502,7 +1575,7 @@ def render_component(component: dict[str, object], related_structs: list[dict[st
     prop_rows = [
         [
             f"<code>{esc(prop['name'])}</code>",
-            esc(property_description(prop)),
+            esc(property_description(prop, name)),
             f"<code>{esc(prop['type'])}</code>",
             "<br>".join(
                 esc(part)
@@ -1651,7 +1724,7 @@ def build_data() -> tuple[list[dict[str, object]], list[dict[str, str]], list[di
     aliases: list[dict[str, str]] = []
 
     for path in sorted(WIDGETS_DIR.glob("Ant*.h")):
-        if path.name == "AntSelectPopup.h":
+        if path.name == "AntSelectPopup.h" or path.name.endswith("_p.h"):
             continue
         text = path.read_text(encoding="utf-8")
         alias = parse_alias(text)
@@ -1716,7 +1789,7 @@ def render_html(components: list[dict[str, object]], aliases: list[dict[str, str
 
     structs_by_header: dict[str, list[dict[str, object]]] = {}
     for path in sorted(WIDGETS_DIR.glob("Ant*.h")):
-        if path.name == "AntSelectPopup.h":
+        if path.name == "AntSelectPopup.h" or path.name.endswith("_p.h"):
             continue
         structs_by_header[path.relative_to(ROOT).as_posix()] = parse_structs(path.read_text(encoding="utf-8"))
 

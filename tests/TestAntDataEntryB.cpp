@@ -10,11 +10,14 @@
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QScreen>
 #include <QWheelEvent>
 #include <QWidget>
 #include <QTemporaryDir>
 #include <QtMath>
 #include "core/AntTheme.h"
+#include "core/AntLocale.h"
+#include "widgets/AntEmpty.h"
 #include "core/AntUrlPolicy.h"
 #include "widgets/AntCascader.h"
 #include "widgets/AntDatePicker.h"
@@ -36,6 +39,12 @@ private slots:
     void timePickerPopupCachesRowsAndScopesHover();
     void transferCachesVisibleRowsAndScopesUpdates();
     void treeSelectReusesPopupTreeAndCachesRows();
+    void treeSelectSearchAndRestore();
+    void treeSelectInlineFocus();
+    void treeSelectMultipleSearch();
+    void pickerKeyboardNavigation();
+    void pickerPanelsAvoidScreenEdges();
+    void cascaderKeyboardAndOptionReplacement();
     void uploadCachesLayoutThumbsAndScopesUpdates();
     void uploadBoundsThumbnailDecodeAndEvictsLru();
     void uploadPreviewUsesExplicitUrlPolicy();
@@ -143,7 +152,7 @@ void TestAntDataEntryB::propertiesAndSignals()
     QCOMPARE(w1->variant(), Ant::Variant::Outlined);
     QCOMPARE(w1->expandTrigger(), Ant::Trigger::Click);
     QCOMPARE(w1->isOpen(), false);
-    QCOMPARE(w1->allowClear(), false);
+    QCOMPARE(w1->allowClear(), true);
 
     QSignalSpy sizeSpy1(w1, &AntCascader::cascaderSizeChanged);
     w1->setCascaderSize(Ant::Size::Large);
@@ -161,8 +170,8 @@ void TestAntDataEntryB::propertiesAndSignals()
     QCOMPARE(triggerSpy.count(), 1);
 
     QSignalSpy clearSpy1(w1, &AntCascader::allowClearChanged);
-    w1->setAllowClear(true);
-    QCOMPARE(w1->allowClear(), true);
+    w1->setAllowClear(false);
+    QCOMPARE(w1->allowClear(), false);
     QCOMPARE(clearSpy1.count(), 1);
 
     w1->setPlaceholder("Select...");
@@ -594,7 +603,7 @@ void TestAntDataEntryB::datePickerPopupCachesCellsAndScopesHover()
 
     const int buildsBeforeMonthChange = picker.property("antDatePickerPopupDayCacheBuildCount").toInt();
     picker.setFocus();
-    QTest::keyClick(&picker, Qt::Key_Right);
+    QTest::keyClick(&picker, Qt::Key_PageDown);
     sendMouseMove(popup, datePickerPopupCellCenter(0, 0));
     QVERIFY(picker.property("antDatePickerPopupDayCacheBuildCount").toInt() > buildsBeforeMonthChange);
 }
@@ -689,6 +698,234 @@ void TestAntDataEntryB::transferCachesVisibleRowsAndScopesUpdates()
     QCOMPARE(transfer.property("antTransferLastUpdateMode").toString(), QStringLiteral("transfer"));
     QVERIFY(!transfer.sourceItems().contains(QStringLiteral("A")));
     QVERIFY(transfer.targetItems().contains(QStringLiteral("A")));
+}
+
+void TestAntDataEntryB::treeSelectSearchAndRestore()
+{
+    AntTreeSelect select;
+    select.setShowSearch(true);
+    AntTreeNode disabled = treeSelectNode("blocked", "Pear disabled");
+    disabled.disabled = true;
+    select.setTreeData({treeSelectNode("foods", "Foods", {
+        treeSelectNode("fruit", "Fruit", {disabled, treeSelectNode("pear", "Pear"), treeSelectNode("apple", "Apple")})}),
+        treeSelectNode("other", "Other")});
+    select.setValue({"apple"});
+    select.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&select));
+    QSignalSpy changes(&select, &AntTreeSelect::valueChanged);
+    QTest::keyClick(&select, Qt::Key_Down);
+    QTRY_VERIFY(select.isOpen());
+    auto* edit = select.findChild<QLineEdit*>(QStringLiteral("antTreeSelectSearch"));
+    auto* tree = select.findChild<AntTree*>();
+    auto* empty = select.findChild<AntEmpty*>();
+    QVERIFY(edit && tree && empty);
+    tree->setNodeExpanded("foods", true);
+    edit->setText("pEaR");
+    QCOMPARE(tree->nodeCount(), 4);
+    QVERIFY(tree->isBlockNode());
+    QCOMPARE(tree->currentNodeKey(), QStringLiteral("pear"));
+    QVERIFY(tree->findNode("pear")->highlighted);
+    QVERIFY(!tree->findNode("fruit")->highlighted);
+    QCOMPARE(tree->selectedKeys(), QStringList{"apple"});
+    QVERIFY(tree->expandedKeys().contains("fruit"));
+    QVERIFY(!tree->containsNode("other"));
+    edit->setText("missing");
+    QVERIFY(empty->isVisible());
+    QCOMPARE(empty->description(), antLocale->text("Select.emptyText"));
+    QVERIFY(!tree->isVisible());
+    QTest::keyClick(edit, Qt::Key_Return);
+    QVERIFY(select.isOpen());
+    edit->clear();
+    QCOMPARE(tree->nodeCount(), 6);
+    QCOMPARE(tree->expandedKeys(), QStringList{"foods"});
+    QCOMPARE(tree->selectedKeys(), QStringList{"apple"});
+    QCOMPARE(changes.count(), 0);
+    edit->setText("pear");
+    QTest::keyClick(edit, Qt::Key_Down);
+    QTest::keyClick(edit, Qt::Key_Return);
+    QCOMPARE(select.value(), QStringList{"pear"});
+    QCOMPARE(changes.count(), 1);
+    QVERIFY(!select.isOpen());
+}
+
+void TestAntDataEntryB::treeSelectInlineFocus()
+{
+    QWidget host;
+    host.resize(360, 260);
+    host.move(70, 70);
+    AntTreeSelect select(&host);
+    select.setGeometry(16, 16, 220, 32);
+    select.setShowSearch(true);
+    select.setTreeData({treeSelectNode("fruit", "Fruit", {treeSelectNode("apple", "Apple")})});
+    QLineEdit next(&host);
+    next.setGeometry(16, 180, 220, 32);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QApplication::setActiveWindow(&host);
+    select.setFocus();
+    auto* edit = select.findChild<QLineEdit*>(QStringLiteral("antTreeSelectSearch"));
+    QVERIFY(edit);
+    QCOMPARE(edit->parentWidget(), &select);
+    QCOMPARE(host.focusWidget(), edit);
+    QTest::mouseClick(edit, Qt::LeftButton);
+    auto* tree = select.findChild<AntTree*>();
+    QVERIFY(tree && tree->isVisible());
+    QTest::mouseClick(tree, Qt::LeftButton, Qt::NoModifier, QPoint(12, 14));
+    QVERIFY(tree->expandedKeys().contains("fruit"));
+    QVERIFY(select.isOpen());
+    QCOMPARE(host.focusWidget(), edit);
+    QTest::keyClicks(edit, "app");
+    QVERIFY(tree->containsNode("apple"));
+    QTest::keyClick(edit, Qt::Key_Tab);
+    QVERIFY(!select.isOpen());
+    QVERIFY(edit->text().isEmpty());
+    QCOMPARE(host.focusWidget(), &next);
+    select.setOpen(true);
+    QTest::mouseClick(&host, Qt::LeftButton, Qt::NoModifier, QPoint(330, 230));
+    QVERIFY(!select.isOpen());
+}
+
+void TestAntDataEntryB::treeSelectMultipleSearch()
+{
+    AntTreeSelect select;
+    select.setMultiple(true);
+    select.setTreeCheckable(true);
+    select.setShowSearch(true);
+    select.setTreeData({treeSelectNode("a", "Apple"), treeSelectNode("b", "Banana")});
+    select.setValue({"a"});
+    select.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&select));
+    select.setOpen(true);
+    auto* edit = select.findChild<QLineEdit*>(QStringLiteral("antTreeSelectSearch"));
+    auto* tree = select.findChild<AntTree*>();
+    QVERIFY(edit && tree);
+    edit->setText("ban");
+    QTest::keyClick(edit, Qt::Key_Return);
+    QVERIFY(select.value().contains("a"));
+    QVERIFY(select.value().contains("b"));
+    edit->clear();
+    QCOMPARE(tree->checkedKeys().size(), 2);
+    edit->setText("ban");
+    select.setTreeData({treeSelectNode("c", "Cherry")});
+    QCOMPARE(tree->nodeCount(), 0);
+    select.setShowSearch(false);
+    QVERIFY(tree->containsNode("c"));
+    select.setOpen(false);
+}
+
+void TestAntDataEntryB::pickerKeyboardNavigation()
+{
+    AntDatePicker date;
+    date.setDate(QDate(2026, 12, 31));
+    date.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&date));
+    QTest::keyClick(&date, Qt::Key_Down);
+    auto* calendar = directVisibleFrameChild(&date);
+    QVERIFY(calendar);
+    QTest::keyClick(calendar, Qt::Key_Right);
+    QCOMPARE(date.date(), QDate(2026, 12, 31));
+    QTest::keyClick(calendar, Qt::Key_Return);
+    QCOMPARE(date.date(), QDate(2027, 1, 1));
+    QTRY_VERIFY(!calendar->isVisible());
+    date.setOpen(true);
+    QTest::keyClick(calendar, Qt::Key_Left);
+    QTest::keyClick(calendar, Qt::Key_Escape);
+    QCOMPARE(date.date(), QDate(2027, 1, 1));
+    QTRY_VERIFY(!calendar->isVisible());
+
+    AntTimePicker time;
+    time.setTime(QTime(11, 25, 40));
+    time.setMinuteStep(5);
+    time.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&time));
+    QTest::keyClick(&time, Qt::Key_Down);
+    auto* panel = directVisibleFrameChild(&time);
+    QVERIFY(panel);
+    QTest::keyClick(panel, Qt::Key_Right);
+    QTest::keyClick(panel, Qt::Key_Down);
+    QCOMPARE(time.time(), QTime(11, 25, 40));
+    QTest::keyClick(panel, Qt::Key_Return);
+    QCOMPARE(time.time(), QTime(11, 30, 40));
+    QTRY_VERIFY(!panel->isVisible());
+
+    time.setMinuteStep(1);
+    time.setTime(QTime(10, 20, 30));
+    QSignalSpy changes(&time, &AntTimePicker::timeChanged);
+    time.setOpen(true);
+    QTest::mouseClick(panel, Qt::LeftButton, Qt::NoModifier, QPoint(92, 54));
+    QCOMPARE(time.selectedTime(), QTime(10, 21, 30));
+    QCOMPARE(changes.count(), 0);
+    QTest::keyClick(panel, Qt::Key_Escape);
+    QCOMPARE(time.time(), QTime(10, 20, 30));
+    QCOMPARE(changes.count(), 0);
+    time.setOpen(true);
+    QTest::mouseClick(panel, Qt::LeftButton, Qt::NoModifier, QPoint(92, 54));
+    QTest::mouseClick(panel, Qt::LeftButton, Qt::NoModifier, QPoint(170, 262));
+    QCOMPARE(time.time(), QTime(10, 21, 30));
+    QCOMPARE(changes.count(), 1);
+}
+
+void TestAntDataEntryB::pickerPanelsAvoidScreenEdges()
+{
+    QWidget host;
+    host.setWindowFlag(Qt::FramelessWindowHint);
+    const auto available = host.screen()->availableGeometry();
+    host.setGeometry(available.right() - 119, available.bottom() - 63, 120, 64);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+    const auto verifyPanel = [&](auto& field, int topMargin, int bottomMargin = 32) {
+        field.setGeometry(8, 16, 104, 32);
+        field.show();
+        field.setOpen(true);
+        auto* popup = directVisibleFrameChild(&field);
+        QVERIFY(popup);
+        // Transparent shadow margins may cross the edge. All content must fit.
+        const auto panel = [&]() { return popup->geometry().adjusted(32, topMargin, -32, -bottomMargin); };
+        QTRY_VERIFY(available.contains(panel()));
+        QTRY_VERIFY(panel().bottom() < field.mapToGlobal(QPoint()).y());
+        field.setOpen(false);
+        QTRY_VERIFY(!popup->isVisible());
+        field.hide();
+    };
+    AntDatePicker date(&host);
+    verifyPanel(date, 12);
+    AntTimePicker time(&host);
+    verifyPanel(time, 12);
+    AntTreeSelect tree(&host);
+    tree.setTreeData({treeSelectNode("a", "Apple")});
+    tree.setShowSearch(true);
+    verifyPanel(tree, 32, 4);
+    AntCascader cascader(&host);
+    cascader.setOptions({{"fruit", "Fruit", {{"a", "Apple"}}}});
+    cascader.setValue({"fruit", "a"});
+    verifyPanel(cascader, 32);
+}
+
+void TestAntDataEntryB::cascaderKeyboardAndOptionReplacement()
+{
+    AntCascader cascader;
+    cascader.setOptions({{"blocked", "Disabled", {}, true}, {"root", "Root", {{"a", "Apple"}, {"b", "Banana"}}}});
+    cascader.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&cascader));
+    QTest::keyClick(&cascader, Qt::Key_Down);
+    QTRY_VERIFY(cascader.isOpen());
+    auto* panel = directVisibleFrameChild(&cascader);
+    QVERIFY(panel);
+    QTest::keyClick(panel, Qt::Key_Right);
+    QVERIFY(cascader.value().isEmpty());
+    QTest::keyClick(panel, Qt::Key_Down);
+    QTest::keyClick(panel, Qt::Key_Return);
+    QCOMPARE(cascader.value(), QStringList({"root", "b"}));
+    QTRY_VERIFY(!panel->isVisible());
+    cascader.setOpen(true);
+    QVector<AntCascaderOption> many;
+    for (int i = 0; i < 20; ++i)
+        many.append({QString::number(i), QString::number(i)});
+    cascader.setOptions(many);
+    QTest::keyClick(panel, Qt::Key_End);
+    QTest::keyClick(panel, Qt::Key_Return);
+    QCOMPARE(cascader.value(), QStringList{"19"});
 }
 
 void TestAntDataEntryB::treeSelectReusesPopupTreeAndCachesRows()

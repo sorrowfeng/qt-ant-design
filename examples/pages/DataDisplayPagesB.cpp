@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QList>
 #include <QPair>
+#include <QScrollBar>
 #include <QString>
 #include <QVBoxLayout>
 #include <QVector>
@@ -18,17 +19,16 @@
 #include "widgets/AntCard.h"
 #include "widgets/AntInput.h"
 #include "widgets/AntPopover.h"
-#include "widgets/AntScrollArea.h"
 #include "widgets/AntQRCode.h"
 #include "widgets/AntSegmented.h"
 #include "widgets/AntStatistic.h"
 #include "widgets/AntTable.h"
-#include <QDateTime>
 #include "widgets/AntTabs.h"
 #include "widgets/AntTag.h"
 #include "widgets/AntTimeline.h"
 #include "widgets/AntToolTip.h"
 #include "widgets/AntTree.h"
+#include "widgets/AntSwitch.h"
 #include "widgets/AntTypography.h"
 
 namespace example::pages
@@ -173,15 +173,20 @@ QWidget* createStatisticPage(QWidget* /*owner*/)
     }
 
     {
-        auto* card = makeCard(layout, QStringLiteral("Countdown"));
-        auto* cl = card->bodyLayout();
-        auto* countdown = new AntStatistic(page);
-        countdown->setTitle(QStringLiteral("Countdown"));
-        countdown->setCountdownMode(true);
-        countdown->setCountdownFormat(QStringLiteral("HH:mm:ss"));
-        countdown->setValue(QDateTime::currentDateTime().addDays(2).toMSecsSinceEpoch() / 1000.0);
-        countdown->setFixedWidth(180);
-        cl->addWidget(countdown);
+        auto* card = makeCard(layout, QStringLiteral("Timer"));
+        auto* row = new QHBoxLayout;
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        auto* countdown = new AntStatistic(QStringLiteral("Countdown"), page);
+        countdown->setCountdownFormat(QStringLiteral("DD [days] HH:mm:ss"));
+        countdown->setTimer(AntStatistic::TimerType::Countdown, now + 2 * 86400000);
+        auto* elapsed = new AntStatistic(QStringLiteral("Elapsed"), page);
+        elapsed->setCountdownFormat(QStringLiteral("mm:ss.SSS"));
+        elapsed->setTimer(AntStatistic::TimerType::Countup, now);
+        row->addWidget(countdown);
+        row->addSpacing(24);
+        row->addWidget(elapsed);
+        row->addStretch();
+        card->bodyLayout()->addLayout(row);
 
     }
 
@@ -206,36 +211,27 @@ QWidget* createTablePage(QWidget* /*owner*/)
         QVector<AntTableRow> rows;
         for (int i = 0; i < count; ++i)
         {
-            rows.push_back({{{QStringLiteral("name"), QString::fromLatin1(kNames[i % 15])},
+            rows.push_back({{{QStringLiteral("id"), 1001 + i},
+                             {QStringLiteral("name"), QString::fromLatin1(kNames[i % 15])},
                              {QStringLiteral("age"), 20 + (i % 30)},
                              {QStringLiteral("address"), QString::fromLatin1(kCities[i % 15])}}});
         }
         return rows;
     };
 
-    // AntTable is a self-painted widget with a fixed total column width and
-    // no internal horizontal scrolling, so when the table's sizeHint() exceeds
-    // the host container's width the rightmost columns would be clipped.
-    // Pass the table through this helper to wrap it in a non-resizable
-    // AntScrollArea that exposes a horizontal scrollbar instead.
-    auto wrapTableForHorizontalScroll = [](AntTable* table) {
-        auto* scroll = new AntScrollArea();
-        scroll->setWidgetResizable(false);
-        scroll->setAutoHideScrollBar(false);
-        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-        scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        scroll->setWidget(table);
-        return scroll;
+    auto fitTable = [](AntTable* table) {
+        const auto fit = [table]() { table->setMinimumHeight(table->sizeHint().height()); };
+        QObject::connect(table, &AntTable::rowExpanded, table, fit);
+        QObject::connect(table, &AntTable::filtersChanged, table, fit);
+        QObject::connect(table, &AntTable::pageChanged, table, fit);
+        fit();
+        return table;
     };
 
     {
         auto* card = makeCard(layout, QStringLiteral("Basic"));
         auto* cl = card->bodyLayout();
 
-        // Column widths are sized so the table fits within a 1200px window
-        // without horizontal clipping; AntTable does not autoscale column
-        // widths to its container, so too-wide tables get wrapped in
-        // wrapTableForHorizontalScroll() below instead.
         auto* table = new AntTable(page);
         table->setBordered(false);
         table->addColumn({QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name"), 220});
@@ -244,7 +240,7 @@ QWidget* createTablePage(QWidget* /*owner*/)
         table->addColumn(ageColumn);
         table->addColumn({QStringLiteral("Address"), QStringLiteral("address"), QStringLiteral("address"), 300});
         table->setRows(makeRows(3));
-        cl->addWidget(table);
+        cl->addWidget(fitTable(table));
 
     }
 
@@ -254,38 +250,60 @@ QWidget* createTablePage(QWidget* /*owner*/)
 
         auto* table = new AntTable(page);
         table->setRowSelection(Ant::TableSelectionMode::Checkbox);
-        table->addColumn({QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name"), 220});
+        table->setRowKey(QStringLiteral("id"));
+        AntTableColumn nameColumn{QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name"), 220};
+        nameColumn.sorter = true;
+        table->addColumn(nameColumn);
         table->addColumn({QStringLiteral("Age"), QStringLiteral("age"), QStringLiteral("age"), 140});
         table->addColumn({QStringLiteral("Address"), QStringLiteral("address"), QStringLiteral("address"), 280});
         table->setRows(makeRows(5));
 
-        auto* hint = new AntTypography(QStringLiteral("Selected: none"), page);
+        auto* hint = new AntTypography(QStringLiteral("Selected IDs: none"), page);
         hint->setType(Ant::TypographyType::Secondary);
+        auto* clear = new AntButton(QStringLiteral("Clear selection"), page);
+        clear->setEnabled(false);
+        QObject::connect(clear, &AntButton::clicked, table, [table]() { table->setSelectedRowKeys({}); });
+        QObject::connect(table, &AntTable::selectionChanged, clear,
+                         [clear](const QStringList& keys) { clear->setEnabled(!keys.isEmpty()); });
         QObject::connect(table, &AntTable::selectionChanged, hint,
                          [hint](const QStringList& keys) {
-                             hint->setText(QStringLiteral("Selected: %1")
+                             hint->setText(QStringLiteral("Selected IDs: %1")
                                                .arg(keys.isEmpty()
                                                         ? QStringLiteral("none")
                                                         : keys.join(QStringLiteral(", "))));
                          });
-        cl->addWidget(table);
+        cl->addWidget(fitTable(table));
         cl->addSpacing(8);
-        cl->addWidget(hint);
+        auto* actions = new QHBoxLayout;
+        actions->addWidget(hint, 1);
+        actions->addWidget(clear);
+        cl->addLayout(actions);
 
     }
 
     {
-        auto* card = makeCard(layout, QStringLiteral("Pagination & border"));
+        auto* card = makeCard(layout, QStringLiteral("Filters, fixed column and expandable rows"));
         auto* cl = card->bodyLayout();
 
         auto* table = new AntTable(page);
         table->setBordered(true);
         table->setPageSize(5);
-        table->addColumn({QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name"), 220});
-        table->addColumn({QStringLiteral("Age"), QStringLiteral("age"), QStringLiteral("age"), 140});
-        table->addColumn({QStringLiteral("Address"), QStringLiteral("address"), QStringLiteral("address"), 280});
-        table->setRows(makeRows(15));
-        cl->addWidget(table);
+        AntTableColumn name{QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name"), 160};
+        name.fixed = true;
+        name.sorter = true;
+        AntTableColumn city{QStringLiteral("Address"), QStringLiteral("address"), QStringLiteral("address"), 220};
+        auto rows = makeRows(100);
+        for (auto& row : rows)
+        {
+            const auto address = row.data.value(city.dataIndex).toString();
+            if (!city.filters.contains(address))
+                city.filters.append(address);
+            row.expandedText = QStringLiteral("ID %1 · %2").arg(row.data.value(QStringLiteral("id")).toInt()).arg(address);
+        }
+        table->setColumns({name, city, {QStringLiteral("Age"), QStringLiteral("age"), QStringLiteral("age"), 160},
+                           {QStringLiteral("ID"), QStringLiteral("id"), QStringLiteral("id"), 200}});
+        table->setRows(rows);
+        cl->addWidget(fitTable(table));
 
     }
 
@@ -476,6 +494,21 @@ QWidget* createTreePage(QWidget* /*owner*/)
 
         tree->setTreeData(treeData);
         cl->addWidget(tree);
+
+        auto* checkCard = makeCard(layout, QStringLiteral("Checkboxes"));
+        auto* checks = new AntTree(checkCard);
+        checks->setCheckable(true);
+        checks->setShowIcon(false);
+        checks->setTreeData(treeData);
+        checks->setCheckedKeys({QStringLiteral("0-0-1")});
+        auto* strict = new AntSwitch(checkCard);
+        QObject::connect(strict, &AntSwitch::checkedChanged, checks, &AntTree::setCheckStrictly);
+        auto* controls = new QHBoxLayout;
+        controls->addWidget(strict);
+        controls->addWidget(makeSecondaryText(QStringLiteral("Check parent and child independently"), checkCard));
+        controls->addStretch();
+        checkCard->bodyLayout()->addLayout(controls);
+        checkCard->bodyLayout()->addWidget(checks);
 
     }
 

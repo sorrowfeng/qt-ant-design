@@ -1,4 +1,5 @@
 #include "AntCard.h"
+#include "AntTypography.h"
 
 #include <QEvent>
 #include <QGridLayout>
@@ -120,9 +121,31 @@ void AntCard::setExtra(const QString& extra)
         return;
     m_extra = extra;
     m_extraLabel->setText(extra);
+    if (m_extraLink)
+        m_extraLink->setText(extra);
     rebuildChrome();
     requestCardUpdate(rect(), QStringLiteral("extra"));
     Q_EMIT extraChanged(m_extra);
+}
+
+bool AntCard::isExtraClickable() const { return m_extraClickable; }
+
+void AntCard::setExtraClickable(bool clickable)
+{
+    if (m_extraClickable == clickable)
+        return;
+    m_extraClickable = clickable;
+    if (clickable && !m_extraLink)
+    {
+        m_extraLink = new AntTypography(m_extra, m_header);
+        m_extraLink->setObjectName(QStringLiteral("ant-card-extra-link"));
+        m_extraLink->setType(Ant::TypographyType::Link);
+        m_extraLink->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        m_header->layout()->addWidget(m_extraLink);
+        connect(m_extraLink, &AntTypography::linkActivated, this, &AntCard::extraClicked);
+    }
+    rebuildChrome();
+    Q_EMIT extraClickableChanged(m_extraClickable);
 }
 
 bool AntCard::isBordered() const { return m_bordered; }
@@ -215,6 +238,8 @@ void AntCard::setBodyWidget(QWidget* widget)
 
 void AntCard::setCoverWidget(QWidget* widget)
 {
+    if (m_cover == widget)
+        return;
     if (m_cover)
     {
         m_rootLayout->removeWidget(m_cover);
@@ -225,9 +250,9 @@ void AntCard::setCoverWidget(QWidget* widget)
     if (m_cover)
     {
         m_cover->setParent(this);
-        m_rootLayout->insertWidget(m_header->isVisible() ? 1 : 0, m_cover);
+        m_rootLayout->insertWidget(1, m_cover);
     }
-    invalidateCardPaintCache();
+    rebuildChrome();
     requestCardUpdate(rect(), QStringLiteral("cover"));
 }
 
@@ -429,7 +454,9 @@ void AntCard::rebuildChrome()
     const bool extraVisible = !m_extra.isEmpty();
     const bool actionsVisible = m_actionsLayout->count() > 0;
     m_header->setVisible(headerVisible);
-    m_extraLabel->setVisible(extraVisible);
+    m_extraLabel->setVisible(extraVisible && !m_extraClickable);
+    if (m_extraLink)
+        m_extraLink->setVisible(extraVisible && m_extraClickable);
     m_actions->setVisible(actionsVisible);
     if (m_header->minimumHeight() != headerHeight)
         m_header->setMinimumHeight(headerHeight);
@@ -438,13 +465,18 @@ void AntCard::rebuildChrome()
 
     if (auto* layout = qobject_cast<QHBoxLayout*>(m_header->layout()))
     {
-        const QMargins target(headerPadding, 0, headerPadding, 0);
+        // The divider is inside the header's border box, below the centered text.
+        const QMargins target(headerPadding, 0, headerPadding, token.lineWidth);
         if (layout->contentsMargins() != target)
             layout->setContentsMargins(target);
     }
-    const QMargins bodyMargins(bodyPadding, bodyPadding, bodyPadding, bodyPadding);
-    if (m_metaLayout->contentsMargins() != bodyMargins)
-        m_metaLayout->setContentsMargins(bodyMargins);
+    // The web header overlaps the next section by its one-pixel divider.
+    const int overlap = headerVisible && !m_cover ? qMin(bodyPadding, token.lineWidth) : 0;
+    const QMargins metaMargins(bodyPadding, bodyPadding - overlap, bodyPadding, bodyPadding);
+    const QMargins bodyMargins(bodyPadding, bodyPadding - (m_meta->isHidden() ? overlap : 0),
+                               bodyPadding, bodyPadding);
+    if (m_metaLayout->contentsMargins() != metaMargins)
+        m_metaLayout->setContentsMargins(metaMargins);
     if (m_bodyLayout)
     {
         if (m_bodyLayout->contentsMargins() != bodyMargins)
@@ -497,6 +529,9 @@ void AntCard::updateTheme()
     titleFont.setPixelSize(small ? token.fontSize : token.fontSizeLG);
     titleFont.setWeight(QFont::DemiBold);
     m_titleLabel->setFont(titleFont);
+    // Center a single title line inside the header's available content height.
+    const int lineHeight = qRound(titleFont.pixelSize() * (small ? token.lineHeight : 1.5));
+    m_titleLabel->setMaximumHeight(qMax(m_titleLabel->fontMetrics().height(), lineHeight));
     QPalette titlePal = m_titleLabel->palette();
     titlePal.setColor(QPalette::WindowText, token.colorText);
     m_titleLabel->setPalette(titlePal);
@@ -593,10 +628,6 @@ const AntCard::CardPaintCache& AntCard::cardPaintCache(const QRect& widgetRect) 
     cache.valid = true;
     cache.widgetRect = widgetRect;
     cache.cardRect = widgetRect;
-    if (m_hoverable && m_hovered)
-    {
-        cache.cardRect.adjust(2, 2, -2, -2);
-    }
     cache.headerVisible = headerVisible;
     cache.actionsVisible = actionsVisible;
     cache.actionCount = actionCount;

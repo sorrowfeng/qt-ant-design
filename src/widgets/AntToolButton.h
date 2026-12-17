@@ -3,12 +3,14 @@
 #include "core/QtAntDesignExport.h"
 
 #include <QColor>
+#include <QPointer>
 #include <QRectF>
 #include <QToolButton>
 
 #include "core/AntSpinner.h"
 #include "core/AntTypes.h"
 
+class AntFocusRing;
 class AntMenu;
 class AntToolTip;
 class QActionEvent;
@@ -81,6 +83,8 @@ protected:
     bool hitButton(const QPoint& pos) const override;
 
 private:
+    friend class AntToolButtonStyle;
+
     struct Metrics
     {
         int height = 32;
@@ -92,7 +96,14 @@ private:
     };
     Metrics metrics() const;
     int cornerRadius(const Metrics& m) const;
-    QRectF contentRect(const Metrics& metrics) const;
+    struct ContentLayout
+    {
+        QRectF text;
+        QRectF icon;
+        QRectF arrow;
+    };
+    ContentLayout contentLayout(const Metrics& metrics, const QRectF& body) const;
+    void updateFocusFrame();
     QColor waveColor() const;
     void updateCursorState();
     void updateGeometryFromState(bool notifyGeometry = true);
@@ -113,6 +124,7 @@ private:
     bool m_hovered = false;
     bool m_pressed = false;
     bool m_focusVisible = false;
+    QPointer<AntFocusRing> m_focusRing;
     qreal m_arrowRotation = 0.0;
     AntSpinner m_spinner;
     QPropertyAnimation* m_arrowAnimation = nullptr;

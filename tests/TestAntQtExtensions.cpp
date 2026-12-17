@@ -1020,6 +1020,9 @@ void TestAntQtExtensions::configProvider()
     QCOMPARE(antTheme->tokens().controlHeight, defaultControlHeight - 4);
     QCOMPARE(antTheme->tokens().padding, qMax(2, qRound(16 * 0.75)));
     QCOMPARE(antTheme->tokens(Ant::ThemeMode::Dark).controlHeight, defaultControlHeight - 4);
+    antTheme->toggleThemeMode();
+    QCOMPARE(antTheme->density(), Ant::ThemeDensity::Compact);
+    QCOMPARE(antTheme->tokens().controlHeight, defaultControlHeight - 4);
     provider.setDensity(Ant::ThemeDensity::Default);
     provider.apply();
     QCOMPARE(antTheme->tokens().controlHeight, defaultControlHeight);
@@ -1396,6 +1399,42 @@ void TestAntQtExtensions::formList()
     QCOMPARE(removeSpy.count(), 0);
     QCOMPARE(fieldsSpy.count(), 0);
     QCOMPARE(w->property("antThemeRefreshSizeHintChanged").toBool(), false);
+
+    w->setMaxCount(1);
+    QCOMPARE(w->maxCount(), 2);
+    w->setMinCount(3);
+    QCOMPARE(w->minCount(), 2);
+    QCOMPARE(w->count(), 2);
+    w->setMaxCount(0);
+    w->setMinCount(1);
+    QList<QLineEdit*> editors;
+    w->setItemFactory([&editors](int index) -> QWidget* {
+        auto* edit = new QLineEdit;
+        editors.append(edit);
+        if (index == 0)
+        {
+            auto* form = new AntForm;
+            form->addItem(QStringLiteral("Name"), edit)->setFieldName(QStringLiteral("name"));
+            return form;
+        }
+        auto* item = new AntFormItem;
+        item->setFieldName(QStringLiteral("name"));
+        item->setFieldWidget(edit);
+        return item;
+    });
+    fieldsSpy.clear();
+    editors.at(0)->setText(QStringLiteral("Alice"));
+    editors.at(1)->setText(QStringLiteral("Bob"));
+    QCOMPARE(fieldsSpy.count(), 2);
+    QCOMPARE(w->itemValues().at(0).value(QStringLiteral("name")).toString(), QStringLiteral("Alice"));
+    QCOMPARE(w->itemValues().at(1).value(QStringLiteral("name")).toString(), QStringLiteral("Bob"));
+    w->removeItem(0);
+    QCOMPARE(w->itemValues().size(), 1);
+    QCOMPARE(w->itemValues().first().value(QStringLiteral("name")).toString(), QStringLiteral("Bob"));
+    fieldsSpy.clear();
+    editors.at(0)->setText(QStringLiteral("detached"));
+    QCOMPARE(fieldsSpy.count(), 0);
+    delete w;
 }
 
 void TestAntQtExtensions::log()
@@ -2520,6 +2559,9 @@ void TestAntQtExtensions::navItem()
     item.show();
     QVERIFY(QTest::qWaitForWindowExposed(&item));
 
+    // A window shown underneath the cursor may already have received Enter.
+    QEvent initialLeave(QEvent::Leave);
+    QCoreApplication::sendEvent(&item, &initialLeave);
     auto renderNavItem = [&item]() {
         const qreal dpr = item.devicePixelRatioF();
         QImage image((QSizeF(item.size()) * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
@@ -5544,17 +5586,25 @@ void TestAntQtExtensions::windowThemeTransitionRevealsNewFrameWithoutBlackHole()
                       Qt::LeftButton,
                       Qt::NoModifier,
                       window.titleBarButtonRect(AntWindow::TitleBarButton::Theme).center());
-    auto* overlay = window.findChild<QWidget*>(QStringLiteral("AntWindowThemeTransitionOverlay"));
-    QVERIFY(overlay != nullptr);
-    QTest::qWait(140);
-
+    QPointer<QWidget> overlay = window.findChild<QWidget*>(QStringLiteral("AntWindowThemeTransitionOverlay"));
+    QVERIFY(overlay);
+    // Sample the actual frames. A busy event loop may not have delivered
+    // the timer tick expected at a fixed 140 ms wall-clock deadline.
     QImage rendered(overlay->size(), QImage::Format_ARGB32_Premultiplied);
-    rendered.fill(Qt::black);
-    QPainter painter(&rendered);
-    overlay->render(&painter);
-    painter.end();
-
-    const QColor blended = rendered.pixelColor(samplePoint);
+    QColor blended;
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (overlay && elapsed.elapsed() < 500)
+    {
+        rendered.fill(Qt::black);
+        overlay->render(&rendered);
+        blended = rendered.pixelColor(samplePoint);
+        // Red + blue stays above 250 along the entire expected blend.
+        QVERIFY2(blended.red() + blended.blue() >= 245, "A transition frame exposed the black background");
+        if (blended.blue() > 160 && blended.red() < 120)
+            break;
+        QTest::qWait(8);
+    }
     QVERIFY2(blended.blue() > 160 && blended.red() < 120,
              qPrintable(QStringLiteral("Transition crossfade exposed a black/transparent hole instead of the new frame: rgba(%1,%2,%3,%4)")
                             .arg(blended.red())

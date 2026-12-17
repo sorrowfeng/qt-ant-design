@@ -4,7 +4,7 @@
 #include <QPainter>
 #include <QStyleOption>
 
-#include "styles/AntIconPainter.h"
+#include "widgets/AntFeedbackOverlay_p.h"
 #include "widgets/AntMessage.h"
 
 namespace
@@ -27,12 +27,7 @@ void drawStatusIcon(QPainter& painter, const QRectF& rect, const QColor& color, 
     default:
         break;
     }
-    AntIconPainter::drawIcon(painter,
-                             iconType,
-                             rect,
-                             color,
-                             Ant::IconTheme::Filled,
-                             antTheme->tokens().colorTextLightSolid);
+    AntFeedbackOverlay::drawIcon(painter, iconType, rect, color, Ant::IconTheme::Filled);
 }
 } // namespace
 
@@ -108,7 +103,7 @@ void AntMessageStyle::drawMessage(const QStyleOption* option, QPainter* painter,
 
     // Bubble
     AntStyleBase::drawCrispRoundedRect(painter, bubble.toRect(),
-        QPen(token.colorBorderSecondary, token.lineWidth),
+        Qt::NoPen,
         token.colorBgElevated,
         layout.radius,
         layout.radius);
@@ -127,7 +122,7 @@ void AntMessageStyle::drawMessage(const QStyleOption* option, QPainter* painter,
     const QFont textFont = AntStyleBase::withPixelSize(painter->font(), token.fontSize, QFont::Normal);
     painter->setFont(textFont);
     painter->setPen(token.colorText);
-    painter->drawText(layout.textRect, Qt::AlignVCenter | Qt::AlignLeft, message->text());
+    painter->drawText(layout.textRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextWordWrap | Qt::TextWrapAnywhere, message->text());
 
     painter->restore();
 }

@@ -28,6 +28,8 @@ class QT_ANT_DESIGN_EXPORT AntProgress : public QWidget
     Q_PROPERTY(bool showInfo READ showInfo WRITE setShowInfo NOTIFY showInfoChanged)
     Q_PROPERTY(bool textVisible READ textVisible WRITE setTextVisible NOTIFY textVisibleChanged)
     Q_PROPERTY(int strokeWidth READ strokeWidth WRITE setStrokeWidth NOTIFY strokeWidthChanged)
+    Q_PROPERTY(int gapDegree READ gapDegree WRITE setGapDegree NOTIFY gapDegreeChanged)
+    Q_PROPERTY(Ant::EdgePlacement gapPlacement READ gapPlacement WRITE setGapPlacement NOTIFY gapPlacementChanged)
     Q_PROPERTY(int circleSize READ circleSize WRITE setCircleSize NOTIFY circleSizeChanged)
 
 public:
@@ -58,6 +60,11 @@ public:
     int strokeWidth() const;
     void setStrokeWidth(int width);
 
+    int gapDegree() const;
+    void setGapDegree(int degrees);
+    Ant::EdgePlacement gapPlacement() const;
+    void setGapPlacement(Ant::EdgePlacement placement);
+
     int circleSize() const;
     void setCircleSize(int size);
 
@@ -73,6 +80,8 @@ Q_SIGNALS:
     void showInfoChanged(bool showInfo);
     void textVisibleChanged(bool visible);
     void strokeWidthChanged(int width);
+    void gapDegreeChanged(int degrees);
+    void gapPlacementChanged(Ant::EdgePlacement placement);
     void circleSizeChanged(int size);
 
 protected:
@@ -146,6 +155,8 @@ private:
     bool m_showInfo = true;
     int m_strokeWidth = 8;
     int m_circleSize = 120;
+    int m_gapDegree = 75;
+    Ant::EdgePlacement m_gapPlacement = Ant::EdgePlacement::Bottom;
     int m_activeOffset = 0;
     QTimer* m_activeTimer = nullptr;
     mutable ProgressLayoutCache m_layoutCache;

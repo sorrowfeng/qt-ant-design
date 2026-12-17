@@ -44,24 +44,48 @@ endif()
 if(NOT workflow MATCHES "--target qt-ant-design qt-ant-design-example")
     message(FATAL_ERROR "Windows shared builds must limit the build to the DLL and installed example")
 endif()
-if(NOT workflow MATCHES "if:[ \t]+matrix\.qt\.unit_tests == 'OFF'")
+if(NOT workflow MATCHES "if:[ \t]+matrix\\.qt\\.unit_tests == 'OFF'")
     message(FATAL_ERROR "Windows shared-only build steps must be gated away from static configurations")
 endif()
-if(NOT workflow MATCHES "if:[ \t]+matrix\.qt\.unit_tests == 'ON'")
+if(NOT workflow MATCHES "if:[ \t]+matrix\\.qt\\.unit_tests == 'ON'")
     message(FATAL_ERROR "Windows unit-test execution must be gated to static test configurations")
 endif()
 
-foreach(required_test_routing IN ITEMS
-        "TestAnt(DataEntryB|DataDisplayB|QtExtensions)"
-        "DataDisplayA|DataDisplayB|Feedback"
-        "DockPerspectiveLimits|Typography|Interactions"
-        "./build/tests/TestAntQtExtensions"
-        "formItem form formProvider formIncrementalUpdates formList")
-    string(FIND "${workflow}" "${required_test_routing}" routing_index)
-    if(routing_index EQUAL -1)
-        message(FATAL_ERROR
-            "Hosted Windows GUI exclusions must remain covered by the Linux sanitizer job: ${required_test_routing}"
-        )
+string(FIND "${workflow}" "TestAnt(DataEntryB|DataDisplayB|QtExtensions)" windows_exclusions)
+if(windows_exclusions EQUAL -1)
+    message(FATAL_ERROR "Expected Windows GUI exclusions to be routed to Linux")
+endif()
+
+# Inspect only the Linux job. A name in a Windows exclusion or comment must
+# not satisfy the requirement to execute a suite under the Linux sanitizers.
+string(FIND "${workflow}" "  linux:" linux_start)
+string(FIND "${workflow}" "  macos:" linux_end)
+if(linux_start EQUAL -1 OR linux_end LESS_EQUAL linux_start)
+    message(FATAL_ERROR "Cannot locate the Linux sanitizer job")
+endif()
+math(EXPR linux_length "${linux_end} - ${linux_start}")
+string(SUBSTRING "${workflow}" ${linux_start} ${linux_length} linux_job)
+string(REGEX REPLACE "\n[ \t]*#[^\n]*" "" linux_job "${linux_job}")
+string(REGEX MATCH "-R '\\^TestAnt[(]([A-Za-z0-9|]+)[)][$]'" linux_test_filter "${linux_job}")
+string(REPLACE "|" ";" linux_tests "${CMAKE_MATCH_1}")
+foreach(suite IN ITEMS StressLifecycle DataEntryA DataEntryB DataDisplayA DataDisplayB
+        DisplayExtras Accessibility Feedback Navigation QRGenerator DockPerspectiveLimits
+        Typography Interactions)
+    list(FIND linux_tests "${suite}" suite_index)
+    if(suite_index EQUAL -1)
+        message(FATAL_ERROR "Linux sanitizer coverage is missing TestAnt${suite}")
+    endif()
+endforeach()
+
+foreach(required_route IN ITEMS
+        "QT_QPA_PLATFORM: offscreen"
+        "ctest --test-dir build --no-tests=error --verbose -R '^TestAntQtExtensions$'"
+        "QT_ENABLE_HIGHDPI_SCALING=1 QT_SCALE_FACTOR=2"
+        "./build/tests/TestAntQtExtensions windowThemeTransitionOverlayKeepsOldFrameScale"
+        "grep -E '^PASS +: TestAntQtExtensions::windowThemeTransitionOverlayKeepsOldFrameScale")
+    string(FIND "${linux_job}" "${required_route}" route_index)
+    if(route_index EQUAL -1)
+        message(FATAL_ERROR "Missing Linux headless QtExtensions coverage: ${required_route}")
     endif()
 endforeach()
 

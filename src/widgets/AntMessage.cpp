@@ -14,6 +14,7 @@
 
 #include <algorithm>
 
+#include "AntFeedbackOverlay_p.h"
 #include "core/AntPopupMotion.h"
 #include "core/AntTheme.h"
 #include "styles/AntMessageStyle.h"
@@ -21,6 +22,9 @@
 namespace
 {
 constexpr int MessageMotionDistance = 24;
+constexpr int ShadowX = 20;
+constexpr int ShadowTop = 8;
+constexpr int ShadowBottom = 24;
 
 bool isBottomMessagePlacement(Ant::Placement placement)
 {
@@ -117,28 +121,6 @@ void sendMouseClick(QWidget* target, const QPoint& globalPos, Qt::KeyboardModifi
     QApplication::sendEvent(target, &releaseEvent);
 }
 
-void drawMessageShadow(QPainter& painter, const QRectF& bubble, qreal radius)
-{
-    painter.save();
-    const bool dark = antTheme->isDarkMode();
-    constexpr int ShadowLayers = 14;
-    const qreal maxAlpha = dark ? 0.040 : 0.024;
-    for (int i = ShadowLayers; i >= 1; --i)
-    {
-        const qreal progress = 1.0 - static_cast<qreal>(i) / ShadowLayers;
-        QColor shadow = antTheme->tokens().colorShadow;
-        shadow.setAlphaF(maxAlpha * progress * progress);
-
-        const QRectF layer = bubble.adjusted(-i * 0.26, -i * 0.08 + 1.2, i * 0.26, i * 0.32 + 2.4);
-        QPainterPath outer;
-        outer.addRoundedRect(layer, radius + i * 0.25, radius + i * 0.25);
-        QPainterPath inner;
-        inner.addRoundedRect(bubble, radius, radius);
-        painter.fillPath(outer.subtracted(inner), shadow);
-    }
-
-    painter.restore();
-}
 } // namespace
 
 AntMessage::AntMessage(QWidget* parent)
@@ -152,10 +134,13 @@ AntMessage::AntMessage(QWidget* parent)
 
     m_closeTimer = new QTimer(this);
     m_closeTimer->setSingleShot(true);
+    m_closeTimer->setTimerType(Qt::PreciseTimer);
     connect(m_closeTimer, &QTimer::timeout, this, [this]() {
         AntPopupMotion::close(this, messageMotionPlacement(m_placement), MessageMotionDistance);
     });
 
+    m_loadingSpinner.setInterval(16);
+    m_loadingSpinner.setStep(3);
     connect(&m_loadingSpinner, &AntSpinner::ticked, this, [this]() {
         requestMessageUpdate(messageLayout().iconRect.toAlignedRect().adjusted(-3, -3, 3, 3),
                              QStringLiteral("loading"),
@@ -249,6 +234,8 @@ void AntMessage::setText(const QString& text)
     invalidateMessageLayout();
     clearShadowCache();
     applyMessageSizeHint();
+    if (isVisible())
+        relayoutMessages(m_anchorWatch.anchor());
     requestMessageUpdate(rect(), QStringLiteral("text"));
     Q_EMIT textChanged(m_text);
 }
@@ -279,7 +266,9 @@ void AntMessage::setDuration(int durationMs)
         return;
     }
     m_duration = durationMs;
-    startTimers();
+    m_closeTimer->stop();
+    m_remainingMs = m_duration;
+    syncCloseTimer();
     Q_EMIT durationChanged(m_duration);
 }
 
@@ -292,6 +281,7 @@ void AntMessage::setPauseOnHover(bool pause)
         return;
     }
     m_pauseOnHover = pause;
+    syncCloseTimer();
     Q_EMIT pauseOnHoverChanged(m_pauseOnHover);
 }
 
@@ -334,7 +324,8 @@ bool AntMessage::eventFilter(QObject* watched, QEvent* event)
 
 void AntMessage::showEvent(QShowEvent* event)
 {
-    startTimers();
+    m_remainingMs = m_duration;
+    syncCloseTimer();
     updateLoadingState();
     QWidget::showEvent(event);
 }
@@ -342,6 +333,7 @@ void AntMessage::showEvent(QShowEvent* event)
 void AntMessage::hideEvent(QHideEvent* event)
 {
     m_closeTimer->stop();
+    m_hovered = false;
     m_loadingSpinner.stop();
     Q_EMIT closed();
     QWidget::hideEvent(event);
@@ -350,20 +342,14 @@ void AntMessage::hideEvent(QHideEvent* event)
 void AntMessage::enterEvent(AntEnterEvent* event)
 {
     m_hovered = true;
-    if (m_pauseOnHover)
-    {
-        m_closeTimer->stop();
-    }
+    syncCloseTimer();
     QWidget::enterEvent(event);
 }
 
 void AntMessage::leaveEvent(QEvent* event)
 {
     m_hovered = false;
-    if (m_pauseOnHover)
-    {
-        startTimers();
-    }
+    syncCloseTimer();
     QWidget::leaveEvent(event);
 }
 
@@ -371,10 +357,13 @@ void AntMessage::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton)
     {
+        QPointer<AntMessage> guard(this);
+        m_closeTimer->stop();
         sendMouseClick(widgetBelowMessageAt(m_anchorWatch.anchor(), this, antEventGlobalPosition(event)),
                        antEventGlobalPosition(event),
                        event->modifiers());
-        AntPopupMotion::close(this, messageMotionPlacement(m_placement), MessageMotionDistance);
+        if (guard && !AntPopupMotion::isClosing(this))
+            AntPopupMotion::close(this, messageMotionPlacement(m_placement), MessageMotionDistance);
         event->accept();
         return;
     }
@@ -410,7 +399,10 @@ void AntMessage::relayoutMessages(QWidget* anchor)
     };
 
     const auto layoutPlacement = [&](Ant::Placement placement) {
-        int cursor = isBottomPlacement(placement) ? targetRect.bottom() - 12 : targetRect.top() + 12;
+        const auto& token = antTheme->tokens();
+        const int gap = token.margin - ShadowTop - ShadowBottom;
+        int cursor = isBottomPlacement(placement) ? targetRect.bottom() + 1 - token.marginXS + ShadowBottom
+                                                  : targetRect.top() + token.marginXS - ShadowTop;
         for (AntMessage* message : activeMessages())
         {
             if (!message || message->m_placement != placement)
@@ -431,16 +423,16 @@ void AntMessage::relayoutMessages(QWidget* anchor)
             }
 
             message->applyMessageSizeHint();
-            int x = targetRect.center().x() - message->width() / 2;
+            int x = targetRect.x() + (targetRect.width() - message->width()) / 2;
             switch (placement)
             {
             case Ant::Placement::TopLeft:
             case Ant::Placement::BottomLeft:
-                x = targetRect.left() + 24;
+                x = targetRect.left() + token.marginLG - ShadowX;
                 break;
             case Ant::Placement::TopRight:
             case Ant::Placement::BottomRight:
-                x = targetRect.right() - message->width() - 24;
+                x = targetRect.right() + 1 - message->width() - token.marginLG + ShadowX;
                 break;
             default:
                 break;
@@ -464,7 +456,7 @@ void AntMessage::relayoutMessages(QWidget* anchor)
                     ++message->m_relayoutMoveCount;
                 }
                 message->syncMessagePerfCounters();
-                cursor -= 4;
+                cursor -= gap;
             }
             else
             {
@@ -483,7 +475,7 @@ void AntMessage::relayoutMessages(QWidget* anchor)
                     ++message->m_relayoutMoveCount;
                 }
                 message->syncMessagePerfCounters();
-                cursor += message->height() + 4;
+                cursor += message->height() + gap;
             }
         }
     };
@@ -542,7 +534,10 @@ void AntMessage::handleAnchorChanged(QEvent::Type type)
 const AntMessage::MessageLayout& AntMessage::messageLayout() const
 {
     const QString fontKey = font().toString();
+    const auto* anchor = m_anchorWatch.anchor();
+    const int maxTextWidth = anchor ? qMax(24, anchor->width() - 96) : 600;
     const bool cacheMatches = m_layoutCache.valid
+        && m_layoutCache.maxTextWidth == maxTextWidth
         && m_layoutCache.widgetSize == size()
         && m_layoutCache.text == m_text
         && m_layoutCache.messageType == m_messageType
@@ -560,6 +555,7 @@ const AntMessage::MessageLayout& AntMessage::messageLayout() const
 
     MessageLayout layout;
     layout.valid = true;
+    layout.maxTextWidth = maxTextWidth;
     layout.widgetSize = size();
     layout.text = m_text;
     layout.messageType = m_messageType;
@@ -571,11 +567,17 @@ const AntMessage::MessageLayout& AntMessage::messageLayout() const
     QFont textFont = font();
     textFont.setPixelSize(token.fontSize);
     QFontMetrics fm(textFont);
-    const int textWidth = std::min(420, fm.horizontalAdvance(m_text));
-    layout.sizeHint = QSize(textWidth + 64, token.controlHeightLG + 12);
+    const QRect bounds = fm.boundingRect(QRect(0, 0, maxTextWidth, 1000), Qt::TextWrapAnywhere | Qt::TextWordWrap, m_text);
+    const int textWidth = qMin(maxTextWidth, qMax(1, bounds.width()));
+    const int lines = qMax(1, qRound(qreal(bounds.height()) / fm.lineSpacing()));
+    const int lineHeight = qRound(token.fontSize * token.lineHeight);
+    layout.sizeHint = QSize(textWidth + 48 + 2 * ShadowX,
+                            token.controlHeightLG + ShadowTop + ShadowBottom + (lines - 1) * lineHeight);
     layout.minimumSizeHint = QSize(120, token.controlHeightLG);
 
-    layout.bubbleRect = rect().adjusted(8, 4, -8, -8);
+    const int shadowHeight = qBound(0, height() - token.controlHeightLG, ShadowTop + ShadowBottom);
+    const int top = qMin(ShadowTop, shadowHeight / 3);
+    layout.bubbleRect = rect().adjusted(ShadowX, top, -ShadowX, top - shadowHeight);
     layout.iconRect = QRectF(layout.bubbleRect.left() + token.paddingSM,
                              layout.bubbleRect.center().y() - 8,
                              16,
@@ -620,7 +622,7 @@ QPixmap AntMessage::cachedShadowPixmap() const
 
     QPainter painter(&pixmap);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-    drawMessageShadow(painter, layout.bubbleRect, layout.radius);
+    AntFeedbackOverlay::drawShadow(painter, layout.bubbleRect, layout.radius, 0.76);
     painter.end();
 
     m_shadowPixmapCache = pixmap;
@@ -701,15 +703,18 @@ QColor AntMessage::accentColor() const
     }
 }
 
-void AntMessage::startTimers()
+void AntMessage::syncCloseTimer()
 {
-    if (m_duration > 0 && isVisible() && !m_hovered)
+    const bool running = m_duration > 0 && isVisible() && !AntPopupMotion::isClosing(this)
+        && !(m_hovered && m_pauseOnHover);
+    if (!running && m_closeTimer->isActive())
     {
-        m_closeTimer->start(m_duration);
-    }
-    else
-    {
+        m_remainingMs = qMax(0, m_closeTimer->remainingTime());
         m_closeTimer->stop();
+    }
+    else if (running && !m_closeTimer->isActive())
+    {
+        m_closeTimer->start(m_remainingMs);
     }
 }
 
@@ -721,5 +726,5 @@ void AntMessage::updateLoadingState()
 void AntMessage::drawLoadingIcon(QPainter& painter, const QRectF& rect) const
 {
     AntSpinner::drawArc(&painter, rect.adjusted(1, 1, -1, -1), accentColor(),
-                        m_loadingSpinner.angle(), 270, 1.8);
+                        -m_loadingSpinner.angle(), 100, 1.4);
 }

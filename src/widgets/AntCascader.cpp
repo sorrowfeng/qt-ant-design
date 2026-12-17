@@ -1,4 +1,5 @@
 #include "AntCascader.h"
+#include "styles/AntPickerStyle_p.h"
 
 #include <QApplication>
 #include <QFocusEvent>
@@ -25,6 +26,13 @@
 AntCascader::AntCascader(QWidget* parent)
     : QWidget(parent)
 {
+    AntFieldStyle::initialize(m_frameTransition, this, 300);
+    connect(antTheme, &AntTheme::themeChanged, this, &AntCascader::updateFrame);
+    connect(this, &AntCascader::sizeChanged, this, &AntCascader::updateFrame);
+    connect(this, &AntCascader::variantChanged, this, &AntCascader::updateFrame);
+    connect(this, &AntCascader::statusChanged, this, &AntCascader::updateFrame);
+    connect(this, &AntCascader::openChanged, this, &AntCascader::updateFrame);
+
     setAttribute(Qt::WA_Hover, true);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
@@ -90,6 +98,7 @@ void AntCascader::setOptions(const QVector<AntCascaderOption>& options)
     if (m_popup)
     {
         static_cast<CascaderPopup*>(m_popup)->invalidateCaches();
+        updatePopupPosition();
     }
     update();
     emit optionsChanged();
@@ -216,7 +225,7 @@ bool AntCascader::isOpen() const
 
 void AntCascader::setOpen(bool open)
 {
-    if (m_open == open)
+    if (m_open == open || (open && !isEnabled()))
     {
         return;
     }
@@ -233,7 +242,7 @@ void AntCascader::setOpen(bool open)
         auto* popup = static_cast<CascaderPopup*>(m_popup);
         popup->rebuildColumns();
         popup->updateSizeAndPosition();
-        AntPopupMotion::show(m_popup);
+        AntPopupMotion::show(m_popup, AntPickerStyle::popupPlacement(this, m_popup));
     }
     else
     {
@@ -243,7 +252,7 @@ void AntCascader::setOpen(bool open)
         }
         if (m_popup->isVisible())
         {
-            AntPopupMotion::hide(m_popup);
+            AntPopupMotion::hide(m_popup, AntPickerStyle::popupPlacement(this, m_popup));
         }
     }
 
@@ -335,7 +344,7 @@ bool AntCascader::eventFilter(QObject* watched, QEvent* event)
 void AntCascader::enterEvent(AntEnterEvent* event)
 {
     m_hovered = true;
-    update();
+    updateFrame();
     QWidget::enterEvent(event);
 }
 
@@ -343,8 +352,28 @@ void AntCascader::leaveEvent(QEvent* event)
 {
     m_hovered = false;
     m_pressed = false;
-    update();
+    updateFrame();
     QWidget::leaveEvent(event);
+}
+
+void AntCascader::keyPressEvent(QKeyEvent* event)
+{
+    const int key = event->key();
+    if (m_open && static_cast<CascaderPopup*>(m_popup)->navigate(key))
+    {
+        event->accept();
+        return;
+    }
+    if (!m_open && isEnabled() && (key == Qt::Key_Down || key == Qt::Key_Up || key == Qt::Key_Space
+        || key == Qt::Key_Enter || key == Qt::Key_Return))
+    {
+        setOpen(true);
+        if (key == Qt::Key_Down || key == Qt::Key_Up)
+            static_cast<CascaderPopup*>(m_popup)->navigate(key);
+        event->accept();
+        return;
+    }
+    QWidget::keyPressEvent(event);
 }
 
 void AntCascader::mousePressEvent(QMouseEvent* event)
@@ -370,7 +399,7 @@ void AntCascader::mousePressEvent(QMouseEvent* event)
 
 void AntCascader::focusInEvent(QFocusEvent* event)
 {
-    update();
+    updateFrame();
     QWidget::focusInEvent(event);
 }
 
@@ -380,7 +409,7 @@ void AntCascader::focusOutEvent(QFocusEvent* event)
     {
         setOpen(false);
     }
-    update();
+    updateFrame();
     QWidget::focusOutEvent(event);
 }
 
@@ -393,7 +422,7 @@ void AntCascader::changeEvent(QEvent* event)
         {
             setOpen(false);
         }
-        update();
+        updateFrame();
     }
     QWidget::changeEvent(event);
 }
@@ -405,18 +434,19 @@ AntCascader::Metrics AntCascader::metrics() const
     m.height = token.controlHeight;
     m.fontSize = token.fontSize;
     m.radius = token.borderRadius;
-    m.paddingX = token.paddingSM - token.lineWidth;
+    m.paddingX = token.paddingSM;
     m.arrowWidth = token.fontSize + token.paddingXS * 2;
 
     if (m_size == Ant::Size::Large)
     {
         m.height = token.controlHeightLG;
         m.fontSize = token.fontSizeLG;
+        m.radius = token.borderRadiusLG;
     }
     else if (m_size == Ant::Size::Small)
     {
         m.height = token.controlHeightSM;
-        m.fontSize = token.fontSizeSM;
+        m.fontSize = token.fontSize;
         m.radius = token.borderRadiusSM;
         m.paddingX = token.paddingXS;
     }
@@ -426,50 +456,22 @@ AntCascader::Metrics AntCascader::metrics() const
 QRectF AntCascader::controlRect() const
 {
     const Metrics m = metrics();
-    return QRectF(1, (height() - m.height) / 2.0, width() - 2, m.height);
+    return QRectF(0, (height() - m.height) / 2.0, width(), m.height);
 }
 
 QRectF AntCascader::clearButtonRect(const Metrics& m) const
 {
     const QRectF control = controlRect();
-    const qreal size = std::min<qreal>(18, control.height() - 8);
+    const qreal size = std::min<qreal>(antTheme->tokens().fontSizeSM, control.height() - 2);
     return QRectF(control.right() - m.paddingX - size,
                   control.center().y() - size / 2.0,
                   size,
                   size);
 }
 
-QColor AntCascader::borderColor() const
-{
-    const auto& token = antTheme->tokens();
-    if (!isEnabled())
-    {
-        return token.colorBorderDisabled;
-    }
-    if (m_status == Ant::Status::Error)
-    {
-        return (m_hovered || hasFocus() || m_open) ? token.colorErrorHover : token.colorError;
-    }
-    if (m_status == Ant::Status::Warning)
-    {
-        return (m_hovered || hasFocus() || m_open) ? token.colorWarningHover : token.colorWarning;
-    }
-    if (m_hovered || hasFocus() || m_open)
-    {
-        return token.colorPrimaryHover;
-    }
-    return token.colorBorder;
-}
-
-QColor AntCascader::backgroundColor() const
-{
-    return AntStyleBase::variantBackgroundColor(
-        antTheme->tokens(), m_variant, isEnabled(), m_hovered, false, false);
-}
-
 bool AntCascader::canClear() const
 {
-    return isEnabled() && m_allowClear && m_hovered && !m_value.isEmpty();
+    return isEnabled() && m_allowClear && (m_hovered || hasFocus() || m_open) && !m_value.isEmpty();
 }
 
 void AntCascader::updateCursor()
@@ -580,4 +582,11 @@ bool AntCascader::buildValuePathFromLabels(const QVector<AntCascaderOption>& opt
         }
     }
     return false;
+}
+
+void AntCascader::updateFrame()
+{
+    AntPickerStyle::sync(this, m_frameTransition, m_focusRing, m_size, m_status, m_variant,
+                         m_hovered, hasFocus() || m_open);
+    update();
 }

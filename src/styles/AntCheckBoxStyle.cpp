@@ -7,12 +7,6 @@
 #include "styles/AntPalette.h"
 #include "widgets/AntCheckBox.h"
 
-namespace
-{
-constexpr int IndicatorSize = 16;
-constexpr int TextSpacing = 8;
-}
-
 AntCheckBoxStyle::AntCheckBoxStyle(QStyle* style)
     : AntStyleBase(style)
 {
@@ -56,26 +50,28 @@ void AntCheckBoxStyle::drawControl(ControlElement element, const QStyleOption* o
 
         if (checkbox->isChecked() && !checkbox->isIndeterminate())
         {
+            painter->save();
+            if (checkbox->m_markAnimation.state() == QAbstractAnimation::Running)
+            {
+                const qreal t = checkbox->m_markAnimation.currentValue().toReal();
+                const qreal scale = QEasingCurve(QEasingCurve::OutBack).valueForProgress(t);
+                painter->translate(box.center());
+                painter->scale(scale, scale);
+                painter->translate(-box.center());
+                painter->setOpacity(t);
+            }
             painter->setPen(QPen(enabled ? token.colorTextLightSolid : token.colorTextDisabled,
                                   2.0,
                                   Qt::SolidLine,
-                                  Qt::RoundCap,
-                                  Qt::RoundJoin));
+                                  Qt::SquareCap,
+                                  Qt::MiterJoin));
             painter->setBrush(Qt::NoBrush);
             painter->drawPath(layout.checkPath);
+            painter->restore();
         }
         else if (checkbox->isIndeterminate())
         {
-            AntStyleBase::drawCrispRoundedRect(painter, layout.indeterminateRect.toRect(),
-                Qt::NoPen, enabled ? token.colorPrimary : token.colorTextDisabled, 1.5, 1.5);
-        }
-
-        if (bopt->state.testFlag(QStyle::State_HasFocus) && enabled)
-        {
-            const QColor focus = AntPalette::alpha(token.colorPrimary, 0.10);
-            AntStyleBase::drawCrispRoundedRect(painter, box.toRect(),
-                QPen(focus, token.controlOutlineWidth), Qt::NoBrush,
-                token.borderRadiusSM + 2, token.borderRadiusSM + 2);
+            painter->fillRect(layout.indeterminateRect, enabled ? token.colorPrimary : token.colorTextDisabled);
         }
 
         if (!checkbox->text().isEmpty())
@@ -83,7 +79,7 @@ void AntCheckBoxStyle::drawControl(ControlElement element, const QStyleOption* o
             const QFont f = AntStyleBase::withPixelSize(painter->font(), token.fontSize);
             painter->setFont(f);
             painter->setPen(enabled ? token.colorText : token.colorTextDisabled);
-            painter->drawText(layout.textRect, Qt::AlignLeft | Qt::AlignVCenter, checkbox->text());
+            painter->drawText(layout.textRect, (checkbox->isRightToLeft() ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, checkbox->text());
         }
         painter->restore();
         return;
@@ -100,9 +96,9 @@ int AntCheckBoxStyle::pixelMetric(PixelMetric metric, const QStyleOption* option
         {
         case QStyle::PM_IndicatorWidth:
         case QStyle::PM_IndicatorHeight:
-            return IndicatorSize;
+            return antTheme->tokens().controlHeight / 2;
         case QStyle::PM_CheckBoxLabelSpacing:
-            return TextSpacing;
+            return antTheme->tokens().paddingXS;
         default:
             break;
         }

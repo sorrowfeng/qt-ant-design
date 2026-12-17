@@ -15,12 +15,10 @@ namespace
 {
 constexpr int RowHeight = 28;
 constexpr int IndentWidth = 24;
-constexpr int ArrowSize = 8;
 constexpr int CheckboxSize = 16;
 constexpr int IconSize = 16;
 constexpr int ArrowZoneWidth = 24;
 constexpr int CheckboxZoneWidth = 24;
-constexpr int LineDashPattern = 2;
 } // namespace
 
 AntTreeStyle::AntTreeStyle(QStyle* style)
@@ -105,20 +103,28 @@ void AntTreeStyle::drawTree(const QStyleOption* option, QPainter* painter, const
 
         const int y = i * RowHeight - scrollY;
         const int indent = fn.depth * IndentWidth;
-        const bool isHovered = (i == hoveredRow);
+        const bool isHovered = i == hoveredRow || (hoveredRow < 0 && tree->focusPolicy() == Qt::NoFocus
+                                && !tree->m_currentKey.isEmpty() && tree->m_currentKey == node->key);
         const bool isSelected = selectedKeys.contains(node->key);
 
-        // Row background
-        if (isSelected)
+        const int contentH = RowHeight - token.paddingXXS;
+        const int labelX = indent + ArrowZoneWidth +
+                           (tree->isCheckable() && node->checkable ? CheckboxZoneWidth : 0);
+        const int iconSpace = tree->isShowIcon() && !node->icon.isNull() ? IconSize + token.paddingXXS : 0;
+        const QFont textFont = AntStyleBase::withPixelSize(tree->font(), token.fontSize,
+                                                           node->highlighted ? QFont::DemiBold : QFont::Normal);
+        painter->setFont(textFont);
+        const int labelW = painter->fontMetrics().horizontalAdvance(node->title) + 2 * token.paddingXS + iconSpace;
+        const int available = qMax(0, viewWidth - labelX);
+        const bool block = tree->isBlockNode();
+        const QRect label(labelX, y, block ? available : qMin(available, labelW), contentH);
+        const bool focus = tree->hasFocus() && tree->m_currentKey == node->key;
+        if (isSelected || (isHovered && !node->disabled) || focus)
         {
-            painter->fillRect(QRect(0, y, viewWidth, RowHeight), token.colorPrimaryBg);
-            // Left accent bar
-            AntStyleBase::drawCrispRoundedRect(painter, QRect(0, y + 4, 3, RowHeight - 8),
-                Qt::NoPen, token.colorPrimary, 1.5, 1.5);
-        }
-        else if (isHovered && !node->disabled)
-        {
-            painter->fillRect(QRect(0, y, viewWidth, RowHeight), token.colorFillTertiary);
+            const QColor bg = isSelected ? token.colorPrimaryBg :
+                              isHovered ? token.colorFillTertiary : QColor(Qt::transparent);
+            const QPen pen = focus ? QPen(token.colorPrimary, token.lineWidth) : QPen(Qt::NoPen);
+            drawCrispRoundedRect(painter, label, pen, bg, token.borderRadius, token.borderRadius);
         }
 
         // Connecting lines (showLine mode)
@@ -144,80 +150,52 @@ void AntTreeStyle::drawTree(const QStyleOption* option, QPainter* painter, const
         // Expand arrow
         if (!node->isLeaf && !node->children.isEmpty())
         {
-            const QRectF arrowRect(x + (ArrowZoneWidth - ArrowSize) / 2.0,
-                                   y + (RowHeight - ArrowSize) / 2.0,
-                                   ArrowSize, ArrowSize);
-            AntIconPainter::drawIcon(*painter,
-                                     node->expanded ? Ant::IconType::Down : Ant::IconType::Right,
-                                     arrowRect.adjusted(-1, -1, 1, 1),
-                                     token.colorTextSecondary);
+            painter->save();
+            painter->translate(x + ArrowZoneWidth / 2, y + contentH / 2);
+            if (!node->expanded)
+                painter->rotate(-90);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(node->disabled ? token.colorTextDisabled : token.colorText);
+            painter->drawPolygon(QPolygon() << QPoint(-4, -2) << QPoint(4, -2) << QPoint(0, 3));
+            painter->restore();
         }
         x += ArrowZoneWidth;
 
         // Checkbox
         if (tree->isCheckable() && node->checkable)
         {
-            const QRectF cbRect(x + (CheckboxZoneWidth - CheckboxSize) / 2.0 + 0.5,
-                                y + (RowHeight - CheckboxSize) / 2.0 + 0.5,
-                                CheckboxSize - 1, CheckboxSize - 1);
-
-            if (node->checked && !node->halfChecked)
+            const QRect cbRect(x + (CheckboxZoneWidth - CheckboxSize) / 2,
+                               y + (contentH - CheckboxSize) / 2, CheckboxSize, CheckboxSize);
+            const bool checked = node->checked && !node->halfChecked;
+            const QColor fill = node->disabled ? token.colorBgContainerDisabled :
+                                checked ? token.colorPrimary : token.colorBgContainer;
+            drawCrispRoundedRect(painter, cbRect,
+                                 checked && !node->disabled ? QPen(Qt::NoPen) : QPen(token.colorBorder, token.lineWidth),
+                                 fill, token.borderRadiusSM, token.borderRadiusSM);
+            if (checked)
             {
-                // Checked: filled primary with white checkmark
-                AntStyleBase::drawCrispRoundedRect(painter, cbRect.toRect(),
-                    Qt::NoPen, token.colorPrimary, token.borderRadiusSM, token.borderRadiusSM);
-
-                AntIconPainter::drawIcon(*painter,
-                                         Ant::IconType::Check,
-                                         cbRect.adjusted(3, 3, -3, -3),
-                                         token.colorTextLightSolid);
+                painter->setPen(QPen(node->disabled ? token.colorTextDisabled : token.colorTextLightSolid,
+                                     1.8, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+                painter->drawPolyline(QPolygon() << cbRect.topLeft() + QPoint(4, 8)
+                                               << cbRect.topLeft() + QPoint(7, 11)
+                                               << cbRect.topLeft() + QPoint(12, 5));
             }
             else if (node->halfChecked)
-            {
-                // Half-checked: border with horizontal line
-                AntStyleBase::drawCrispRoundedRect(painter, cbRect.toRect(),
-                    QPen(token.colorPrimary, token.lineWidth), token.colorBgContainer,
-                    token.borderRadiusSM, token.borderRadiusSM);
-
-                const QRectF mark(cbRect.left() + 4, cbRect.center().y() - 1.5, cbRect.width() - 8, 3);
-                AntStyleBase::drawCrispRoundedRect(painter, mark.toRect(),
-                    Qt::NoPen, token.colorPrimary, 1.5, 1.5);
-            }
-            else
-            {
-                // Unchecked: border only
-                AntStyleBase::drawCrispRoundedRect(painter, cbRect.toRect(),
-                    QPen(token.colorBorder, token.lineWidth), token.colorBgContainer,
-                    token.borderRadiusSM, token.borderRadiusSM);
-            }
-            x += CheckboxZoneWidth;
+                painter->fillRect(cbRect.adjusted(4, 4, -4, -4), token.colorPrimary);
         }
 
-        // Icon
-        if (tree->isShowIcon())
+        x = labelX + token.paddingXS;
+        if (iconSpace)
         {
-            const QRect iconRect(x + 2, y + (RowHeight - IconSize) / 2, IconSize, IconSize);
-            if (!node->icon.isNull())
-            {
-                const qreal dpr = painter->device() ? qMax<qreal>(1.0, painter->device()->devicePixelRatioF()) : 1.0;
-                const QSize pixelSize(qMax(1, qCeil(IconSize * dpr)), qMax(1, qCeil(IconSize * dpr)));
-                QPixmap pixmap = node->icon.pixmap(pixelSize);
-                pixmap.setDevicePixelRatio(dpr);
-                painter->drawPixmap(iconRect, pixmap);
-            }
-            x += IconSize + 4;
+            const QRect iconRect(x, y + (contentH - IconSize) / 2, IconSize, IconSize);
+            node->icon.paint(painter, iconRect, Qt::AlignCenter, node->disabled ? QIcon::Disabled : QIcon::Normal);
+            x += iconSpace;
         }
-        else
-        {
-            x += 4;
-        }
-
-        // Title
-        const QFont textFont = AntStyleBase::withPixelSize(painter->font(), token.fontSize);
-        painter->setFont(textFont);
-        painter->setPen(node->disabled ? token.colorTextDisabled : token.colorText);
-        const QRect textRect(x, y, viewWidth - x, RowHeight);
-        painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, node->title);
+        painter->setPen(node->disabled ? token.colorTextDisabled
+                                       : node->highlighted ? token.colorPrimary : token.colorText);
+        const QRect textRect(x, y, qMax(0, viewWidth - x), contentH);
+        painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                          painter->fontMetrics().elidedText(node->title, Qt::ElideRight, textRect.width()));
     }
 
     painter->restore();

@@ -16,6 +16,7 @@
 
 #include "../styles/AntToolButtonStyle.h"
 #include "AntToolTip.h"
+#include "core/AntFocusRing_p.h"
 #include "core/AntThemeRefresh_p.h"
 #include "core/AntTheme.h"
 #include "core/AntWave.h"
@@ -122,6 +123,7 @@ void AntToolButton::setDanger(bool danger)
 {
     if (m_danger == danger) return;
     m_danger = danger;
+    updateFocusFrame();
     update();
     Q_EMIT dangerChanged(m_danger);
 }
@@ -236,6 +238,7 @@ void AntToolButton::mousePressEvent(QMouseEvent* event)
     {
         m_pressed = true;
         m_focusVisible = false;
+        updateFocusFrame();
         update();
     }
     QToolButton::mousePressEvent(event);
@@ -261,9 +264,7 @@ void AntToolButton::mouseReleaseEvent(QMouseEvent* event)
                 return;
             }
             const AntToolButton::Metrics m = guard->metrics();
-            const int focusPadding = AntStyleBase::focusPaddingFor();
-            const QRect bodyRect = guard->rect().adjusted(focusPadding, focusPadding, -focusPadding, -focusPadding);
-            AntWave::triggerRect(guard, bodyRect, guard->waveColor(), guard->cornerRadius(m));
+            AntWave::triggerRect(guard, guard->rect(), guard->waveColor(), guard->cornerRadius(m));
         });
     }
 }
@@ -275,6 +276,7 @@ void AntToolButton::keyPressEvent(QKeyEvent* event)
                   || event->key() == Qt::Key_Enter))
     {
         m_focusVisible = true;
+        updateFocusFrame();
         update();
     }
     QToolButton::keyPressEvent(event);
@@ -287,6 +289,7 @@ void AntToolButton::focusInEvent(QFocusEvent* event)
         || reason == Qt::BacktabFocusReason
         || reason == Qt::ShortcutFocusReason;
     syncAntToolTip();
+    updateFocusFrame();
     update();
     QToolButton::focusInEvent(event);
 }
@@ -298,6 +301,7 @@ void AntToolButton::focusOutEvent(QFocusEvent* event)
         m_antToolTip->hideTooltip();
     }
     m_focusVisible = false;
+    updateFocusFrame();
     update();
     QToolButton::focusOutEvent(event);
 }
@@ -325,6 +329,7 @@ void AntToolButton::changeEvent(QEvent* event)
 void AntToolButton::showEvent(QShowEvent* event)
 {
     QToolButton::showEvent(event);
+    updateFocusFrame();
     syncAntToolTip();
     updateSpinnerTimer();
 }
@@ -341,8 +346,7 @@ void AntToolButton::hideEvent(QHideEvent* event)
 
 bool AntToolButton::hitButton(const QPoint& pos) const
 {
-    const int focusPadding = AntStyleBase::focusPaddingFor();
-    return rect().adjusted(focusPadding, focusPadding, -focusPadding, -focusPadding).contains(pos);
+    return rect().contains(pos);
 }
 
 AntToolButton::Metrics AntToolButton::metrics() const
@@ -356,23 +360,21 @@ AntToolButton::Metrics AntToolButton::metrics() const
         m.fontSize = token.fontSizeLG;
         m.paddingX = token.padding - token.lineWidth;
         m.radius = token.borderRadiusLG;
-        m.iconSize = 16;
         break;
     case Ant::Size::Small:
         m.height = token.controlHeightSM;
         m.fontSize = token.fontSize;
         m.paddingX = token.paddingXS - token.lineWidth;
         m.radius = token.borderRadiusSM;
-        m.iconSize = 14;
         break;
     case Ant::Size::Middle:
         m.height = token.controlHeight;
         m.fontSize = token.fontSize;
-        m.paddingX = token.paddingSM + token.lineWidth * 3;
+        m.paddingX = token.padding - token.lineWidth;
         m.radius = token.borderRadius;
-        m.iconSize = 14;
         break;
     }
+    m.iconSize = m.fontSize;
     return m;
 }
 
@@ -381,11 +383,45 @@ int AntToolButton::cornerRadius(const Metrics& m) const
     return m.radius;
 }
 
-QRectF AntToolButton::contentRect(const Metrics& metrics) const
+AntToolButton::ContentLayout AntToolButton::contentLayout(const Metrics& m, const QRectF& body) const
 {
-    const int focusPadding = AntStyleBase::focusPaddingFor();
-    const QRect bodyRect = rect().adjusted(focusPadding, focusPadding, -focusPadding, -focusPadding);
-    return bodyRect.adjusted(metrics.paddingX, 0, -metrics.paddingX, 0);
+    ContentLayout result;
+    const int gap = antTheme->tokens().marginXS;
+    const bool hasIcon = m_loading || !icon().isNull();
+    const bool hasArrow = menu() || popupMode() == QToolButton::MenuButtonPopup;
+    result.text = body;
+    if (hasArrow)
+    {
+        result.arrow = QRectF(body.right() - m.paddingX - antTheme->tokens().lineWidth - m.arrowSize,
+                              body.center().y() - m.arrowSize / 2.0, m.arrowSize, m.arrowSize);
+        result.text.adjust(0, 0, -(m.arrowSize + gap), 0);
+    }
+    if (hasIcon)
+    {
+        const qreal labelWidth = qMin<qreal>(QFontMetricsF(font()).horizontalAdvance(text()),
+                                            qMax<qreal>(0, result.text.width() - m.iconSize - gap));
+        const int iconGap = text().isEmpty() ? 0 : gap;
+        result.icon = QRectF(result.text.center().x() - (m.iconSize + iconGap + labelWidth) / 2,
+                             body.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize);
+        if (!text().isEmpty())
+            result.text.adjust(m.iconSize + gap, 0, 0, 0);
+    }
+    return result;
+}
+
+void AntToolButton::updateFocusFrame()
+{
+    // 外部焦点框和阴影由同一个 sibling 绘制，避免压缩点击区域或额外占用布局高度。
+    if (!isVisible())
+        return;
+    const auto& token = antTheme->tokens();
+    QColor shadow = Qt::transparent;
+    if (m_buttonType != Ant::ButtonType::Text && m_buttonType != Ant::ButtonType::Link)
+    {
+        shadow = m_danger ? token.colorErrorBg : m_buttonType == Ant::ButtonType::Primary
+            ? token.colorPrimaryBg : token.colorFillQuaternary;
+    }
+    AntFocusRing::syncButton(m_focusRing, this, m_focusVisible, cornerRadius(metrics()), shadow);
 }
 
 QColor AntToolButton::waveColor() const
@@ -431,9 +467,8 @@ void AntToolButton::updateGeometryFromState(bool notifyGeometry)
     {
         setFont(f);
     }
-    const int totalHeight = m.height + AntStyleBase::focusPaddingFor() * 2;
-    setMinimumHeight(totalHeight);
-    setMaximumHeight(totalHeight);
+    setFixedHeight(m.height);
+    updateFocusFrame();
     if (notifyGeometry)
     {
         updateGeometry();
@@ -447,27 +482,7 @@ QRect AntToolButton::spinnerIndicatorRect() const
         return {};
     }
 
-    const Metrics m = metrics();
-    const int focusPadding = AntStyleBase::focusPaddingFor();
-    const QRect bodyRect = rect().adjusted(focusPadding, focusPadding, -focusPadding, -focusPadding);
-    if (!bodyRect.isValid())
-    {
-        return {};
-    }
-
-    QRectF textArea = contentRect(m);
-    if (menu() || popupMode() == QToolButton::MenuButtonPopup)
-    {
-        const qreal arrowW = m.arrowSize + 8;
-        textArea.adjust(0, 0, -(arrowW + 2), 0);
-    }
-
-    const QRectF body(bodyRect);
-    const bool spinnerOnly = text().isEmpty();
-    const QRectF spinnerRect = spinnerOnly
-        ? QRectF(body.center().x() - m.iconSize / 2.0, body.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize)
-        : QRectF(textArea.left(), textArea.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize);
-    return spinnerRect.toAlignedRect().adjusted(-4, -4, 4, 4).intersected(rect());
+    return contentLayout(metrics(), rect()).icon.toAlignedRect().adjusted(-4, -4, 4, 4).intersected(rect());
 }
 
 QRect AntToolButton::arrowIndicatorRect() const
@@ -477,14 +492,7 @@ QRect AntToolButton::arrowIndicatorRect() const
         return {};
     }
 
-    const Metrics m = metrics();
-    QRectF content = contentRect(m);
-    const qreal arrowW = m.arrowSize + 8;
-    const QRectF arrowRect(content.right() - arrowW,
-                           content.center().y() - m.arrowSize / 2.0,
-                           m.arrowSize,
-                           m.arrowSize);
-    return arrowRect.toAlignedRect().adjusted(-4, -4, 4, 4).intersected(rect());
+    return contentLayout(metrics(), rect()).arrow.toAlignedRect().adjusted(-4, -4, 4, 4).intersected(rect());
 }
 
 void AntToolButton::updateSpinnerRegion()

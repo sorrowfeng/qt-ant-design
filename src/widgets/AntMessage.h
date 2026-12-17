@@ -86,6 +86,7 @@ private:
     struct MessageLayout
     {
         bool valid = false;
+        int maxTextWidth = 0;
         QSize widgetSize;
         QString text;
         Ant::MessageType messageType = Ant::MessageType::Info;
@@ -113,7 +114,7 @@ private:
     void requestMessageUpdate(const QRect& region, const QString& mode, bool spinnerScoped = false);
     void syncMessagePerfCounters() const;
     QColor accentColor() const;
-    void startTimers();
+    void syncCloseTimer();
     void updateLoadingState();
     void drawLoadingIcon(QPainter& painter, const QRectF& rect) const;
     void installAnchorWatcher(QWidget* anchor);
@@ -124,6 +125,7 @@ private:
     QString m_text;
     Ant::MessageType m_messageType = Ant::MessageType::Info;
     int m_duration = 3000;
+    int m_remainingMs = 3000;
     bool m_pauseOnHover = true;
     bool m_hovered = false;
     AntAnchorWatch m_anchorWatch;

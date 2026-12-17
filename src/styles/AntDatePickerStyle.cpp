@@ -1,4 +1,5 @@
 #include "AntDatePickerStyle.h"
+#include "AntPickerStyle_p.h"
 
 #include <QEvent>
 #include <QPainter>
@@ -73,39 +74,9 @@ void AntDatePickerStyle::drawDatePicker(const QStyleOption* option, QPainter* pa
 
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-
-    // Focus ring
-    if (focused && picker->isEnabled() &&
-        picker->variant() != Ant::Variant::Borderless &&
-        picker->variant() != Ant::Variant::Underlined)
-    {
-        AntStyleBase::drawInputFocusGlow(painter, control, m.radius,
-            AntPalette::alpha(picker->borderColor(), 0.16), token.controlOutlineWidth);
-    }
-
-    // Border and background
-    if (picker->variant() != Ant::Variant::Borderless &&
-        picker->variant() != Ant::Variant::Underlined)
-    {
-        const bool filled = picker->variant() == Ant::Variant::Filled;
-        const QPen framePen = filled && !focused
-            ? Qt::NoPen
-            : QPen(picker->borderColor(), token.lineWidth);
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(),
-            framePen,
-            picker->backgroundColor(), m.radius, m.radius);
-    }
-    else
-    {
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(), Qt::NoPen,
-            picker->backgroundColor(), m.radius, m.radius);
-        if (picker->variant() == Ant::Variant::Underlined)
-        {
-            painter->setPen(QPen(picker->borderColor(), focused ? 2 : token.lineWidth));
-            painter->drawLine(QPointF(control.left(), control.bottom() - 0.5),
-                             QPointF(control.right(), control.bottom() - 0.5));
-        }
-    }
+    AntPickerStyle::draw(painter, control, picker->m_frameTransition, picker->size(),
+        picker->status(), picker->variant(), picker->isEnabled(), picker->isHoveredState(), focused,
+        AntPickerStyle::Family::Input);
 
     // Text
     const QFont f = AntStyleBase::withPixelSize(painter->font(), m.fontSize);
@@ -114,8 +85,8 @@ void AntDatePickerStyle::drawDatePicker(const QStyleOption* option, QPainter* pa
     const QRectF textArea = control.adjusted(m.paddingX, 0, -(m.iconWidth + m.paddingX), 0);
     if (picker->isRangeMode())
     {
-        const QColor placeholderColor = picker->isEnabled() ? token.colorTextPlaceholder : token.colorTextDisabled;
-        const QColor valueColor = picker->isEnabled() ? token.colorText : token.colorTextDisabled;
+        const QColor placeholderColor = AntFieldStyle::mutedText();
+        const QColor valueColor = picker->isEnabled() ? token.colorText : AntFieldStyle::mutedText();
         const qreal arrowWidth = 24;
         const qreal fieldWidth = (textArea.width() - arrowWidth) / 2.0;
         const QRectF startRect(textArea.left(), textArea.top(), fieldWidth, textArea.height());
@@ -135,55 +106,29 @@ void AntDatePickerStyle::drawDatePicker(const QStyleOption* option, QPainter* pa
         AntIconPainter::drawIcon(*painter,
                                  Ant::IconType::Right,
                                  arrowRect.adjusted(4, 4, -4, -4),
-                                 token.colorTextDisabled);
+                                 AntFieldStyle::mutedText());
     }
     else
     {
         const QString text = picker->hasSelectedDate() ? picker->dateString() : picker->placeholderText();
-        QColor textColor = picker->hasSelectedDate() ? token.colorText : token.colorTextPlaceholder;
+        QColor textColor = picker->hasSelectedDate() ? token.colorText : AntFieldStyle::mutedText();
         if (!picker->isEnabled())
         {
-            textColor = token.colorTextDisabled;
+            textColor = AntFieldStyle::mutedText();
         }
         painter->setPen(textColor);
         painter->drawText(textArea, Qt::AlignVCenter | Qt::AlignLeft, text);
     }
 
-    // Icon area
     const QRectF icon = picker->iconRect(m);
     if (picker->canClear())
-    {
-        const QPointF center = icon.center();
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(token.colorTextTertiary);
-        painter->drawEllipse(center, 5, 5);
-        painter->setPen(QPen(token.colorBgContainer, 1.3, Qt::SolidLine, Qt::RoundCap));
-        painter->drawLine(center + QPointF(-2.2, -2.2), center + QPointF(2.2, 2.2));
-        painter->drawLine(center + QPointF(2.2, -2.2), center + QPointF(-2.2, 2.2));
-    }
+        AntPickerStyle::icon(*painter, Ant::IconType::CloseCircle, icon, AntFieldStyle::mutedText());
     else
     {
-        const qreal iconSize = picker->pickerSize() == Ant::Size::Small ? 12.0 : 14.0;
-        const QRectF cal(icon.center().x() - iconSize / 2.0,
-                         icon.center().y() - iconSize / 2.0,
-                         iconSize,
-                         iconSize);
-        QColor iconColor = token.colorTextDisabled;
-        if (picker->isEnabled() && picker->status() == Ant::Status::Error)
-        {
-            iconColor = token.colorError;
-        }
-        else if (picker->isEnabled() && picker->status() == Ant::Status::Warning)
-        {
-            iconColor = token.colorWarning;
-        }
-        painter->setPen(QPen(iconColor, 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter->setBrush(Qt::NoBrush);
-        painter->drawRoundedRect(cal, 1.5, 1.5);
-        painter->drawLine(QPointF(cal.left(), cal.top() + 5), QPointF(cal.right(), cal.top() + 5));
-        painter->drawLine(QPointF(cal.left() + 4, cal.top() - 1.5), QPointF(cal.left() + 4, cal.top() + 3));
-        painter->drawLine(QPointF(cal.right() - 4, cal.top() - 1.5), QPointF(cal.right() - 4, cal.top() + 3));
+        const auto status = picker->isEnabled() ? picker->status() : Ant::Status::Normal;
+        const QColor color = status == Ant::Status::Error ? token.colorError
+            : status == Ant::Status::Warning ? token.colorWarning : AntFieldStyle::mutedText();
+        AntPickerStyle::icon(*painter, Ant::IconType::Calendar, icon, color);
     }
-
     painter->restore();
 }

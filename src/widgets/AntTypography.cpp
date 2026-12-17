@@ -6,6 +6,7 @@
 #include <QClipboard>
 #include <QEvent>
 #include <QFontMetrics>
+#include <QFocusEvent>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
@@ -17,6 +18,8 @@
 #include <QUrl>
 
 #include "core/AntTheme.h"
+#include "core/AntFocusRing_p.h"
+#include "core/AntFont.h"
 #include "styles/AntTypographyStyle.h"
 
 namespace
@@ -50,6 +53,11 @@ AntTypography::AntTypography(QWidget* parent)
 {
     installAntStyle<AntTypographyStyle>(this);
     setMouseTracking(true);
+    setAttribute(Qt::WA_MacShowFocusRect, false);
+    connect(antTheme, &AntTheme::themeChanged, this, [this]() {
+        invalidateTypographyCaches();
+        updateFocusFrame();
+    });
     updateSizePolicy();
     syncTypographyPerfCounters();
 }
@@ -272,6 +280,7 @@ void AntTypography::setCopyable(bool copyable)
         return;
     }
     m_copyable = copyable;
+    updateInteractionCursor();
     invalidateTypographyCaches();
     updateGeometry();
     update();
@@ -287,6 +296,8 @@ void AntTypography::setEditable(bool editable)
         return;
     }
     m_editable = editable;
+    invalidateTypographyCaches();
+    updateGeometry();
     if (!m_editable)
     {
         finishEditing(false);
@@ -300,7 +311,7 @@ bool AntTypography::isEditing() const { return m_editor && m_editor->isVisibleTo
 
 void AntTypography::startEditing()
 {
-    if (!m_editable || isEditing() || m_text.isEmpty())
+    if (!m_editable || m_disabled || isEditing())
     {
         return;
     }
@@ -316,6 +327,7 @@ void AntTypography::startEditing()
     m_editor->setGeometry(rect().adjusted(0, 0, 0, 0));
     m_editor->selectAll();
     m_editor->show();
+    update();
     m_editor->setFocus(Qt::MouseFocusReason);
     m_editor->installEventFilter(this);
 }
@@ -327,8 +339,9 @@ void AntTypography::finishEditing(bool commit)
         return;
     }
     const QString newText = m_editor->text();
-    m_editor->hide();
     m_editor->removeEventFilter(this);
+    m_editor->hide();
+    update();
     if (commit && newText != m_text)
     {
         setText(newText);
@@ -380,6 +393,7 @@ void AntTypography::setHref(const QString& href)
         return;
     }
     m_href = href;
+    updateInteractionCursor();
     Q_EMIT hrefChanged(m_href);
 }
 
@@ -394,6 +408,7 @@ void AntTypography::setAlignment(Qt::Alignment alignment)
     }
     m_alignment = normalized;
     invalidateCopyButtonRectCache();
+    updateFocusFrame();
     update();
     Q_EMIT alignmentChanged(m_alignment);
 }
@@ -435,24 +450,13 @@ QSize AntTypography::minimumSizeHint() const
     const auto& token = antTheme->tokens();
     QFont f = createFont();
     QFontMetrics fm(f);
-    const int copyBtnWidth = m_copyable ? token.fontSize + token.paddingXXS * 2 : 0;
+    const int copyBtnWidth = actionWidth();
 
-    if (m_code)
-    {
-        const int codePadX = qMax(1, qRound(f.pixelSize() * 0.4));
-        const int codePadTop = qMax(1, qRound(f.pixelSize() * 0.2));
-        const int codePadBottom = qMax(1, qRound(f.pixelSize() * 0.1));
-        return QSize(fm.horizontalAdvance(m_text) + codePadX * 2 + copyBtnWidth + token.lineWidth * 2,
-                     fm.height() + codePadTop + codePadBottom + token.lineWidth * 2);
-    }
+    if (m_code || (!m_paragraph && !m_ellipsis))
+        return measuredSize(width());
 
-    if (m_paragraph || m_ellipsis)
-    {
-        const int paragraphMinWidth = m_ellipsis ? 40 : qMin(measuredSize(400).width(), 120);
-        return QSize(qMax(paragraphMinWidth, copyBtnWidth), fm.height() + token.paddingXS);
-    }
-
-    return QSize(fm.horizontalAdvance(m_text) + copyBtnWidth, qMax(24, fm.height() + 4));
+    const int paragraphMinWidth = m_ellipsis ? 40 : qMin(measuredSize(400).width(), 120);
+    return QSize(qMax(paragraphMinWidth, copyBtnWidth), fm.height() + token.paddingXS);
 }
 
 bool AntTypography::hasHeightForWidth() const
@@ -491,7 +495,7 @@ QSize AntTypography::measuredSize(int width) const
     ++m_measuredSizeCacheMissCount;
     QFontMetrics fm(f);
 
-    const int copyBtnWidth = m_copyable ? token.fontSize + token.paddingXXS * 2 : 0;
+    const int copyBtnWidth = actionWidth();
     QSize measured;
 
     if (m_code)
@@ -499,9 +503,10 @@ QSize AntTypography::measuredSize(int width) const
         const int codePadX = qMax(1, qRound(f.pixelSize() * 0.4));
         const int codePadTop = qMax(1, qRound(f.pixelSize() * 0.2));
         const int codePadBottom = qMax(1, qRound(f.pixelSize() * 0.1));
-        const int textW = fm.horizontalAdvance(m_text) + codePadX * 2 + copyBtnWidth;
+        const int margin = qRound(f.pixelSize() * 0.2);
+        const int textW = fm.horizontalAdvance(m_text) + 2 * (margin + codePadX + token.lineWidth) + copyBtnWidth;
         const int textH = fm.height() + codePadTop + codePadBottom + token.lineWidth * 2;
-        measured = QSize(qMax(60, textW), qMax(fm.height(), textH));
+        measured = QSize(textW, qMax(qRound(token.fontSize * token.lineHeight), textH));
     }
     else if (m_paragraph || m_ellipsis)
     {
@@ -518,8 +523,9 @@ QSize AntTypography::measuredSize(int width) const
     else
     {
         const int textW = fm.horizontalAdvance(m_text) + copyBtnWidth;
-        const int textH = fm.height() + 4;
-        measured = QSize(qMax(60, textW), qMax(24, textH));
+        // Ant Design single-line sizes: 14/22, 16/24, 20/28 … 38/46.
+        const int lineHeight = f.pixelSize() + token.paddingXS;
+        measured = QSize(textW, qMax(fm.height(), lineHeight));
     }
 
     m_measuredSizeCacheValid = true;
@@ -591,6 +597,18 @@ void AntTypography::mousePressEvent(QMouseEvent* event)
         QWidget::mousePressEvent(event);
         return;
     }
+    if (event->button() == Qt::LeftButton)
+    {
+        m_keyboardFocus = false;
+        updateFocusFrame();
+        if (m_editable && editButtonRect().contains(event->pos()))
+        {
+            m_editPressed = true;
+            update(editButtonRect());
+            event->accept();
+            return;
+        }
+    }
     if (event->button() == Qt::LeftButton && m_copyable && copyButtonRect().contains(event->pos()))
     {
         m_copyPressed = true;
@@ -598,7 +616,7 @@ void AntTypography::mousePressEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    if (event->button() == Qt::LeftButton && m_type == Ant::TypographyType::Link && !m_href.isEmpty())
+    if (event->button() == Qt::LeftButton && m_type == Ant::TypographyType::Link)
     {
         m_pressed = true;
         update();
@@ -610,11 +628,19 @@ void AntTypography::mousePressEvent(QMouseEvent* event)
 
 void AntTypography::mouseMoveEvent(QMouseEvent* event)
 {
+    const bool editHovered = m_editable && editButtonRect().contains(event->pos());
+    if (m_editHovered != editHovered)
+    {
+        m_editHovered = editHovered;
+        update(editButtonRect());
+        updateInteractionCursor();
+    }
     const bool copyHovered = m_copyable && copyButtonRect().contains(event->pos());
     if (m_copyHovered != copyHovered)
     {
         const QRect dirtyRect = copyButtonRect();
         m_copyHovered = copyHovered;
+        updateInteractionCursor();
         update(dirtyRect);
     }
     QWidget::mouseMoveEvent(event);
@@ -622,67 +648,120 @@ void AntTypography::mouseMoveEvent(QMouseEvent* event)
 
 void AntTypography::mouseReleaseEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton && m_copyPressed)
+    if (event->button() == Qt::LeftButton && m_editPressed)
     {
-        const bool triggerCopy = !m_disabled && copyButtonRect().contains(event->pos());
-        m_copyPressed = false;
-        if (triggerCopy)
-        {
-            const QString copiedText = m_text;
-            m_copied = true;
-            QTimer::singleShot(2000, this, [this]() {
-                if (m_copied)
-                {
-                    m_copied = false;
-                    update(copyButtonRect());
-                }
-            });
-            update(copyButtonRect());
-            event->accept();
-            QPointer<AntTypography> guard(this);
-            QApplication::clipboard()->setText(copiedText);
-            if (!guard)
-            {
-                return;
-            }
-            Q_EMIT copied(copiedText);
-            return;
-        }
-        update(copyButtonRect());
+        m_editPressed = false;
         event->accept();
+        update(editButtonRect());
+        if (editButtonRect().contains(event->pos()))
+            startEditing();
         return;
     }
-
+    if (event->button() == Qt::LeftButton && m_copyPressed)
+    {
+        m_copyPressed = false;
+        event->accept();
+        update(copyButtonRect());
+        if (!m_disabled && copyButtonRect().contains(event->pos()))
+            copyText();
+        return;
+    }
     if (event->button() == Qt::LeftButton && m_pressed)
     {
-        const bool triggerLink = !m_disabled && rect().contains(event->pos()) && !m_href.isEmpty();
-        const QString href = m_href;
         m_pressed = false;
         update();
         event->accept();
-        if (triggerLink)
-        {
-            QPointer<AntTypography> guard(this);
-            Q_EMIT linkActivated(href);
-            if (!guard)
-            {
-                return;
-            }
-
-            const bool opened = AntUrlPolicy::openExternalUrl(QUrl::fromUserInput(href));
-            if (!guard)
-            {
-                return;
-            }
-            if (!opened)
-            {
-                Q_EMIT linkOpenBlocked(href);
-            }
-        }
+        if (!m_disabled && rect().contains(event->pos()) && !editButtonRect().contains(event->pos())
+            && !copyButtonRect().contains(event->pos()))
+            activateLink();
         return;
     }
-
     QWidget::mouseReleaseEvent(event);
+}
+
+void AntTypography::copyText()
+{
+    const QString copiedText = m_text;
+    m_copied = true;
+    QTimer::singleShot(2000, this, [this]() {
+        m_copied = false;
+        update(copyButtonRect());
+    });
+    update(copyButtonRect());
+    QPointer<AntTypography> guard(this);
+    QApplication::clipboard()->setText(copiedText);
+    if (guard)
+        Q_EMIT copied(copiedText);
+}
+
+void AntTypography::activateLink()
+{
+    if (m_type != Ant::TypographyType::Link)
+        return;
+    const QString href = m_href;
+    QPointer<AntTypography> guard(this);
+    Q_EMIT linkActivated(href);
+    // Links used as local actions (e.g. Card.extra) need no navigation target.
+    if (!guard || href.isEmpty())
+        return;
+    const bool opened = AntUrlPolicy::openExternalUrl(QUrl::fromUserInput(href));
+    if (guard && !opened)
+        Q_EMIT linkOpenBlocked(href);
+}
+
+void AntTypography::keyPressEvent(QKeyEvent* event)
+{
+    const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+    const bool action = enter || event->key() == Qt::Key_Space;
+    const bool link = m_type == Ant::TypographyType::Link;
+    if (m_disabled || isEditing())
+        return QWidget::keyPressEvent(event);
+    if (m_copyable && (event->matches(QKeySequence::Copy) || (action && !link && !m_editable)))
+    {
+        event->accept();
+        if (!event->isAutoRepeat())
+            copyText();
+        return;
+    }
+    if (m_editable && (event->key() == Qt::Key_F2 || (action && !link)))
+    {
+        event->accept();
+        if (!event->isAutoRepeat())
+            startEditing();
+        return;
+    }
+    if (link && enter)
+    {
+        event->accept();
+        if (!event->isAutoRepeat())
+            activateLink();
+        return;
+    }
+    QWidget::keyPressEvent(event);
+}
+
+void AntTypography::focusInEvent(QFocusEvent* event)
+{
+    QWidget::focusInEvent(event);
+    m_keyboardFocus = event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason;
+    updateFocusFrame();
+}
+
+void AntTypography::focusOutEvent(QFocusEvent* event)
+{
+    m_keyboardFocus = false;
+    updateFocusFrame();
+    QWidget::focusOutEvent(event);
+}
+
+void AntTypography::updateFocusFrame()
+{
+    if (!m_keyboardFocus && !m_focusRing)
+        return;
+    const bool link = m_type == Ant::TypographyType::Link;
+    const QRect body = link ? textDrawRect() : m_editable ? editButtonRect() : copyButtonRect();
+    AntFocusRing::syncButton(m_focusRing, this, m_keyboardFocus && body.isValid(),
+                             antTheme->tokens().borderRadiusXS, Qt::transparent, body);
 }
 
 void AntTypography::leaveEvent(QEvent* event)
@@ -693,11 +772,16 @@ void AntTypography::leaveEvent(QEvent* event)
         m_copyHovered = false;
         update(dirtyRect);
     }
+    m_editHovered = false;
+    updateInteractionCursor();
     QWidget::leaveEvent(event);
 }
 
 void AntTypography::resizeEvent(QResizeEvent* event)
 {
+    if (isEditing())
+        m_editor->setGeometry(rect());
+    updateFocusFrame();
     QWidget::resizeEvent(event);
 }
 
@@ -716,8 +800,10 @@ void AntTypography::changeEvent(QEvent* event)
 
 void AntTypography::updateInteractionCursor()
 {
+    const bool link = m_type == Ant::TypographyType::Link;
+    setFocusPolicy(link || m_copyable || m_editable ? Qt::StrongFocus : Qt::NoFocus);
     setCursor(m_disabled ? Qt::ForbiddenCursor
-                         : (m_type == Ant::TypographyType::Link ? Qt::PointingHandCursor : Qt::ArrowCursor));
+                         : (link || m_copyHovered || m_editHovered ? Qt::PointingHandCursor : Qt::ArrowCursor));
 }
 
 void AntTypography::invalidateTypographyCaches()
@@ -772,7 +858,7 @@ QFont AntTypography::createFont() const
     }
     else if (m_code)
     {
-        f.setFamily(QStringLiteral("Consolas, Courier New, monospace"));
+        f.setFamilies(AntFont::monoFamilies());
         f.setPixelSize(qMax(1, qRound(token.fontSize * 0.85)));
     }
     else
@@ -800,39 +886,35 @@ QFont AntTypography::createFont() const
     return f;
 }
 
-QColor AntTypography::textColor() const
+int AntTypography::actionWidth() const
 {
-    const auto& token = antTheme->tokens();
-    if (m_disabled)
-    {
-        return token.colorTextDisabled;
-    }
-    switch (m_type)
-    {
-    case Ant::TypographyType::Secondary:
-        return token.colorTextTertiary;
-    case Ant::TypographyType::Success:
-        return token.colorSuccess;
-    case Ant::TypographyType::Warning:
-        return token.colorWarning;
-    case Ant::TypographyType::Danger:
-        return token.colorError;
-    case Ant::TypographyType::LightSolid:
-        return token.colorTextLightSolid;
-    case Ant::TypographyType::Link:
-        return token.colorLink;
-    case Ant::TypographyType::Default:
-    default:
-        return token.colorText;
-    }
+    const auto& t = antTheme->tokens();
+    return (int(m_copyable) + int(m_editable)) * (t.fontSize + t.paddingXXS);
 }
 
 QRect AntTypography::textDrawRect() const
 {
-    const auto& token = antTheme->tokens();
-    const int copyBtnW = m_copyable ? antTheme->tokens().fontSize + antTheme->tokens().paddingXXS * 2 : 0;
-    const int pad = m_code ? token.paddingXXS : 0;
-    return QRect(pad, pad, width() - pad * 2 - copyBtnW, height() - pad * 2);
+    QRect area = rect().adjusted(0, 0, -actionWidth(), 0);
+    // Align the CSS line box first, then center the glyph run within it.
+    if (!hasHeightForWidth() && !(m_alignment & Qt::AlignVCenter))
+    {
+        const int lineHeight = qMin(area.height(), sizeHint().height());
+        const int top = alignedTop(area, lineHeight, m_alignment);
+        area.setRect(area.x(), top, area.width(), lineHeight);
+    }
+    return area;
+}
+
+QRect AntTypography::editButtonRect() const
+{
+    if (!m_editable)
+        return {};
+    const auto& t = antTheme->tokens();
+    const int side = t.fontSize;
+    const auto align = normalizedTypographyAlignment(m_alignment);
+    const QRect bounds = QFontMetrics(createFont()).boundingRect(textDrawRect(), align | Qt::TextSingleLine, m_text);
+    const int x = qBound(0, bounds.right() + 1 + t.paddingXXS, qMax(0, width() - actionWidth() + t.paddingXXS));
+    return QRect(x, qMax(0, alignedTop(textDrawRect(), side, hasHeightForWidth() ? align : Qt::AlignVCenter)), side, side);
 }
 
 QRect AntTypography::copyButtonRect() const
@@ -861,13 +943,13 @@ QRect AntTypography::copyButtonRect() const
     QFontMetrics fm(f);
     const int iconSize = token.fontSize;
     const int gap = token.paddingXXS;
-    const int btnW = iconSize + gap * 2;
-    QRect textArea(0, 0, qMax(0, width() - btnW), height());
+    const int btnW = iconSize;
+    const QRect textArea = textDrawRect();
     const QRect textBounds = fm.boundingRect(textArea, align | Qt::TextSingleLine, m_text);
-    const int preferredX = textBounds.right() + 1 + gap;
+    const int preferredX = textBounds.right() + 1 + gap + (m_editable ? iconSize + gap : 0);
     const int x = qBound(0, preferredX, qMax(0, width() - btnW));
-    const int y = qMax(0, alignedTop(rect(), iconSize + gap, align));
-    const QRect copyRect(x, y, btnW, iconSize + gap);
+    const int y = qMax(0, alignedTop(textArea, iconSize, hasHeightForWidth() ? align : Qt::AlignVCenter));
+    const QRect copyRect(x, y, btnW, iconSize);
     m_copyButtonRectCacheValid = true;
     m_copyButtonRectCacheSize = size();
     m_copyButtonRectCacheText = m_text;

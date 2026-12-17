@@ -1,5 +1,7 @@
 # Ant Design 6 深度对齐评审报告
 
+> 历史评审。后续完成项和待办优先级请查看 [Ant Design 6.7.4 对照评审](antd-6.7-review.md)。
+>
 > 生成日期：2026-08-30
 > 上游基线：`antd@6.6.2`（含 6.0 → 6.6 全部 migration 变更）
 > 对照来源：官方 migration-v6-cn 文档 + 组件总览 + 本仓库 `src/widgets/*.h` 源码实测

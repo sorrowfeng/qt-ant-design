@@ -6,6 +6,7 @@
 #include <QFont>
 #include <QPainterPath>
 #include <QPoint>
+#include <QPointer>
 #include <QRect>
 #include <QRectF>
 #include <QSize>
@@ -111,6 +112,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void showEvent(QShowEvent* event) override;
     void hideEvent(QHideEvent* event) override;
@@ -165,8 +167,7 @@ private:
     int contentRightReserve() const;
     QString displayText() const;
     QRect contentRect() const;
-    QRectF indicatorRect() const;
-    QRectF standaloneStatusDotRect() const;
+    bool hitIndicator(const QPoint& point) const;
     QColor badgeColor() const;
     QColor statusColor() const;
     QColor ribbonColorValue() const;
@@ -183,8 +184,6 @@ private:
     void syncBadgePerfCounters() const;
     void updateContentGeometry();
     void updateAnimationState();
-    void drawIndicator(QPainter& painter);
-    void drawStatus(QPainter& painter);
 
     int m_count = 0;
     QString m_text;
@@ -198,11 +197,12 @@ private:
     Ant::BadgeMode m_badgeMode = Ant::BadgeMode::Default;
     QString m_ribbonText;
     QString m_ribbonColor;
-    QWidget* m_contentWidget = nullptr;
+    QPointer<QWidget> m_contentWidget;
     QWidget* m_indicatorOverlay = nullptr;
     QTimer* m_animationTimer = nullptr;
     int m_pulse = 0;
     bool m_hovered = false;
+    bool m_pressed = false;
     mutable BadgePaintCache m_paintCache;
     mutable int m_layoutBuildCount = 0;
     mutable int m_layoutCacheHitCount = 0;

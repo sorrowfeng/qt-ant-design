@@ -1,8 +1,10 @@
 #include "AntTreeSelect.h"
+#include "styles/AntPickerStyle_p.h"
 
 #include <QApplication>
 #include <QEvent>
 #include <QKeyEvent>
+#include <QInputMethodEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -15,6 +17,11 @@
 
 #include "core/AntPopupMotion.h"
 #include "core/AntTheme.h"
+#include "core/AntLocale.h"
+#include "styles/AntPopupShadow_p.h"
+#include "AntEmpty.h"
+#include "AntScrollArea.h"
+#include <QSignalBlocker>
 #include "core/AntThemeRefresh_p.h"
 #include "../styles/AntTreeSelectStyle.h"
 
@@ -37,82 +44,181 @@ int visibleTreeRows(const QVector<AntTreeNode>& nodes)
     }
     return rows;
 }
+
+QVector<AntTreeNode> filteredTree(const QVector<AntTreeNode>& source, const QString& query)
+{
+    QVector<AntTreeNode> result;
+    for (const auto& node : source)
+    {
+        auto children = filteredTree(node.children, query);
+        if (children.isEmpty() && !node.title.contains(query, Qt::CaseInsensitive))
+            continue;
+        AntTreeNode copy = node;
+        copy.children = std::move(children);
+        copy.expanded = !copy.children.isEmpty();
+        copy.highlighted = node.title.contains(query, Qt::CaseInsensitive);
+        result.append(std::move(copy));
+    }
+    return result;
+}
 } // namespace
 
 class AntTreeSelect::TreeSelectPopup : public QFrame
 {
 public:
     TreeSelectPopup(AntTreeSelect* owner)
-        : QFrame(owner, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
+        : QFrame(owner, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
         , m_owner(owner)
     {
         setAttribute(Qt::WA_TranslucentBackground, true);
+        setAttribute(Qt::WA_ShowWithoutActivating);
 
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(kPopupShadowMargin + kPopupInnerPadding,
                                    kPopupShadowMargin + kPopupInnerPadding,
                                    kPopupShadowMargin + kPopupInnerPadding,
                                    kPopupShadowMargin + kPopupInnerPadding);
-        layout->setSpacing(0);
-
-        m_treeWidget = new AntTree(this);
+        layout->setSpacing(kPopupInnerPadding);
+        m_scroll = new AntScrollArea(this);
+        m_scroll->setFrameShape(QFrame::NoFrame);
+        m_scroll->setWidgetResizable(true);
+        m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_scroll->setFocusPolicy(Qt::NoFocus);
+        m_treeWidget = new AntTree(m_scroll);
+        m_treeWidget->setFocusPolicy(Qt::NoFocus);
         m_treeWidget->setShowLine(false);
         m_treeWidget->setShowIcon(false);
-        layout->addWidget(m_treeWidget);
+        m_treeWidget->setBlockNode(true);
+        m_scroll->setWidget(m_treeWidget);
+        layout->addWidget(m_scroll);
+
+        m_empty = new AntEmpty(this);
+        m_empty->setSimple(true);
+        m_empty->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+        m_empty->setObjectName(QStringLiteral("antTreeSelectEmpty"));
+        layout->addWidget(m_empty);
+        connect(antLocale, &AntLocale::languageChanged, this, [this]() { refreshLabels(); });
+        refreshLabels();
 
         connect(m_treeWidget, &AntTree::nodeSelected, this, [this](const QString& key) {
-            if (!m_owner->m_multiple)
-            {
-                m_owner->m_value = QStringList{key};
-                m_owner->updateDisplayText();
-                m_owner->hidePopup();
-                Q_EMIT m_owner->valueChanged(m_owner->m_value);
-            }
+            chooseKey(key);
         });
-
-        connect(m_treeWidget, &AntTree::nodeChecked, this, [this](const QStringList& keys) {
-            if (m_owner->m_multiple)
+        connect(m_treeWidget, &AntTree::nodeChecked, this, [this](QStringList keys) {
+            if (!m_owner->m_multiple && !m_owner->m_treeCheckable)
+                return;
+            // A filtered projection cannot report selections outside its tree.
+            if (!m_query.isEmpty())
             {
-                m_owner->m_value = keys;
-                m_owner->updateDisplayText();
-                Q_EMIT m_owner->valueChanged(m_owner->m_value);
+                for (const QString& key : m_owner->m_value)
+                    if (!m_treeWidget->containsNode(key))
+                        keys.append(key);
             }
+            m_owner->setValue(keys);
         });
-
         connect(m_treeWidget, &AntTree::nodeExpanded, this, [this]() {
             refreshSizeFromTree();
         });
-
         refreshFromOwner();
+    }
+
+    ~TreeSelectPopup() override
+    {
+        if (qApp)
+            qApp->removeEventFilter(this);
+    }
+
+    void watchOutsideClicks(bool enable)
+    {
+        if (!qApp)
+            return;
+        if (enable)
+            qApp->installEventFilter(this);
+        else
+            qApp->removeEventFilter(this);
+    }
+
+    void syncSelection()
+    {
+        const QSignalBlocker blocker(m_treeWidget);
+        m_treeWidget->setMultiple(m_owner->m_multiple);
+        m_treeWidget->setCheckable(m_owner->m_treeCheckable);
+        m_treeWidget->setSelectedKeys(m_owner->m_value);
+        if (m_owner->m_treeCheckable)
+            m_treeWidget->setCheckedKeys(m_owner->m_value);
     }
 
     void refreshFromOwner()
     {
-        syncSearchEditor();
-        bool dataChanged = false;
-        if (m_treeWidget)
+        const QString query = m_owner->m_showSearch && m_owner->m_searchEdit
+            ? m_owner->m_searchEdit->text().trimmed() : QString();
+        const bool changed = m_appliedTreeDataRevision != m_owner->treeDataRevision();
+        if (changed || query != m_query)
         {
-            if (m_appliedCheckable != m_owner->m_treeCheckable)
-            {
-                m_treeWidget->setCheckable(m_owner->m_treeCheckable);
-                m_appliedCheckable = m_owner->m_treeCheckable;
-            }
-
-            if (m_appliedTreeDataRevision != m_owner->treeDataRevision())
-            {
-                m_treeWidget->setTreeData(m_owner->m_treeData);
-                m_appliedTreeDataRevision = m_owner->treeDataRevision();
-                ++m_treeRebuildCount;
-                dataChanged = true;
-            }
+            // Keep a copy-on-write snapshot of the user's expansion state. The
+            // filtered view may expand every ancestor without mutating it.
+            if (changed)
+                m_source = m_owner->m_treeData;
+            else if (m_query.isEmpty())
+                m_source = m_treeWidget->treeData();
+            m_query = query;
+            const QSignalBlocker blocker(m_treeWidget);
+            m_treeWidget->setTreeData(query.isEmpty() ? m_source : filteredTree(m_source, query));
+            m_treeWidget->setCheckStrictly(!query.isEmpty());
+            m_appliedTreeDataRevision = m_owner->treeDataRevision();
+            ++m_treeRebuildCount;
+            m_activeKey.clear();
         }
-
+        syncSelection();
         const int ownerRows = m_owner->visibleTreeRowCount();
-        const int rows = dataChanged || !m_treeWidget
-            ? ownerRows
-            : std::max(1, visibleTreeRows(m_treeWidget->treeData()));
+        const int rows = changed && query.isEmpty() && !m_source.isEmpty()
+            ? ownerRows : visibleTreeRows(m_treeWidget->treeData());
         applyPopupMetrics(rows);
+        if (!query.isEmpty() && m_activeKey.isEmpty() && rows > 0)
+            handleKey(Qt::Key_Down);
         syncOwnerPerfCounters();
+    }
+
+    bool handleKey(int key)
+    {
+        if (key == Qt::Key_Escape)
+        {
+            m_owner->setOpen(false);
+            return true;
+        }
+        const bool confirm = key == Qt::Key_Enter || key == Qt::Key_Return;
+        if (!confirm && key != Qt::Key_Up && key != Qt::Key_Down)
+            return false;
+        QVector<QPair<QString, int>> targets;
+        int row = 0;
+        const auto collect = [&](auto& self, const QVector<AntTreeNode>& nodes) -> void {
+            for (const auto& node : nodes)
+            {
+                if (!node.disabled && node.selectable && node.title.contains(m_query, Qt::CaseInsensitive))
+                    targets.append(qMakePair(node.key, row));
+                ++row;
+                if (node.expanded)
+                    self(self, node.children);
+            }
+        };
+        collect(collect, m_treeWidget->treeData());
+        if (targets.isEmpty())
+            return true;
+        int index = -1;
+        for (int i = 0; i < targets.size(); ++i)
+            if (targets.at(i).first == m_activeKey)
+                index = i;
+        if (confirm)
+        {
+            chooseKey(targets.at(qMax(0, index)).first);
+            return true;
+        }
+        const int count = static_cast<int>(targets.size());
+        index = key == Qt::Key_Down ? (index + 1) % count : (index <= 0 ? count - 1 : index - 1);
+        m_activeKey = targets.at(index).first;
+        const QSignalBlocker blocker(m_treeWidget);
+        m_treeWidget->setCurrentNodeKey(m_activeKey);
+        m_scroll->ensureVisible(0, targets.at(index).second * kTreeRowHeight + kTreeRowHeight / 2, 0, kTreeRowHeight / 2);
+        return true;
     }
 
     void refreshSizeFromTree()
@@ -133,43 +239,58 @@ public:
     }
 
 private:
-    void syncSearchEditor()
+    void chooseKey(const QString& key)
     {
-        auto* box = qobject_cast<QVBoxLayout*>(layout());
-        if (!box)
+        if (m_owner->m_treeCheckable)
         {
+            if (const auto* node = m_treeWidget->findNode(key))
+                if (node->checkable && !node->disabled)
+                    m_treeWidget->setNodeChecked(key, !node->checked);
             return;
         }
-
-        if (m_owner->m_showSearch)
+        if (m_owner->m_multiple)
         {
-            if (!m_searchEdit)
-            {
-                m_searchEdit = new QLineEdit(this);
-                m_searchEdit->setPlaceholderText(QStringLiteral("Search..."));
-                m_searchEdit->setFixedHeight(32);
-                box->insertWidget(0, m_searchEdit);
-            }
+            auto keys = m_owner->m_value;
+            if (!keys.removeAll(key))
+                keys.append(key);
+            m_owner->setValue(keys);
             return;
         }
+        QPointer<AntTreeSelect> owner(m_owner);
+        owner->setValue({key});
+        if (owner)
+            owner->hidePopup();
+    }
 
-        if (m_searchEdit)
-        {
-            box->removeWidget(m_searchEdit);
-            m_searchEdit->deleteLater();
-            m_searchEdit = nullptr;
-        }
+    void refreshLabels()
+    {
+        m_empty->setDescription(antLocale->text(QStringLiteral("Select.emptyText")));
     }
 
     void applyPopupMetrics(int rows)
     {
-        const int panelWidth = std::max(240, m_owner ? m_owner->width() : 240);
-        int panelHeight = rows * kTreeRowHeight + kPopupInnerPadding * 2;
-        if (m_searchEdit)
-        {
-            panelHeight += 32 + kPopupInnerPadding;
-        }
-        const QSize targetSize(panelWidth + kPopupShadowMargin * 2, panelHeight + kPopupShadowMargin * 2);
+        const int panelWidth = std::max(120, m_owner->width());
+        const bool empty = rows == 0;
+        m_empty->setVisible(empty);
+        m_scroll->setVisible(!empty);
+        const auto& t = antTheme->tokens();
+        const int imageHeight = qRound(t.fontSize * 2.5);
+        m_empty->setImageSize(QSize(qRound(imageHeight * 64.0 / 41.0), imageHeight));
+        const int emptyHeight = 2 * t.padding + imageHeight + t.marginXS + qRound(t.fontSize * t.lineHeight);
+        const int contentHeight = empty ? emptyHeight : qMin(rows, 9) * kTreeRowHeight;
+        m_scroll->setFixedHeight(contentHeight);
+        const int verticalPadding = empty ? t.lineWidth : t.paddingXS;
+        const int panelHeight = contentHeight + verticalPadding * 2;
+        QSize targetSize(panelWidth + kPopupShadowMargin * 2, panelHeight + kPopupShadowMargin * 2);
+        QPoint targetPos = AntPickerStyle::popupPosition(m_owner, targetSize, kPopupShadowMargin, kPopupInnerPadding);
+        // Transparent margins must not steal clicks on the inline editor.
+        const bool above = targetPos.y() + kPopupShadowMargin < m_owner->mapToGlobal(QPoint()).y();
+        m_topMargin = above ? kPopupShadowMargin : kPopupInnerPadding;
+        m_bottomMargin = above ? kPopupInnerPadding : kPopupShadowMargin;
+        targetPos.ry() += kPopupShadowMargin - m_topMargin;
+        targetSize.setHeight(panelHeight + m_topMargin + m_bottomMargin);
+        layout()->setContentsMargins(kPopupShadowMargin + kPopupInnerPadding, m_topMargin + verticalPadding,
+                                     kPopupShadowMargin + kPopupInnerPadding, m_bottomMargin + verticalPadding);
         if (QWidget::size() == targetSize)
         {
             ++m_sizeSkipCount;
@@ -192,15 +313,14 @@ private:
             }
         }
 
-        const QPoint targetPos = m_owner
-            ? m_owner->mapToGlobal(QPoint(-kPopupShadowMargin, m_owner->height() + 4 - kPopupShadowMargin))
-            : QPoint();
         if (m_hasTargetPos && m_lastTargetPos == targetPos)
         {
             ++m_geometrySkipCount;
         }
         else
         {
+            if (isVisible() && !AntPopupMotion::isClosing(this))
+                AntPopupMotion::stop(this);
             m_lastTargetPos = targetPos;
             m_hasTargetPos = true;
         }
@@ -229,6 +349,29 @@ private:
     }
 
 protected:
+    bool eventFilter(QObject* object, QEvent* event) override
+    {
+        if (event->type() == QEvent::MouseButtonPress)
+        {
+            auto* widget = qobject_cast<QWidget*>(object);
+            if (widget && widget != this && widget != m_owner && !isAncestorOf(widget)
+                && !m_owner->isAncestorOf(widget))
+                m_owner->hidePopup();
+        }
+        else if ((event->type() == QEvent::Hide && object == m_owner)
+            || (event->type() == QEvent::WindowDeactivate && object == m_owner->window()))
+            m_owner->hidePopup();
+        return false;
+    }
+
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if (handleKey(event->key()))
+            event->accept();
+        else
+            QFrame::keyPressEvent(event);
+    }
+
     void paintEvent(QPaintEvent* event) override
     {
         Q_UNUSED(event)
@@ -238,38 +381,37 @@ protected:
         const auto& token = antTheme->tokens();
 
         QPainterPath path;
-        const QRect panelRect = rect().adjusted(kPopupShadowMargin, kPopupShadowMargin,
-                                                -kPopupShadowMargin, -kPopupShadowMargin);
-        antTheme->drawEffectShadow(&painter, panelRect, 10, token.borderRadiusLG, 0.45);
+        const QRect panelRect = rect().adjusted(kPopupShadowMargin, m_topMargin,
+                                                -kPopupShadowMargin, -m_bottomMargin);
+        AntPopupShadow::draw(painter, rect().adjusted(0, m_topMargin - kPopupShadowMargin,
+            0, kPopupShadowMargin - m_bottomMargin), kPopupShadowMargin);
         path.addRoundedRect(QRectF(panelRect).adjusted(0.5, 0.5, -0.5, -0.5),
                             token.borderRadiusLG, token.borderRadiusLG);
 
         painter.setPen(Qt::NoPen);
         painter.setBrush(token.colorBgElevated);
         painter.drawPath(path);
-
-        painter.setPen(QPen(token.colorBorderSecondary, 1));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawPath(path);
     }
 
     void hideEvent(QHideEvent* event) override
     {
         QFrame::hideEvent(event);
+        m_activeKey.clear();
         if (m_owner && m_owner->m_open)
-        {
-            m_owner->m_open = false;
-            Q_EMIT m_owner->openChanged(false);
-            m_owner->update();
-        }
+            m_owner->hidePopup();
     }
 
 private:
     AntTreeSelect* m_owner;
     AntTree* m_treeWidget = nullptr;
-    QLineEdit* m_searchEdit = nullptr;
+    int m_topMargin = kPopupShadowMargin;
+    int m_bottomMargin = kPopupShadowMargin;
+    AntEmpty* m_empty = nullptr;
+    AntScrollArea* m_scroll = nullptr;
+    QVector<AntTreeNode> m_source;
+    QString m_query;
+    QString m_activeKey;
     int m_appliedTreeDataRevision = -1;
-    bool m_appliedCheckable = true;
     int m_treeRebuildCount = 0;
     int m_geometrySkipCount = 0;
     int m_sizeSkipCount = 0;
@@ -281,6 +423,15 @@ private:
 AntTreeSelect::AntTreeSelect(QWidget* parent)
     : QWidget(parent)
 {
+    AntFieldStyle::initialize(m_frameTransition, this, 300);
+    connect(antTheme, &AntTheme::themeChanged, this, &AntTreeSelect::updateFrame);
+    connect(this, &AntTreeSelect::sizeChanged, this, &AntTreeSelect::updateFrame);
+    connect(this, &AntTreeSelect::variantChanged, this, &AntTreeSelect::updateFrame);
+    connect(this, &AntTreeSelect::statusChanged, this, &AntTreeSelect::updateFrame);
+    connect(this, &AntTreeSelect::openChanged, this, &AntTreeSelect::updateFrame);
+
+    setFocusPolicy(Qt::StrongFocus);
+    setCursor(Qt::PointingHandCursor);
     setMouseTracking(true);
     auto* s = new AntTreeSelectStyle(style());
     s->setParent(this);
@@ -305,8 +456,11 @@ AntTreeSelect::AntTreeSelect(QWidget* parent)
 
 AntTreeSelect::~AntTreeSelect()
 {
+    if (m_searchEdit)
+        m_searchEdit->removeEventFilter(this);
     if (m_popup)
     {
+        m_open = false;
         AntPopupMotion::stop(m_popup);
         delete m_popup;
         m_popup = nullptr;
@@ -349,6 +503,8 @@ void AntTreeSelect::setValue(const QStringList& keys)
         return;
     }
     m_value = keys;
+    if (m_popup)
+        m_popup->syncSelection();
     if (!updateDisplayText())
     {
         updateTriggerRegion(rect(), QStringLiteral("value"));
@@ -396,6 +552,8 @@ void AntTreeSelect::setMultiple(bool enable)
     if (m_multiple != enable)
     {
         m_multiple = enable;
+        if (m_popup)
+            m_popup->syncSelection();
         updateDisplayText();
         updateTriggerRegion(rect(), QStringLiteral("multiple"));
         Q_EMIT multipleChanged(enable);
@@ -430,7 +588,42 @@ void AntTreeSelect::setShowSearch(bool enable)
 {
     if (m_showSearch != enable)
     {
+        const bool keepFocus = hasFocus() || m_open;
         m_showSearch = enable;
+        if (enable && !m_searchEdit)
+        {
+            m_searchEdit = new QLineEdit(this);
+            m_searchEdit->setObjectName(QStringLiteral("antTreeSelectSearch"));
+            m_searchEdit->setFrame(false);
+            m_searchEdit->setAttribute(Qt::WA_TranslucentBackground);
+            m_searchEdit->installEventFilter(this);
+            auto translate = [this]() {
+                m_searchEdit->setAccessibleName(antLocale->text(QStringLiteral("Select.searchOptions")));
+            };
+            translate();
+            connect(antLocale, &AntLocale::languageChanged, m_searchEdit, translate);
+            connect(m_searchEdit, &QLineEdit::textChanged, this, [this]() {
+                if (!m_showSearch || !isEnabled())
+                    return;
+                layoutSearch();
+                update();
+                if (m_open)
+                    m_popup->refreshFromOwner();
+                else
+                    showPopup();
+            });
+        }
+        setFocusProxy(enable ? m_searchEdit : nullptr);
+        if (!enable)
+        {
+            m_composing = false;
+            m_searchEdit->clear();
+        }
+        layoutSearch();
+        m_searchEdit->setVisible(enable);
+        if (keepFocus)
+            setFocus(Qt::OtherFocusReason);
+        updateFrame();
         if (m_popup)
         {
             m_popup->refreshFromOwner();
@@ -531,17 +724,16 @@ void AntTreeSelect::paintEvent(QPaintEvent* event)
 
 void AntTreeSelect::mousePressEvent(QMouseEvent* event)
 {
-    if (event->button() != Qt::LeftButton)
+    if (!isEnabled() || event->button() != Qt::LeftButton)
         return;
 
     if (m_allowClear && !m_value.isEmpty() && isOverClear(event->pos()))
     {
-        m_value.clear();
-        updateDisplayText();
-        Q_EMIT valueChanged(m_value);
+        setValue({});
         return;
     }
 
+    setFocus(Qt::MouseFocusReason);
     if (m_open)
     {
         hidePopup();
@@ -552,30 +744,52 @@ void AntTreeSelect::mousePressEvent(QMouseEvent* event)
     }
 }
 
-void AntTreeSelect::mouseMoveEvent(QMouseEvent* event)
+void AntTreeSelect::enterEvent(AntEnterEvent* event)
 {
-    Q_UNUSED(event)
-    bool overClear = m_allowClear && !m_value.isEmpty() && isOverClear(event->pos());
-    if (overClear != m_hovered)
-    {
-        m_hovered = overClear;
-        updateTriggerRegion(clearButtonRect().united(arrowRect()), QStringLiteral("clearHover"), true);
-    }
+    m_hovered = true;
+    updateFrame();
+    QWidget::enterEvent(event);
 }
 
 void AntTreeSelect::leaveEvent(QEvent* event)
 {
-    Q_UNUSED(event)
-    if (m_hovered)
+    m_hovered = false;
+    updateFrame();
+    QWidget::leaveEvent(event);
+}
+
+void AntTreeSelect::focusInEvent(QFocusEvent* event)
+{
+    updateFrame();
+    QWidget::focusInEvent(event);
+}
+
+void AntTreeSelect::focusOutEvent(QFocusEvent* event)
+{
+    if (m_open && !m_showSearch)
+        hidePopup();
+    updateFrame();
+    QWidget::focusOutEvent(event);
+}
+
+void AntTreeSelect::changeEvent(QEvent* event)
+{
+    if (event->type() == QEvent::EnabledChange)
     {
-        m_hovered = false;
-        updateTriggerRegion(clearButtonRect().united(arrowRect()), QStringLiteral("clearLeave"), true);
+        if (!isEnabled())
+            hidePopup();
+        setCursor(isEnabled() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        updateFrame();
     }
+    QWidget::changeEvent(event);
 }
 
 void AntTreeSelect::resizeEvent(QResizeEvent* event)
 {
     invalidateTriggerLayout();
+    layoutSearch();
+    if (m_open)
+        m_popup->refreshFromOwner();
     QWidget::resizeEvent(event);
 }
 
@@ -586,23 +800,21 @@ void AntTreeSelect::wheelEvent(QWheelEvent* event)
 
 void AntTreeSelect::keyPressEvent(QKeyEvent* event)
 {
-    if (event->key() == Qt::Key_Escape && m_open)
+    if (m_open && m_popup && m_popup->handleKey(event->key()))
+        return;
+    if (!m_open && (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return
+        || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Down || event->key() == Qt::Key_Up))
     {
-        hidePopup();
+        showPopup();
+        return;
     }
-    else if (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return)
-    {
-        if (!m_open)
-            showPopup();
-    }
+    QWidget::keyPressEvent(event);
 }
 
 void AntTreeSelect::showPopup()
 {
-    if (m_open && m_popup && m_popup->isVisible())
-    {
+    if (!isEnabled() || (m_open && m_popup && m_popup->isVisible()))
         return;
-    }
 
     if (!m_popup)
     {
@@ -610,7 +822,9 @@ void AntTreeSelect::showPopup()
     }
 
     m_popup->refreshFromOwner();
-    AntPopupMotion::show(m_popup);
+    AntPopupMotion::show(m_popup, AntPickerStyle::popupPlacement(this, m_popup));
+    m_popup->watchOutsideClicks(true);
+    setFocus(Qt::PopupFocusReason);
     const bool wasOpen = m_open;
     m_open = true;
     if (!wasOpen)
@@ -629,10 +843,17 @@ void AntTreeSelect::hidePopup()
 
     if (m_popup && m_popup->isVisible())
     {
-        AntPopupMotion::hide(m_popup);
+        AntPopupMotion::hide(m_popup, AntPickerStyle::popupPlacement(this, m_popup));
     }
+    m_popup->watchOutsideClicks(false);
     const bool wasOpen = m_open;
     m_open = false;
+    m_composing = false;
+    if (m_searchEdit)
+    {
+        const QSignalBlocker blocker(m_searchEdit);
+        m_searchEdit->clear();
+    }
     if (wasOpen)
     {
         Q_EMIT openChanged(false);
@@ -652,6 +873,7 @@ bool AntTreeSelect::updateDisplayText()
         QStringList titles = findNodeTitles(m_treeData, m_value);
         m_displayText = titles.join(QStringLiteral(", "));
     }
+    layoutSearch();
     if (m_displayText == oldDisplayText)
     {
         return false;
@@ -703,26 +925,21 @@ const AntTreeSelect::TriggerLayout& AntTreeSelect::triggerLayout() const
         break;
     case Ant::Size::Small:
         m_triggerLayout.height = token.controlHeightSM;
-        m_triggerLayout.fontSize = token.fontSizeSM;
+        m_triggerLayout.fontSize = token.fontSize;
         break;
     default:
         m_triggerLayout.height = token.controlHeight;
         m_triggerLayout.fontSize = token.fontSize;
         break;
     }
-    m_triggerLayout.paddingX = 12;
-    m_triggerLayout.arrowWidth = 24;
-    m_triggerLayout.radius = token.borderRadius;
+    m_triggerLayout.paddingX = m_size == Ant::Size::Small ? token.paddingXS : token.paddingSM;
+    m_triggerLayout.arrowWidth = token.fontSizeSM + token.paddingXXS;
+    m_triggerLayout.radius = AntPickerStyle::radius(m_size);
     m_triggerLayout.triggerRect = rect();
-    m_triggerLayout.arrowRect = QRect(width() - m_triggerLayout.arrowWidth,
-                                      0,
-                                      m_triggerLayout.arrowWidth,
-                                      height());
-    const int clearSize = 16;
-    m_triggerLayout.clearButtonRect = QRect(m_triggerLayout.arrowRect.center().x() - clearSize / 2,
-                                            (height() - clearSize) / 2,
-                                            clearSize,
-                                            clearSize);
+    const int extent = token.fontSizeSM;
+    m_triggerLayout.arrowRect = QRect(width() - m_triggerLayout.paddingX - extent,
+                                      (height() - extent) / 2, extent, extent);
+    m_triggerLayout.clearButtonRect = m_triggerLayout.arrowRect.adjusted(-2, -2, 2, 2);
     m_triggerLayout.sizeHint = QSize(220, m_triggerLayout.height);
     m_triggerLayout.minimumSizeHint = QSize(80, m_triggerLayout.height);
     m_triggerLayout.valid = true;
@@ -821,7 +1038,8 @@ void AntTreeSelect::syncTreeSelectPerfCounters() const
     self->setProperty("antTreeSelectTriggerLayoutCacheHitCount", m_triggerLayoutCacheHitCount);
     self->setProperty("antTreeSelectVisibleRowsBuildCount", m_visibleRowsBuildCount);
     self->setProperty("antTreeSelectVisibleRowsCacheHitCount", m_visibleRowsCacheHitCount);
-    self->setProperty("antTreeSelectVisibleRowCount", m_cachedVisibleRows);
+    if (!m_popup)
+        self->setProperty("antTreeSelectVisibleRowCount", m_cachedVisibleRows);
     self->setProperty("antTreeSelectTitleCacheBuildCount", m_titleCacheBuildCount);
     self->setProperty("antTreeSelectTriggerUpdateCount", m_triggerUpdateCount);
     self->setProperty("antTreeSelectClearRegionUpdateCount", m_clearRegionUpdateCount);
@@ -845,4 +1063,71 @@ QRect AntTreeSelect::arrowRect() const
 bool AntTreeSelect::isOverClear(const QPoint& pos) const
 {
     return clearButtonRect().contains(pos);
+}
+
+bool AntTreeSelect::searching() const
+{
+    return m_showSearch && m_searchEdit && (m_composing || !m_searchEdit->text().isEmpty());
+}
+
+void AntTreeSelect::layoutSearch()
+{
+    if (!m_searchEdit || !m_showSearch)
+        return;
+    const auto& t = antTheme->tokens();
+    const auto& m = triggerLayout();
+    auto colors = m_searchEdit->palette();
+    colors.setColor(QPalette::Base, Qt::transparent);
+    colors.setColor(QPalette::Window, Qt::transparent);
+    colors.setColor(QPalette::Text, t.colorText);
+    colors.setColor(QPalette::Highlight, AntFieldStyle::selectionBackground());
+    colors.setColor(QPalette::HighlightedText, t.colorText);
+    m_searchEdit->setPalette(colors);
+    m_searchEdit->setFont(AntStyleBase::withPixelSize(font(), m.fontSize));
+    const int x = m.paddingX - 2;
+    m_searchEdit->setGeometry(x, 1, qMax(1, m.arrowRect.left() - t.paddingXXS - x), height() - 2);
+}
+
+bool AntTreeSelect::eventFilter(QObject* object, QEvent* event)
+{
+    if (m_showSearch && object == m_searchEdit)
+    {
+        if (event->type() == QEvent::InputMethod)
+        {
+            m_composing = !static_cast<QInputMethodEvent*>(event)->preeditString().isEmpty();
+            update();
+        }
+        else if (event->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
+            showPopup();
+        else if (event->type() == QEvent::FocusIn)
+            updateFrame();
+        else if (event->type() == QEvent::FocusOut)
+        {
+            if (static_cast<QFocusEvent*>(event)->reason() != Qt::PopupFocusReason)
+                hidePopup();
+            updateFrame();
+        }
+        else if (event->type() == QEvent::KeyPress)
+        {
+            auto* key = static_cast<QKeyEvent*>(event);
+            if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab)
+                hidePopup();
+            if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter || key->key() == Qt::Key_Escape
+                || key->key() == Qt::Key_Up || key->key() == Qt::Key_Down)
+            {
+                if (!m_composing)
+                    keyPressEvent(key);
+                return true;
+            }
+        }
+    }
+    return QWidget::eventFilter(object, event);
+}
+
+void AntTreeSelect::updateFrame()
+{
+    layoutSearch();
+    AntPickerStyle::sync(this, m_frameTransition, m_focusRing, m_size, m_status, m_variant,
+                         m_hovered, hasFocus() || m_open);
+    update();
 }

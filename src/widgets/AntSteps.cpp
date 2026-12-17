@@ -132,11 +132,19 @@ void AntSteps::setStepStatus(int index, Ant::StepStatus status)
 
 void AntSteps::clearSteps()
 {
-    m_steps.clear();
-    m_currentIndex = 0;
+    setItems({});
+}
+
+void AntSteps::setItems(const QVector<AntStepItem>& items)
+{
+    const int previous = m_currentIndex;
+    m_steps = items;
+    m_currentIndex = qBound(0, previous, qMax(0, count() - 1));
     m_hoveredIndex = -1;
     updateStepsGeometry();
     update();
+    if (previous != m_currentIndex)
+        Q_EMIT currentIndexChanged(m_currentIndex);
 }
 
 QSize AntSteps::sizeHint() const

@@ -128,6 +128,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    bool focusNextPrevChild(bool next) override;
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
     void changeEvent(QEvent* event) override;
@@ -222,7 +223,9 @@ private:
     bool m_rangeMode = false;
     bool m_hovered = false;
     bool m_pressed = false;
-    int m_activeRangeHandle = 1;
+    int m_activeRangeHandle = 0;
+    int m_hoveredHandle = -1;
+    int m_dragValue = 0;
     QMap<int, QString> m_marks;
     qreal m_handleScale = 1.0;
     qreal m_focusProgress = 0.0;

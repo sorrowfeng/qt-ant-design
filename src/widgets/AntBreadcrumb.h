@@ -43,6 +43,7 @@ public:
     QString separator() const;
     void setSeparator(const QString& separator);
 
+    void setItems(const QVector<AntBreadcrumbItem>& items);
     void addItem(const QString& title,
                  const QString& href = QString(),
                  const QString& iconText = QString(),

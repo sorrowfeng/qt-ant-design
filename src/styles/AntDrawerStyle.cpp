@@ -6,6 +6,7 @@
 #include <QStyleOption>
 
 #include "styles/AntPalette.h"
+#include "widgets/AntFeedbackBackdrop_p.h"
 #include "widgets/AntDrawer.h"
 
 namespace
@@ -129,14 +130,7 @@ void AntDrawerStyle::drawDrawer(const QStyleOption* option, QPainter* painter, c
 
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
-    const qreal baseOpacity = antTheme->isDarkMode() ? 0.58 : 0.45;
-    const qreal opacity = baseOpacity * drawer->maskProgress();
-    painter->fillRect(option->rect, AntPalette::alpha(Qt::black, opacity));
-    if (drawer->mask().blur)
-    {
-        const qreal haze = 0.22 * drawer->maskProgress();
-        painter->fillRect(option->rect, AntPalette::alpha(Qt::white, haze));
-    }
+    drawer->m_backdrop->paint(painter, drawer->rect(), drawer->maskProgress());
     drawPanelShadow(painter, option, drawer);
     painter->restore();
 }

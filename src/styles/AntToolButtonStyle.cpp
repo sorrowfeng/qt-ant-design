@@ -11,16 +11,6 @@
 
 namespace
 {
-struct ToolButtonMetrics
-{
-    int height = 32;
-    int fontSize = 14;
-    int paddingX = 15;
-    int radius = 6;
-    int iconSize = 14;
-    int arrowSize = 10;
-};
-
 struct ToolButtonColors
 {
     QColor background;
@@ -28,42 +18,6 @@ struct ToolButtonColors
     QColor text;
     Qt::PenStyle borderStyle = Qt::SolidLine;
 };
-
-ToolButtonMetrics toolMetrics(const AntToolButton* btn)
-{
-    const auto& token = antTheme->tokens();
-    ToolButtonMetrics m;
-    switch (btn ? btn->buttonSize() : Ant::Size::Middle)
-    {
-    case Ant::Size::Large:
-        m.height = token.controlHeightLG;
-        m.fontSize = token.fontSizeLG;
-        m.paddingX = token.padding - token.lineWidth;
-        m.radius = token.borderRadiusLG;
-        m.iconSize = 16;
-        break;
-    case Ant::Size::Small:
-        m.height = token.controlHeightSM;
-        m.fontSize = token.fontSize;
-        m.paddingX = token.paddingXS - token.lineWidth;
-        m.radius = token.borderRadiusSM;
-        m.iconSize = 14;
-        break;
-    case Ant::Size::Middle:
-        m.height = token.controlHeight;
-        m.fontSize = token.fontSize;
-        m.paddingX = token.paddingSM + token.lineWidth * 3;
-        m.radius = token.borderRadius;
-        m.iconSize = 14;
-        break;
-    }
-    return m;
-}
-
-QRectF contentRectFor(const ToolButtonMetrics& metrics, const QRect& rect)
-{
-    return rect.adjusted(metrics.paddingX, 0, -metrics.paddingX, 0);
-}
 
 QColor semanticColorFor(const AntToolButton* btn)
 {
@@ -75,24 +29,6 @@ QColor loadingColor(const QColor& color)
     QColor result = color;
     result.setAlphaF(result.alphaF() * 0.65);
     return result;
-}
-
-QColor shadowColorFor(const AntToolButton* btn)
-{
-    const auto& token = antTheme->tokens();
-    if (!btn)
-    {
-        return QColor(Qt::transparent);
-    }
-    if (btn->buttonType() == Ant::ButtonType::Primary)
-    {
-        return btn->isDanger() ? token.colorErrorBg : token.colorPrimaryBg;
-    }
-    if (btn->isDanger())
-    {
-        return token.colorErrorBg;
-    }
-    return token.colorFillQuaternary;
 }
 
 ToolButtonColors computeColors(const AntToolButton* btn, bool hovered, bool pressed, bool enabled)
@@ -212,7 +148,7 @@ int AntToolButtonStyle::pixelMetric(PixelMetric metric, const QStyleOption* opti
     const auto* btn = qobject_cast<const AntToolButton*>(widget);
     if (btn)
     {
-        const ToolButtonMetrics m = toolMetrics(btn);
+        const auto m = btn->metrics();
         switch (metric)
         {
         case QStyle::PM_ButtonMargin:
@@ -232,20 +168,20 @@ QSize AntToolButtonStyle::sizeFromContents(ContentsType type, const QStyleOption
     const auto* btn = qobject_cast<const AntToolButton*>(widget);
     if (type == QStyle::CT_ToolButton && btn)
     {
-        const ToolButtonMetrics m = toolMetrics(btn);
-        const QFont f = AntStyleBase::withPixelSize(btn->font(), m.fontSize);
-        int width = QFontMetrics(f).horizontalAdvance(btn->text()) + m.paddingX * 2;
-        if (btn->isLoading() || !btn->icon().isNull())
-        {
-            width += m.iconSize + 8;
-        }
-        if (btn->menu() || btn->popupMode() == QToolButton::MenuButtonPopup)
-        {
-            width += m.arrowSize + 8;
-        }
+        const auto m = btn->metrics();
+        const auto& token = antTheme->tokens();
+        const bool hasIcon = btn->isLoading() || !btn->icon().isNull();
+        const bool hasArrow = btn->menu() || btn->popupMode() == QToolButton::MenuButtonPopup;
+        if (hasIcon && btn->text().isEmpty() && !hasArrow)
+            return QSize(m.height, m.height);
 
-        const int focusPadding = AntStyleBase::focusPaddingFor();
-        return QSize(std::max(width, m.height) + focusPadding * 2, m.height + focusPadding * 2);
+        const QFont f = AntStyleBase::withPixelSize(btn->font(), m.fontSize);
+        int width = QFontMetrics(f).horizontalAdvance(btn->text()) + (m.paddingX + token.lineWidth) * 2;
+        if (hasIcon)
+            width += m.iconSize + (btn->text().isEmpty() ? 0 : token.marginXS);
+        if (hasArrow)
+            width += m.arrowSize + token.marginXS;
+        return QSize(std::max(width, m.height), m.height);
     }
     return QProxyStyle::sizeFromContents(type, option, size, widget);
 }
@@ -261,78 +197,31 @@ void AntToolButtonStyle::drawToolButton(const QStyleOptionComplex* option, QPain
     }
 
     const auto& token = antTheme->tokens();
-    const ToolButtonMetrics m = toolMetrics(btn);
-    const int focusPadding = AntStyleBase::focusPaddingFor();
-    const QRectF outer = QRectF(bopt->rect).adjusted(focusPadding, focusPadding, -focusPadding, -focusPadding);
+    const auto m = btn->metrics();
     const int radius = m.radius;
     const bool enabled = bopt->state.testFlag(QStyle::State_Enabled);
     const bool hovered = enabled && bopt->state.testFlag(QStyle::State_MouseOver);
     const bool pressed = enabled && (bopt->state.testFlag(QStyle::State_Sunken) || btn->isDown());
-    const bool focused = btn->isFocusVisibleState();
-    const bool plainType = btn->buttonType() == Ant::ButtonType::Text || btn->buttonType() == Ant::ButtonType::Link;
-    const bool hasMenu = btn->menu() || btn->popupMode() == QToolButton::MenuButtonPopup;
-
     const ToolButtonColors colors = computeColors(btn, hovered, pressed, enabled);
 
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
-    if (!plainType && enabled && !pressed && !btn->isLoading())
-    {
-        AntStyleBase::drawButtonBottomShadow(painter, outer, radius, shadowColorFor(btn));
-    }
-
-    AntStyleBase::drawCrispRoundedRect(painter, outer.toRect(),
+    AntStyleBase::drawCrispRoundedRect(painter, bopt->rect,
         colors.border.alpha() == 0 ? Qt::NoPen : QPen(colors.border, token.lineWidth, colors.borderStyle),
         colors.background, radius, radius);
 
-    if (focused && enabled)
-    {
-        AntStyleBase::drawButtonFocusOutline(painter, outer, radius);
-    }
-
-    QRectF textRect = contentRectFor(m, outer.toRect());
-    QRectF arrowRect;
-    if (hasMenu)
-    {
-        arrowRect = QRectF(textRect.right() - m.arrowSize,
-                           textRect.center().y() - m.arrowSize / 2.0,
-                           m.arrowSize,
-                           m.arrowSize);
-        textRect.adjust(0, 0, -(m.arrowSize + 8), 0);
-    }
-
+    const auto layout = btn->contentLayout(m, bopt->rect);
     painter->setFont(btn->font());
     painter->setPen(colors.text);
     if (btn->isLoading())
     {
-        const bool spinnerOnly = btn->text().isEmpty();
-        const QRectF spinnerRect = spinnerOnly
-            ? QRectF(textRect.center().x() - m.iconSize / 2.0, textRect.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize)
-            : QRectF(textRect.left(), textRect.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize);
-        AntStyleBase::drawSpinner(painter, spinnerRect, colors.text, btn->spinnerAngle());
-        if (!spinnerOnly)
-        {
-            textRect.adjust(m.iconSize + 8, 0, 0, 0);
-        }
+        AntStyleBase::drawSpinner(painter, layout.icon, colors.text, btn->spinnerAngle());
     }
     else if (!btn->icon().isNull())
     {
-        QRectF iconRect;
-        if (btn->text().isEmpty())
-        {
-            iconRect = QRectF(textRect.center().x() - m.iconSize / 2.0,
-                              textRect.center().y() - m.iconSize / 2.0,
-                              m.iconSize,
-                              m.iconSize);
-        }
-        else
-        {
-            iconRect = QRectF(textRect.left(), textRect.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize);
-            textRect.adjust(m.iconSize + 8, 0, 0, 0);
-        }
         btn->icon().paint(painter,
-                          iconRect.toRect(),
+                          layout.icon.toRect(),
                           Qt::AlignCenter,
                           enabled ? QIcon::Normal : QIcon::Disabled,
                           btn->isChecked() ? QIcon::On : QIcon::Off);
@@ -340,12 +229,12 @@ void AntToolButtonStyle::drawToolButton(const QStyleOptionComplex* option, QPain
 
     if (!btn->text().isEmpty())
     {
-        painter->drawText(textRect, Qt::AlignCenter, btn->text());
+        painter->drawText(layout.text, Qt::AlignCenter, btn->text());
     }
 
-    if (hasMenu)
+    if (!layout.arrow.isEmpty())
     {
-        drawArrow(painter, arrowRect, colors.text, btn->arrowRotation());
+        drawArrow(painter, layout.arrow, colors.text, btn->arrowRotation());
     }
 
     painter->restore();

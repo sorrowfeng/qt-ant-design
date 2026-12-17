@@ -2,6 +2,11 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include <QPointer>
+#include <QVariantAnimation>
+
+class AntFocusRing;
+
 #include <QPoint>
 #include <QTime>
 #include <QWidget>
@@ -141,6 +146,11 @@ protected:
     void changeEvent(QEvent* event) override;
 
 private:
+    friend class AntTimePickerStyle;
+    void updateFrame();
+    QVariantAnimation m_frameTransition;
+    QPointer<AntFocusRing> m_focusRing;
+
     friend class AntTimePickerPopup;
 
     struct Metrics
@@ -155,8 +165,6 @@ private:
     Metrics metrics() const;
     QRectF controlRect() const;
     QRectF iconRect(const Metrics& metrics) const;
-    QColor borderColor() const;
-    QColor backgroundColor() const;
     bool canClear() const;
     void updatePopupGeometry();
     void setPanelTime(const QTime& time);
@@ -167,7 +175,9 @@ private:
     void syncTimePickerPerfCounters() const;
 
     QTime m_selectedTime;
+    bool m_previewing = false;
     QTime m_panelTime;
+    int m_keyboardColumn = -1;
     QTime m_startTime;
     QTime m_endTime;
     QTime m_minimumTime = QTime(0, 0, 0, 0);

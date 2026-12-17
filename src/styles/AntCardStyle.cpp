@@ -90,9 +90,8 @@ void AntCardStyle::drawCard(const QStyleOption* option, QPainter* painter, const
     // Header separator line
     if (cache.headerVisible)
     {
-        painter->setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-        painter->drawLine(cardRect.left() + 1, cache.headerSeparatorY,
-                         cardRect.right() - 1, cache.headerSeparatorY);
+        painter->fillRect(QRect(cardRect.left() + 1, cache.headerSeparatorY,
+                                cardRect.width() - 2, token.lineWidth), token.colorBorderSecondary);
     }
 
     if (cache.actionsVisible)

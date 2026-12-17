@@ -43,5 +43,6 @@ private:
     QColor m_color;
     int m_radius = 6;
     bool m_quick = false;
+    bool m_followTargetSize = false;
     qreal m_progress = 0.0;
 };

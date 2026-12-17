@@ -9,8 +9,8 @@
 #include <QWidget>
 
 #include "core/AntTypes.h"
+#include "AntMenu.h"
 
-class AntMenu;
 class QFrame;
 class QTimer;
 
@@ -47,6 +47,7 @@ public:
     void setTarget(QWidget* target);
 
     AntMenu* menu() const;
+    void setItems(const QVector<AntMenuItem>& items);
     void clearItems();
     void addItem(const QString& key, const QString& label, const QString& iconText = QString(), bool disabled = false);
     void addDivider();
@@ -69,6 +70,7 @@ private:
     Ant::Placement resolvedPlacement(const QRect& targetRect, const QSize& popupSize, const QRect& screenRect) const;
     int popupContentWidth() const;
     QMargins popupContentMargins() const;
+    void syncMenuItems();
     void invalidatePopupCaches();
     void syncDropdownPerfCounters() const;
     void updatePopupGeometry(const QPoint& contextPos = QPoint());

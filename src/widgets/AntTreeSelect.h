@@ -2,6 +2,11 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include <QPointer>
+#include <QVariantAnimation>
+
+class AntFocusRing;
+
 #include <QHash>
 #include <QRect>
 #include <QSize>
@@ -13,6 +18,7 @@
 
 class AntTreeSelectStyle;
 class QResizeEvent;
+class QLineEdit;
 
 class QT_ANT_DESIGN_EXPORT AntTreeSelect : public QWidget
 {
@@ -88,15 +94,27 @@ Q_SIGNALS:
     void variantChanged(Ant::Variant variant);
 
 protected:
+    bool eventFilter(QObject* object, QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
+    void enterEvent(AntEnterEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
+    void changeEvent(QEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
-    void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    void updateFrame();
+    void layoutSearch();
+    bool searching() const;
+    QLineEdit* m_searchEdit = nullptr;
+    bool m_composing = false;
+    QVariantAnimation m_frameTransition;
+    QPointer<AntFocusRing> m_focusRing;
+
     friend class AntTreeSelectStyle;
     class TreeSelectPopup;
 

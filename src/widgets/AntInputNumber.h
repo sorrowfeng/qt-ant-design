@@ -2,6 +2,11 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include <QPointer>
+#include <QVariantAnimation>
+
+class AntFocusRing;
+
 #include <QDoubleSpinBox>
 #include <QSize>
 #include <QStyle>
@@ -90,6 +95,11 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    friend class AntInputNumberStyle;
+    void updateFrame();
+    QVariantAnimation m_frameTransition;
+    QPointer<AntFocusRing> m_focusRing;
+
     struct Metrics
     {
         int height = 32;
@@ -119,6 +129,7 @@ private:
     bool m_controlsVisible = true;
     qreal m_controlsProgress = 0.0;
     bool m_hovered = false;
+    bool m_tabFocus = false;
     bool m_stepPressed = false;
     QStyle::SubControl m_activeSubControl = QStyle::SC_None;
     QString m_addonAfterText;

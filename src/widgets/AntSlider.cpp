@@ -113,11 +113,11 @@ AntSlider::AntSlider(QWidget* parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     m_handleAnimation = new QPropertyAnimation(this, "handleScale", this);
-    m_handleAnimation->setDuration(140);
+    m_handleAnimation->setDuration(200);
     m_handleAnimation->setEasingCurve(QEasingCurve::OutCubic);
 
     m_focusAnimation = new QPropertyAnimation(this, "focusProgress", this);
-    m_focusAnimation->setDuration(140);
+    m_focusAnimation->setDuration(200);
     m_focusAnimation->setEasingCurve(QEasingCurve::OutCubic);
 
     connect(antTheme, &AntTheme::themeChanged, this, [this]() {
@@ -197,7 +197,10 @@ void AntSlider::setValue(int value)
     Q_EMIT valueChanged(m_value);
 }
 
-int AntSlider::sliderPosition() const { return m_value; }
+int AntSlider::sliderPosition() const
+{
+    return m_pressed && !m_tracking && !m_rangeMode ? m_dragValue : m_value;
+}
 
 void AntSlider::setSliderPosition(int position)
 {
@@ -288,7 +291,14 @@ void AntSlider::setTracking(bool tracking)
     {
         return;
     }
+    const int position = sliderPosition();
     m_tracking = tracking;
+    if (m_pressed && !m_rangeMode)
+    {
+        m_dragValue = position;
+        if (tracking)
+            setValue(position);
+    }
     Q_EMIT trackingChanged(m_tracking);
 }
 
@@ -434,10 +444,6 @@ QSize AntSlider::minimumSizeHint() const
 void AntSlider::enterEvent(AntEnterEvent* event)
 {
     m_hovered = true;
-    if (isEnabled())
-    {
-        animateHandle(1.2);
-    }
     update();
     QWidget::enterEvent(event);
 }
@@ -445,6 +451,9 @@ void AntSlider::enterEvent(AntEnterEvent* event)
 void AntSlider::leaveEvent(QEvent* event)
 {
     m_hovered = false;
+    m_hoveredHandle = -1;
+    if (!m_pressed)
+        hideValueBubble();
     if (!m_pressed && !hasFocus())
     {
         animateHandle(1.0);
@@ -457,6 +466,7 @@ void AntSlider::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton && isEnabled())
     {
+        m_dragValue = m_value;
         m_pressed = true;
         setFocus(Qt::MouseFocusReason);
         animateHandle(1.2);
@@ -485,6 +495,33 @@ void AntSlider::mouseMoveEvent(QMouseEvent* event)
         event->accept();
         return;
     }
+    if (isEnabled())
+    {
+        const auto& cache = layoutCache();
+        const auto hits = [&](const QRectF& rect) {
+            return rect.adjusted(-4, -4, 4, 4).contains(antEventPosition(event));
+        };
+        const int hovered = !m_rangeMode ? (hits(cache.valueHandleRect) ? 0 : -1)
+            : hits(cache.rangeStartHandleRect) ? 0 : hits(cache.rangeEndHandleRect) ? 1 : -1;
+        if (hovered != m_hoveredHandle)
+        {
+            m_hoveredHandle = hovered;
+            if (hovered >= 0)
+            {
+                if (!hasFocus())
+                    m_activeRangeHandle = hovered;
+                animateHandle(1.2);
+                updateValueBubble();
+            }
+            else
+            {
+                if (!hasFocus())
+                    animateHandle(1.0);
+                hideValueBubble();
+            }
+            update();
+        }
+    }
     QWidget::mouseMoveEvent(event);
 }
 
@@ -493,6 +530,7 @@ void AntSlider::mouseReleaseEvent(QMouseEvent* event)
     if (event->button() == Qt::LeftButton && m_pressed)
     {
         m_pressed = false;
+        update();
         setValueFromUser(valueFromPosition(antEventPosition(event)), true);
         if (!m_hovered && !hasFocus())
         {
@@ -517,7 +555,7 @@ void AntSlider::keyPressEvent(QKeyEvent* event)
     const qint64 step = std::max(1, m_singleStep);
     qint64 delta = 0;
     bool absolute = false;
-    qint64 target = m_value;
+    qint64 target = activeDisplayValue();
 
     switch (event->key())
     {
@@ -550,16 +588,29 @@ void AntSlider::keyPressEvent(QKeyEvent* event)
 
     if (!absolute)
     {
-        const bool invert = (m_orientation == Qt::Horizontal && m_reverse) || (m_orientation == Qt::Vertical && !m_reverse);
-        target = static_cast<qint64>(m_value) + (invert ? -delta : delta);
+        const bool directional = event->key() != Qt::Key_PageUp && event->key() != Qt::Key_PageDown;
+        target += directional && m_reverse ? -delta : delta;
     }
 
     setValueFromUser(clampSliderValue(target, m_minimum, m_maximum), true);
     event->accept();
 }
 
+bool AntSlider::focusNextPrevChild(bool next)
+{
+    if (m_rangeMode && m_keyboard && hasFocus() && m_activeRangeHandle == (next ? 0 : 1))
+    {
+        m_activeRangeHandle = next ? 1 : 0;
+        update();
+        return true;
+    }
+    return QWidget::focusNextPrevChild(next);
+}
+
 void AntSlider::focusInEvent(QFocusEvent* event)
 {
+    if (m_rangeMode && event->reason() != Qt::MouseFocusReason)
+        m_activeRangeHandle = event->reason() == Qt::BacktabFocusReason ? 1 : 0;
     animateFocus(isEnabled() ? 1.0 : 0.0);
     if (isEnabled())
     {
@@ -571,7 +622,7 @@ void AntSlider::focusInEvent(QFocusEvent* event)
 void AntSlider::focusOutEvent(QFocusEvent* event)
 {
     animateFocus(0.0);
-    if (!m_hovered && !m_pressed)
+    if (m_hoveredHandle < 0 && !m_pressed)
     {
         animateHandle(1.0);
     }
@@ -585,6 +636,12 @@ void AntSlider::changeEvent(QEvent* event)
         updateCursor();
         if (!isEnabled())
         {
+            m_pressed = false;
+            m_hoveredHandle = -1;
+            m_handleAnimation->stop();
+            m_focusAnimation->stop();
+            setHandleScale(1);
+            setFocusProgress(0);
             hideValueBubble();
         }
         update();
@@ -618,7 +675,7 @@ AntSlider::Metrics AntSlider::metrics() const
     m.handleSize = m.controlSize;
     m.handleSizeHover = token.controlHeightSM / 2;
     m.dotSize = 8;
-    m.margin = token.marginXS;
+    m.margin = m.controlSize;
     ++m_metricsResolveCount;
     syncSliderPerfCounters();
     return m;
@@ -641,7 +698,7 @@ const AntSlider::LayoutCache& AntSlider::layoutCache() const
         && sameMetrics(m_layoutCache.metrics, currentMetrics)
         && m_layoutCache.minimum == m_minimum
         && m_layoutCache.maximum == m_maximum
-        && m_layoutCache.value == m_value
+        && m_layoutCache.value == sliderPosition()
         && m_layoutCache.rangeStart == m_rangeStart
         && m_layoutCache.rangeEnd == m_rangeEnd
         && m_layoutCache.singleStep == m_singleStep
@@ -658,7 +715,7 @@ const AntSlider::LayoutCache& AntSlider::layoutCache() const
     m_layoutCache.metrics = currentMetrics;
     m_layoutCache.minimum = m_minimum;
     m_layoutCache.maximum = m_maximum;
-    m_layoutCache.value = m_value;
+    m_layoutCache.value = sliderPosition();
     m_layoutCache.rangeStart = m_rangeStart;
     m_layoutCache.rangeEnd = m_rangeEnd;
     m_layoutCache.singleStep = m_singleStep;
@@ -681,7 +738,7 @@ const AntSlider::LayoutCache& AntSlider::layoutCache() const
 
     m_layoutCache.grooveRect = grooveRect(currentMetrics);
     m_layoutCache.trackRect = trackRect(currentMetrics);
-    m_layoutCache.valueHandleRect = handleRectForValue(currentMetrics, m_value);
+    m_layoutCache.valueHandleRect = handleRectForValue(currentMetrics, sliderPosition());
     m_layoutCache.rangeStartHandleRect = handleRectForValue(currentMetrics, m_rangeStart);
     m_layoutCache.rangeEndHandleRect = handleRectForValue(currentMetrics, m_rangeEnd);
     m_layoutCache.dotCenters.clear();
@@ -742,7 +799,7 @@ const AntSlider::LayoutCache& AntSlider::layoutCache() const
 
 QRectF AntSlider::grooveRect(const Metrics& metrics) const
 {
-    const qreal halfHandle = metrics.handleSizeHover / 2.0 + 2.0;
+    const qreal halfHandle = metrics.margin;
     if (m_orientation == Qt::Vertical)
     {
         const qreal h = std::max<qreal>(0.0, height() - halfHandle * 2.0);
@@ -839,7 +896,7 @@ QRectF AntSlider::cachedHandleRectForValue(const LayoutCache& cache, int value) 
 
 qreal AntSlider::valueRatio() const
 {
-    return ratioForValue(m_value);
+    return ratioForValue(sliderPosition());
 }
 
 qreal AntSlider::ratioForValue(int value) const
@@ -929,9 +986,20 @@ void AntSlider::setValueFromUser(int value, bool finalChange)
         return;
     }
 
+    if (!m_tracking && m_pressed && !finalChange)
+    {
+        const int position = normalizeValue(value);
+        if (position != m_dragValue)
+        {
+            m_dragValue = position;
+            update();
+            Q_EMIT sliderMoved(position);
+        }
+        return;
+    }
     const int oldValue = m_value;
     setValue(value);
-    if (oldValue != m_value)
+    if (oldValue != m_value && (m_tracking || value != m_dragValue))
     {
         Q_EMIT sliderMoved(m_value);
     }
@@ -961,7 +1029,7 @@ int AntSlider::activeDisplayValue() const
 {
     if (!m_rangeMode)
     {
-        return m_value;
+        return sliderPosition();
     }
     return m_activeRangeHandle == 0 ? m_rangeStart : m_rangeEnd;
 }
@@ -974,7 +1042,7 @@ QPointF AntSlider::activeHandleCenter() const
 
 void AntSlider::updateValueBubble()
 {
-    if (!m_pressed || !isEnabled())
+    if ((!m_pressed && m_hoveredHandle < 0) || !isEnabled())
     {
         return;
     }
@@ -984,10 +1052,12 @@ void AntSlider::updateValueBubble()
     }
 
     auto* bubble = static_cast<SliderValueBubble*>(m_valueBubble);
-    bubble->setText(QString::number(activeDisplayValue()));
+    const int display = !m_pressed && m_rangeMode && m_hoveredHandle >= 0
+        ? (m_hoveredHandle == 0 ? m_rangeStart : m_rangeEnd) : activeDisplayValue();
+    bubble->setText(QString::number(display));
     bubble->adjustSize();
 
-    const QPoint globalCenter = mapToGlobal(activeHandleCenter().toPoint());
+    const QPoint globalCenter = mapToGlobal(handleRectForValue(metrics(), display).center().toPoint());
     QPoint topLeft;
     if (m_orientation == Qt::Vertical)
     {

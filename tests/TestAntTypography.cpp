@@ -50,6 +50,7 @@ class TestAntTypography : public QObject
 {
     Q_OBJECT
 private slots:
+    void keyboardAndEditAffordances();
     void propertiesAndSignals();
     void pixelSizeShortcut();
     void enabledStateSync();
@@ -262,6 +263,13 @@ void TestAntTypography::verticalAlignmentRendering()
     QVERIFY(centeredInk.height() < centered.height() / 2);
     QVERIFY(centeredInk.center().y() > centered.height() / 3);
     QVERIFY(centeredInk.center().y() < centered.height() * 2 / 3);
+
+    const int lineHeight = centered.sizeHint().height();
+    centered.resize(180, lineHeight);
+    const QRect singleLineInk = renderedInkBounds(centered);
+    centered.setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    centered.resize(180, 80);
+    QCOMPARE(renderedInkBounds(centered), singleLineInk);
 
     AntTypography bottom(QStringLiteral("Bottom"));
     bottom.setAttribute(Qt::WA_NoSystemBackground);
@@ -492,6 +500,38 @@ void TestAntTypography::measurementAndCopyRectCaches()
     QMouseEvent secondMove(QEvent::MouseMove, QPointF(copyPoint), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(&copyable, &secondMove);
     QVERIFY(copyable.property("antTypographyCopyRectCacheHitCount").toInt() > initialCopyHits);
+}
+
+void TestAntTypography::keyboardAndEditAffordances()
+{
+    AntTypography plain(QStringLiteral("Hi"));
+    QCOMPARE(plain.sizeHint().height(), 22);
+    const int width = plain.sizeHint().width();
+    plain.setEditable(true);
+    QVERIFY(plain.sizeHint().width() > width);
+    plain.resize(plain.sizeHint());
+    QTest::mouseClick(&plain, Qt::LeftButton, Qt::NoModifier, QPoint(plain.width() - 7, 11));
+    QVERIFY(plain.isEditing());
+    auto* editor = plain.findChild<QLineEdit*>();
+    QVERIFY(editor);
+    editor->setText(QStringLiteral("Discard"));
+    QTest::keyClick(editor, Qt::Key_Escape);
+    QVERIFY(!plain.isEditing());
+    QCOMPARE(plain.text(), QStringLiteral("Hi"));
+    QTest::keyClick(&plain, Qt::Key_F2);
+    QVERIFY(plain.isEditing());
+    plain.finishEditing(false);
+    plain.setEditable(false);
+    plain.setCopyable(true);
+    QSignalSpy copies(&plain, &AntTypography::copied);
+    QTest::keyClick(&plain, Qt::Key_Space);
+    QCOMPARE(copies.count(), 1);
+    plain.setCopyable(false);
+    plain.setType(Ant::TypographyType::Link);
+    plain.setHref(QStringLiteral("file:///blocked"));
+    QSignalSpy blocked(&plain, &AntTypography::linkOpenBlocked);
+    QTest::keyClick(&plain, Qt::Key_Return);
+    QCOMPARE(blocked.count(), 1);
 }
 
 QTEST_MAIN(TestAntTypography)

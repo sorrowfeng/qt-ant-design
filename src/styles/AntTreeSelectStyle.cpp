@@ -1,5 +1,7 @@
 #include "AntTreeSelectStyle.h"
+#include "AntPickerStyle_p.h"
 
+#include <QtMath>
 #include <QEvent>
 #include <QFontMetrics>
 #include <QPainter>
@@ -59,30 +61,7 @@ bool AntTreeSelectStyle::drawWidget(QWidget* widget, QPaintEvent* event)
     return true;
 }
 
-namespace
-{
-QColor borderColorFor(const AntTreeSelect* select)
-{
-    const auto& token = antTheme->tokens();
-    if (select->status() == Ant::Status::Error)
-        return token.colorError;
-    if (select->status() == Ant::Status::Warning)
-        return token.colorWarning;
-    return token.colorBorder;
-}
 
-QColor backgroundColorFor(const AntTreeSelect* select)
-{
-    const auto& token = antTheme->tokens();
-    switch (select->variant())
-    {
-    case Ant::Variant::Filled:
-        return token.colorFillQuaternary;
-    default:
-        return token.colorBgContainer;
-    }
-}
-} // namespace
 
 void AntTreeSelectStyle::drawTreeSelect(const QStyleOption* option, QPainter* painter, const QWidget* widget) const
 {
@@ -92,48 +71,23 @@ void AntTreeSelectStyle::drawTreeSelect(const QStyleOption* option, QPainter* pa
         return;
     }
 
-    const auto& token = antTheme->tokens();
     const auto& m = select->triggerLayout();
-    const QRectF control = QRectF(m.triggerRect).adjusted(0.5, 0.5, -0.5, -0.5);
-    const bool disabled = !option->state.testFlag(QStyle::State_Enabled);
-    const bool focused = select->isOpen();
-    const QColor borderColor = borderColorFor(select);
-    const QColor backgroundColor = backgroundColorFor(select);
-
+    const auto& token = antTheme->tokens();
+    const QRectF control = QRectF(m.triggerRect);
+    const bool disabled = !select->isEnabled();
+    const bool focused = select->hasFocus() || select->isOpen();
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-
-    if (focused && !disabled && select->variant() != Ant::Variant::Borderless
-        && select->variant() != Ant::Variant::Underlined)
-    {
-        AntStyleBase::drawInputFocusGlow(painter, control, m.radius,
-            AntPalette::alpha(borderColor, 0.16), token.controlOutlineWidth);
-    }
-
-    if (select->variant() != Ant::Variant::Borderless
-        && select->variant() != Ant::Variant::Underlined)
-    {
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(),
-            QPen(borderColor, token.lineWidth), backgroundColor, m.radius, m.radius);
-    }
-    else
-    {
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(),
-            Qt::NoPen, backgroundColor, m.radius, m.radius);
-        if (select->variant() == Ant::Variant::Underlined)
-        {
-            painter->setPen(QPen(borderColor, focused ? 2 : token.lineWidth));
-            painter->drawLine(QPointF(control.left(), control.bottom() - 0.5),
-                              QPointF(control.right(), control.bottom() - 0.5));
-        }
-    }
+    AntPickerStyle::draw(painter, control, select->m_frameTransition, select->size(),
+        select->status(), select->variant(), !disabled, select->m_hovered, focused,
+        AntPickerStyle::Family::Select);
 
     const bool hasValue = !select->value().isEmpty();
     const QString displayText = hasValue ? select->displayText() : select->placeholder();
-    QColor textColor = hasValue ? token.colorText : token.colorTextPlaceholder;
+    QColor textColor = hasValue ? token.colorText : AntFieldStyle::mutedText();
     if (disabled)
     {
-        textColor = token.colorTextDisabled;
+        textColor = AntFieldStyle::mutedText();
     }
 
     const QFont font = AntStyleBase::withPixelSize(painter->font(), m.fontSize);
@@ -142,7 +96,7 @@ void AntTreeSelectStyle::drawTreeSelect(const QStyleOption* option, QPainter* pa
 
     const QRectF textRect = control.adjusted(m.paddingX, 0, -(m.arrowWidth + m.paddingX), 0);
 
-    if (select->isMultiple() && hasValue)
+    if (select->isMultiple() && hasValue && !select->searching())
     {
         QStringList titles = select->displayText().split(QStringLiteral(", "));
         int x = textRect.left();
@@ -180,34 +134,18 @@ void AntTreeSelectStyle::drawTreeSelect(const QStyleOption* option, QPainter* pa
             x += tagW + tagGap;
         }
     }
+    else if (!select->searching())
+    {
+        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, painter->fontMetrics().elidedText(displayText, Qt::ElideRight, qFloor(textRect.width())));
+    }
+
+    const QRectF arrow = m.arrowRect;
+    if (hasValue && select->allowClear() && select->m_hovered && !disabled)
+        AntPickerStyle::icon(*painter, Ant::IconType::CloseCircle, arrow, AntFieldStyle::mutedText());
     else
     {
-        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, displayText);
+        AntPickerStyle::icon(*painter, select->isShowSearch() && select->isOpen()
+            ? Ant::IconType::Search : Ant::IconType::Down, arrow, AntFieldStyle::mutedText());
     }
-
-    const QRectF arrowR(m.arrowRect);
-
-    if (m.arrowWidth > 0)
-    {
-        if (hasValue && select->allowClear() && select->isHovered())
-        {
-            const QRectF clearR(select->clearButtonRect());
-            painter->setPen(Qt::NoPen);
-            painter->setBrush(token.colorBgBase);
-            painter->drawEllipse(clearR.adjusted(1, 1, -1, -1));
-            painter->setPen(QPen(token.colorTextTertiary, 1.5, Qt::SolidLine, Qt::RoundCap));
-            painter->drawLine(clearR.center() + QPointF(-4, -4), clearR.center() + QPointF(4, 4));
-            painter->drawLine(clearR.center() + QPointF(4, -4), clearR.center() + QPointF(-4, 4));
-        }
-        else
-        {
-            const Ant::IconType arrowIcon = select->isOpen() ? Ant::IconType::Up : Ant::IconType::Down;
-            AntIconPainter::drawIcon(*painter,
-                                     arrowIcon,
-                                     arrowR.adjusted(5, 5, -5, -5),
-                                     disabled ? token.colorTextDisabled : token.colorTextTertiary);
-        }
-    }
-
     painter->restore();
 }

@@ -55,6 +55,8 @@ class TestAntNavigation : public QObject
     Q_OBJECT
 private slots:
     void propertiesAndSignals();
+    void batchItemsAndReplacement();
+    void batchMenuActionsAndDropdown();
     void dropdownCachesPopupGeometry();
     void menuCachesLayoutAndScopesRows();
     void paginationQuickJumperEditsCurrentPage();
@@ -62,10 +64,130 @@ private slots:
     void paginationCachesButtonGeometry();
     void stepsCachesLayoutAndScopesUpdates();
     void tabsCachesLayoutAndScopesUpdates();
+    void tabsCloseHoveredLastTabAndClearSelection();
+    void tabsRovingFocusAndOverflow();
     void anchorCachesLayoutAndCoalescesScroll();
     void breadcrumbCachesLayoutAndScopesHover();
     void tabsNormalizePageLayoutMargins();
 };
+
+void TestAntNavigation::batchItemsAndReplacement()
+{
+    AntBreadcrumb crumbs;
+    crumbs.addItem(QStringLiteral("Old"));
+    AntBreadcrumbItem separator;
+    separator.separatorOnly = true;
+    crumbs.setItems({{QStringLiteral("Home"), QStringLiteral("/"), {}, true}, separator,
+                     {QStringLiteral("Library")}});
+    QCOMPARE(crumbs.count(), 3);
+    QVERIFY(crumbs.itemAt(0).disabled);
+    QCOMPARE(crumbs.itemAt(1).separator, crumbs.separator());
+    crumbs.setItems({});
+    QCOMPARE(crumbs.count(), 0);
+
+    AntSteps steps;
+    steps.setItems({{QStringLiteral("First")}, {QStringLiteral("Second")}, {QStringLiteral("Last")}});
+    steps.setCurrentIndex(2);
+    QSignalSpy current(&steps, &AntSteps::currentIndexChanged);
+    steps.setItems({{QStringLiteral("Ready"), {}, {}, Ant::StepStatus::Wait, true}});
+    QCOMPARE(steps.currentIndex(), 0);
+    QCOMPARE(current.count(), 1);
+    QVERIFY(steps.stepAt(0).disabled);
+    steps.setItems({});
+    QCOMPARE(steps.count(), 0);
+
+    QScrollArea scroll;
+    scroll.verticalScrollBar()->setRange(0, 500);
+    AntAnchor anchor;
+    anchor.setScrollArea(&scroll);
+    anchor.setItems({{QStringLiteral("One"), 0}, {QStringLiteral("Two"), 100}});
+    auto* old = anchor.findChild<QLabel*>();
+    QVERIFY(old);
+    QSignalSpy clicked(&anchor, &AntAnchor::linkClicked);
+    scroll.verticalScrollBar()->setValue(140);
+    anchor.setItems({{QStringLiteral("New"), 0}, {QStringLiteral("Disabled"), 100, true}});
+    QCOMPARE(anchor.count(), 2);
+    QCOMPARE(anchor.itemAt(1).targetY, 100);
+    QCOMPARE(anchor.activeIndex(), 0);
+    QTest::mouseClick(old, Qt::LeftButton);
+    QCOMPARE(clicked.count(), 0);
+    auto* disabled = anchor.findChildren<QLabel*>().last();
+    QVERIFY(!disabled->isEnabled());
+    QTest::mouseClick(disabled, Qt::LeftButton);
+    QCOMPARE(clicked.count(), 0);
+    anchor.clearItems();
+    QCoreApplication::processEvents();
+    QCOMPARE(anchor.activeIndex(), -1);
+    QCOMPARE(anchor.count(), 0);
+}
+
+void TestAntNavigation::batchMenuActionsAndDropdown()
+{
+    QAction old(QStringLiteral("Old"));
+    QAction action(QStringLiteral("&Open"));
+    AntMenu menu;
+    menu.addAction(&old);
+    menu.setSelectedKey(QStringLiteral("Old"));
+    AntMenuItem group;
+    group.key = QStringLiteral("group");
+    group.label = QStringLiteral("Group");
+    group.subMenu = true;
+    AntMenuItem child;
+    child.key = QStringLiteral("open");
+    child.action = &action;
+    child.parentKey = group.key;
+    menu.setItems({group, child});
+    QCOMPARE(menu.itemCount(), 2);
+    QCOMPARE(menu.actions().size(), 1);
+    QVERIFY(!menu.actions().contains(&old));
+    QVERIFY(menu.selectedKey().isEmpty());
+    QCOMPARE(menu.itemAt(1).level, 1);
+    QCOMPARE(menu.itemAt(1).label, QStringLiteral("Open"));
+    old.setText(QStringLiteral("Stale"));
+    QCOMPARE(menu.itemCount(), 2);
+    action.setEnabled(false);
+    QVERIFY(menu.itemAt(1).disabled);
+    QCOMPARE(menu.itemAt(1).parentKey, group.key);
+    menu.clearItems();
+    QVERIFY(menu.actions().isEmpty());
+
+    AntDropdown dropdown;
+    child.parentKey.clear();
+    AntMenuItem divider;
+    divider.divider = true;
+    AntMenuItem last;
+    last.key = QStringLiteral("last");
+    last.label = QStringLiteral("Last");
+    last.disabled = true;
+    QSignalSpy labels(&dropdown, &AntDropdown::itemLabelsChanged);
+    dropdown.setItems({child, divider, last});
+    QCOMPARE(labels.count(), 1);
+    QCOMPARE(dropdown.menu()->itemCount(), 3);
+    QVERIFY(dropdown.menu()->itemAt(2).disabled);
+    QCOMPARE(dropdown.itemLabels(), QStringList({QStringLiteral("Open"), QStringLiteral("Last")}));
+    action.setText(QStringLiteral("Load"));
+    QCOMPARE(dropdown.itemLabels().first(), QStringLiteral("Load"));
+    QCOMPARE(labels.count(), 2);
+    dropdown.setItems({});
+    QCOMPARE(labels.count(), 3);
+    QVERIFY(dropdown.menu()->actions().isEmpty());
+    QVERIFY(dropdown.itemLabels().isEmpty());
+    action.setText(QStringLiteral("Detached"));
+    QCOMPARE(labels.count(), 3);
+    dropdown.setItemLabels(QStringList{QStringLiteral("One"), QStringLiteral("Two")});
+    QCOMPARE(labels.count(), 4);
+    QCOMPARE(dropdown.menu()->itemAt(1).key, QStringLiteral("item-1"));
+
+    action.setEnabled(true);
+    menu.setItems({child});
+    menu.resize(menu.sizeHint());
+    QSignalSpy triggered(&action, &QAction::triggered);
+    connect(&menu, &AntMenu::itemClicked, &menu, [&menu]() { menu.setItems({}); });
+    QTest::mouseClick(&menu, Qt::LeftButton, Qt::NoModifier, QPoint(20, 20));
+    QCOMPARE(menu.itemCount(), 0);
+    QVERIFY(menu.selectedKey().isEmpty());
+    QCOMPARE(triggered.count(), 0);
+}
 
 void TestAntNavigation::propertiesAndSignals()
 {
@@ -694,6 +816,102 @@ void TestAntNavigation::tabsCachesLayoutAndScopesUpdates()
     QCoreApplication::sendEvent(&editable, &addHover);
     QCOMPARE(editable.property("antTabsTabLayoutBuildCount").toInt(), editableBuilds);
     QVERIFY(editable.property("antTabsScopedUpdateCount").toInt() > editableScopedBeforeHover);
+}
+
+void TestAntNavigation::tabsRovingFocusAndOverflow()
+{
+    AntTabs tabs;
+    tabs.resize(210, 140);
+    tabs.setAnimated(false);
+    for (int i = 0; i < 8; ++i)
+        tabs.addTab(new QWidget, QString::number(i), QStringLiteral("Page %1").arg(i), {}, i == 1);
+    tabs.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&tabs));
+    QWidget* more = tabs.findChild<QWidget*>(QStringLiteral("ant-tabs-more"));
+    QVERIFY(more && more->isVisible());
+    auto* menu = tabs.findChild<AntDropdown*>();
+    QVERIFY(menu && menu->itemLabels().contains(QStringLiteral("Page 7")));
+    QSignalSpy changed(&tabs, &AntTabs::currentChanged);
+    QTest::keyClick(&tabs, Qt::Key_Right);
+    QCOMPARE(tabs.activeKey(), QStringLiteral("0"));
+    QCOMPARE(changed.count(), 0);
+    QTest::keyClick(&tabs, Qt::Key_Space);
+    QCOMPARE(tabs.activeKey(), QStringLiteral("2"));
+    QTest::keyClick(&tabs, Qt::Key_End);
+    QCOMPARE(tabs.activeKey(), QStringLiteral("2"));
+    QTest::keyClick(&tabs, Qt::Key_Return);
+    QCOMPARE(tabs.activeKey(), QStringLiteral("7"));
+    QVERIFY(tabs.indicatorRect().right() <= more->x());
+    QVERIFY(tabs.indicatorRect().left() >= 0);
+    QVERIFY(menu->itemLabels().contains(QStringLiteral("Page 0")));
+    QVERIFY(!menu->itemLabels().contains(QStringLiteral("Page 7")));
+    QTest::keyClick(&tabs, Qt::Key_Right);
+    QTest::keyClick(&tabs, Qt::Key_Return);
+    QCOMPARE(tabs.activeKey(), QStringLiteral("0"));
+    QCOMPARE(tabs.indicatorRect().left(), 0.0);
+    tabs.setTabPlacement(Ant::TabsPlacement::Left);
+    QTest::keyClick(&tabs, Qt::Key_Down);
+    QTest::keyClick(&tabs, Qt::Key_Return);
+    QCOMPARE(tabs.activeKey(), QStringLiteral("2"));
+    tabs.setTabsType(Ant::TabsType::EditableCard);
+    QSignalSpy closed(&tabs, &AntTabs::tabCloseRequested);
+    QTest::keyClick(&tabs, Qt::Key_End);
+    QTest::keyClick(&tabs, Qt::Key_Delete);
+    QCOMPARE(closed.count(), 1);
+    QCOMPARE(closed.at(0).at(0).toString(), QStringLiteral("7"));
+    QTest::keyClick(&tabs, Qt::Key_Return);
+    QCOMPARE(tabs.activeKey(), QStringLiteral("6"));
+    tabs.clearTabs();
+    QVERIFY(more->isHidden());
+}
+
+void TestAntNavigation::tabsCloseHoveredLastTabAndClearSelection()
+{
+    AntTabs tabs;
+    tabs.setTabsType(Ant::TabsType::EditableCard);
+    tabs.setTabPlacement(Ant::TabsPlacement::Left);
+    tabs.resize(360, 160);
+    tabs.addTab(new QWidget, QStringLiteral("one"), QStringLiteral("One"));
+    tabs.addTab(new QWidget, QStringLiteral("two"), QStringLiteral("Two"));
+    tabs.setActiveKey(QStringLiteral("two"));
+    QSignalSpy closed(&tabs, &AntTabs::tabCloseRequested);
+    QSignalSpy keys(&tabs, &AntTabs::activeKeyChanged);
+    QSignalSpy indices(&tabs, &AntTabs::currentChanged);
+
+    // Vertical cards have a fixed width and do not depend on system font metrics.
+    const auto& token = antTheme->tokens();
+    const int height = qMax(36, token.controlHeightLG - token.paddingXS);
+    const QPoint close(token.controlHeightLG + 70 - 18, height + 2 + height / 2);
+    QMouseEvent hover(QEvent::MouseMove, QPointF(close), QPointF(tabs.mapToGlobal(close)),
+                      Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&tabs, &hover);
+    QTest::mouseClick(&tabs, Qt::LeftButton, Qt::NoModifier, close);
+    QCOMPARE(closed.count(), 1);
+    QCOMPARE(closed.first().first().toString(), QStringLiteral("two"));
+    // Force a paint before the next mouse move can clear a stale close index.
+    QVERIFY(!tabs.grab().isNull());
+    QCOMPARE(keys.count(), 1);
+    QCOMPARE(keys.first().first().toString(), QStringLiteral("one"));
+    QCOMPARE(indices.count(), 1);
+    QCOMPARE(indices.first().first().toInt(), 0);
+
+    tabs.removeTab(QStringLiteral("one"));
+    QVERIFY(tabs.activeKey().isEmpty());
+    tabs.clearTabs();
+    QCOMPARE(keys.count(), 2);
+    QVERIFY(keys.last().first().toString().isEmpty());
+    QCOMPARE(indices.count(), 2);
+    QCOMPARE(indices.last().first().toInt(), -1);
+
+    tabs.addTab(new QWidget, QStringLiteral("one"), QStringLiteral("One"));
+    tabs.addTab(new QWidget, QStringLiteral("two"), QStringLiteral("Two"));
+    QCoreApplication::sendEvent(&tabs, &hover);
+    tabs.clearTabs();
+    QCOMPARE(keys.count(), 4);
+    QVERIFY(keys.last().first().toString().isEmpty());
+    QCOMPARE(indices.last().first().toInt(), -1);
+    tabs.addTab(new QWidget, QStringLiteral("new"), QStringLiteral("New"));
+    QVERIFY(!tabs.grab().isNull());
 }
 
 void TestAntNavigation::anchorCachesLayoutAndCoalescesScroll()

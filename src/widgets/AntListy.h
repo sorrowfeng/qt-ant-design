@@ -2,6 +2,7 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include <QAbstractItemView>
 #include <QList>
 #include <QSize>
 #include <QString>
@@ -69,12 +70,19 @@ public:
 
     // ---- 无限加载 ----
     // loading 为 true 时列表底部显示加载行；滚动到底部阈值时发 loadMoreRequested()。
+    // 每次请求后，setItems 或追加非空数据允许下一次触发。
     bool isLoading() const;
     void setLoading(bool loading);
 
     // ---- 滚动定位 ----
+    // row 始终是从零开始的数据条目下标，不包含分组头或加载行。
     void scrollToKey(const QString& key);
     void scrollToRow(int row);
+    // 正偏移表示离对齐边缘的内边距（逻辑像素）。重复键定位到首次出现的位置。
+    void scrollToKey(const QString& key, QAbstractItemView::ScrollHint align, int offset = 0);
+    void scrollToRow(int row, QAbstractItemView::ScrollHint align, int offset = 0);
+    void scrollToGroup(const QString& group, QAbstractItemView::ScrollHint align = QAbstractItemView::PositionAtTop,
+                       int offset = 0);
     int currentRow() const;
     void setCurrentRow(int row);
 
@@ -93,6 +101,7 @@ Q_SIGNALS:
 private:
     friend class AntListyModel;
 
+    void scrollToModelRow(int row, QAbstractItemView::ScrollHint align, int offset);
     void onViewClicked(const QModelIndex& index);
     void onScrolled(int value);
     void syncStickyChip();

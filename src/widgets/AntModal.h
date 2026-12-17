@@ -11,6 +11,7 @@
 
 class AntButton;
 class AntIcon;
+namespace AntFeedbackOverlay { class Backdrop; }
 class QAbstractButton;
 class QColor;
 class QEvent;
@@ -30,6 +31,7 @@ class QT_ANT_DESIGN_EXPORT AntModal : public QWidget
     Q_PROPERTY(QString content READ content WRITE setContent NOTIFY contentChanged)
     Q_PROPERTY(bool open READ isOpen WRITE setOpen NOTIFY openChanged)
     Q_PROPERTY(bool closable READ isClosable WRITE setClosable NOTIFY closableChanged)
+    Q_PROPERTY(bool keyboard READ keyboard WRITE setKeyboard NOTIFY keyboardChanged)
     Q_PROPERTY(bool maskClosable READ isMaskClosable WRITE setMaskClosable NOTIFY maskClosableChanged)
     Q_PROPERTY(Ant::MaskConfig mask READ mask WRITE setMask NOTIFY maskChanged)
     Q_PROPERTY(bool centered READ isCentered WRITE setCentered NOTIFY centeredChanged)
@@ -40,6 +42,7 @@ class QT_ANT_DESIGN_EXPORT AntModal : public QWidget
 
 public:
     explicit AntModal(QWidget* parent = nullptr);
+    ~AntModal() override;
 
     // Command-style static API
     static AntModal* info(const QString& title, const QString& content, QWidget* parent = nullptr);
@@ -48,6 +51,8 @@ public:
     static AntModal* error(const QString& title, const QString& content, QWidget* parent = nullptr);
     static AntModal* confirm(const QString& title, const QString& content, QWidget* parent = nullptr);
 
+    bool keyboard() const { return m_keyboard; }
+    void setKeyboard(bool enabled);
     QString title() const;
     void setTitle(const QString& title);
 
@@ -99,6 +104,7 @@ Q_SIGNALS:
     void contentChanged(const QString& content);
     void openChanged(bool open);
     void closableChanged(bool closable);
+    void keyboardChanged(bool enabled);
     void maskClosableChanged(bool closable);
     void maskChanged(const Ant::MaskConfig& mask);
     void centeredChanged(bool centered);
@@ -110,14 +116,17 @@ Q_SIGNALS:
     void canceled();
 
 protected:
+    bool focusNextPrevChild(bool next) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     struct DialogGeometryCache
@@ -131,6 +140,8 @@ private:
         int targetWidth = 0;
     };
 
+    friend class AntModalStyle;
+    void refreshBackdrop();
     void ensureHostWidget();
     void releaseHostWidget();
     void syncBody();
@@ -152,6 +163,10 @@ private:
     QString m_content;
     bool m_open = false;
     bool m_closable = true;
+    bool m_keyboard = true;
+    QPointer<QWidget> m_previousFocus;
+    AntFeedbackOverlay::Backdrop* m_backdrop = nullptr;
+    bool m_maskPressed = false;
     bool m_maskClosable = true;
     Ant::MaskConfig m_mask;
     bool m_centered = true;

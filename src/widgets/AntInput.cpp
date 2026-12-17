@@ -1,4 +1,7 @@
 #include "AntInput.h"
+#include "AntIcon.h"
+#include "core/AntFocusRing_p.h"
+#include "styles/AntFieldStyle_p.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -29,7 +32,8 @@ public:
     {
         setAutoRaise(true);
         setFocusPolicy(Qt::NoFocus);
-        setFixedSize(22, 22);
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
     }
 
     void setActive(bool active)
@@ -47,23 +51,46 @@ protected:
     {
         Q_UNUSED(event);
 
-        QColor iconColor = palette().color(QPalette::ButtonText);
+        const auto& token = antTheme->tokens();
+        const auto* input = qobject_cast<const AntInput*>(parentWidget());
+        const int fontSize = input && input->inputSize() == Ant::Size::Large ? token.fontSizeLG : token.fontSize;
+        const int extent = m_kind == Kind::Clear ? token.fontSizeSM : fontSize;
+        QString name;
+        QColor iconColor;
+        switch (m_kind)
+        {
+        case Kind::Clear:
+            name = QStringLiteral("CloseCircleFilled");
+            iconColor = isDown() ? token.colorText : underMouse() ? token.colorTextTertiary : token.colorTextPlaceholder;
+            break;
+        case Kind::Password:
+            name = m_active ? QStringLiteral("EyeOutlined") : QStringLiteral("EyeInvisibleOutlined");
+            iconColor = underMouse() ? token.colorText : token.colorTextTertiary;
+            break;
+        case Kind::Search:
+            name = QStringLiteral("SearchOutlined");
+            iconColor = isDown() ? token.colorPrimaryActive : underMouse() ? token.colorPrimaryHover : token.colorText;
+            break;
+        }
         if (!isEnabled())
-        {
-            iconColor.setAlphaF(0.35);
-        }
-        else if (isDown())
-        {
-            iconColor = antTheme->tokens().colorTextSecondary;
-        }
+            iconColor = token.colorTextDisabled;
 
         QPainter painter(this);
         painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+        const auto pixmap = AntIcon::renderPixmap(name, qRound(extent * devicePixelRatioF()), iconColor);
+        if (!pixmap.isNull())
+        {
+            QRectF target(0, 0, extent, extent);
+            target.moveCenter(QRectF(rect()).center());
+            painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()));
+            return;
+        }
+        // A standalone static-library consumer may not have registered the SVG resources.
         painter.setPen(QPen(iconColor, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         painter.setBrush(Qt::NoBrush);
 
-        QRectF iconRect(0, 0, 16, 16);
-        iconRect.moveCenter(rect().center());
+        QRectF iconRect(0, 0, extent, extent);
+        iconRect.moveCenter(QRectF(rect()).center());
 
         if (m_kind == Kind::Clear)
         {
@@ -80,9 +107,6 @@ protected:
 
         if (m_kind == Kind::Search)
         {
-            painter.setPen(QPen(antTheme->tokens().colorBorder, 1));
-            painter.drawLine(QPointF(0.5, 0), QPointF(0.5, height()));
-
             const QPointF center = iconRect.center() - QPointF(1.2, 1.2);
             painter.setPen(QPen(iconColor, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             painter.drawEllipse(center, 4.8, 4.8);
@@ -118,6 +142,7 @@ private:
 AntInput::AntInput(QWidget* parent)
     : QWidget(parent)
 {
+    AntFieldStyle::initialize(m_frameTransition, this, 200);
     setAttribute(Qt::WA_Hover, true);
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAutoFillBackground(false);
@@ -135,6 +160,9 @@ AntInput::AntInput(QWidget* parent)
 
     m_lineEdit = new QLineEdit(this);
     m_lineEdit->setFrame(false);
+    m_lineEdit->setAttribute(Qt::WA_MacShowFocusRect, false);
+    setFocusProxy(m_lineEdit);
+    setCursor(Qt::IBeamCursor);
     m_lineEdit->setClearButtonEnabled(false);
     m_lineEdit->setAttribute(Qt::WA_TranslucentBackground, true);
     m_lineEdit->setAttribute(Qt::WA_NoSystemBackground, true);
@@ -142,9 +170,24 @@ AntInput::AntInput(QWidget* parent)
     m_lineEdit->installEventFilter(this);
 
     m_clearButton = new AntInputIconButton(AntInputIconButton::Kind::Clear, this);
-    connect(m_clearButton, &QToolButton::clicked, m_lineEdit, &QLineEdit::clear);
+    m_clearButton->setAccessibleName(tr("Clear"));
+    connect(m_clearButton, &QToolButton::clicked, this, [this]() {
+        if (!m_allowClear || !isEnabled() || isReadOnly() || text().isEmpty())
+            return;
+        QPointer<AntInput> guard(this);
+        const bool search = m_searchMode;
+        m_lineEdit->clear();
+        if (!guard)
+            return;
+        m_lineEdit->setFocus(Qt::MouseFocusReason);
+        if (guard)
+            Q_EMIT cleared();
+        if (guard && search)
+            Q_EMIT searchTriggered(QString());
+    });
 
     m_passwordButton = new AntInputIconButton(AntInputIconButton::Kind::Password, this);
+    m_passwordButton->setAccessibleName(tr("Toggle password visibility"));
     m_passwordButton->hide();
     connect(m_passwordButton, &QToolButton::clicked, this, [this]() {
         m_passwordVisible = !m_passwordVisible;
@@ -153,6 +196,7 @@ AntInput::AntInput(QWidget* parent)
     });
 
     m_searchButton = new AntInputIconButton(AntInputIconButton::Kind::Search, this);
+    m_searchButton->setAccessibleName(tr("Search"));
     m_searchButton->hide();
     connect(m_searchButton, &QToolButton::clicked, this, [this]() {
         Q_EMIT searchTriggered(m_lineEdit->text());
@@ -182,12 +226,21 @@ AntInput::AntInput(QWidget* parent)
             updateGeometry();
         }
         updateVisualState();
+        updateFocusFrame();
         update();
     });
 
     rebuildLayout();
     updateVisualState();
     syncInputPerfCounters();
+}
+
+AntInput::~AntInput()
+{
+    // QWidget clears the focus proxy during base destruction. A focused editor
+    // can still emit editingFinished at that point, after AntInput is gone.
+    m_lineEdit->removeEventFilter(this);
+    disconnect(m_lineEdit, nullptr, this, nullptr);
 }
 
 QLineEdit* AntInput::lineEdit() const { return m_lineEdit; }
@@ -231,6 +284,7 @@ void AntInput::setSize(Ant::Size size)
     rebuildLayout();
     updateGeometry();
     update();
+    updateFocusFrame();
     Q_EMIT sizeChanged(m_size);
     Q_EMIT inputSizeChanged(m_size);
 }
@@ -240,6 +294,7 @@ void AntInput::setStatus(Ant::Status status)
     if (m_status == status)
         return;
     m_status = status;
+    updateVisualState();
     updateFrameChrome();
     Q_EMIT statusChanged(m_status);
 }
@@ -253,7 +308,14 @@ void AntInput::setVariant(Ant::Variant variant)
 {
     if (m_variant == variant)
         return;
+    const bool hadSideBorders = m_variant == Ant::Variant::Outlined || m_variant == Ant::Variant::Filled;
     m_variant = variant;
+    const bool hasSideBorders = m_variant == Ant::Variant::Outlined || m_variant == Ant::Variant::Filled;
+    if (hadSideBorders != hasSideBorders)
+        rebuildLayout();
+    else
+        updateVisualState();
+    updateFocusFrame();
     ++m_scopedUpdateCount;
     syncInputPerfCounters();
     update();
@@ -479,7 +541,11 @@ bool AntInput::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == m_lineEdit)
     {
-        if (event->type() == QEvent::FocusIn)
+        if (event->type() == QEvent::ReadOnlyChange)
+        {
+            updateButtonVisibility();
+        }
+        else if (event->type() == QEvent::FocusIn)
         {
             if (m_focused)
             {
@@ -529,23 +595,23 @@ AntInput::Metrics AntInput::metrics() const
     case Ant::Size::Large:
         m.height = token.controlHeightLG;
         m.fontSize = token.fontSizeLG;
-        m.paddingX = token.paddingSM;
+        m.paddingX = token.paddingSM - token.lineWidth;
         m.radius = token.borderRadiusLG;
-        m.iconSize = 18;
+        m.iconSize = m.fontSize;
         break;
     case Ant::Size::Small:
         m.height = token.controlHeightSM;
         m.fontSize = token.fontSize;
-        m.paddingX = token.paddingXS;
+        m.paddingX = token.paddingXS - token.lineWidth;
         m.radius = token.borderRadiusSM;
-        m.iconSize = 14;
+        m.iconSize = m.fontSize;
         break;
     case Ant::Size::Middle:
         m.height = token.controlHeight;
         m.fontSize = token.fontSize;
         m.paddingX = token.paddingSM - token.lineWidth;
         m.radius = token.borderRadius;
-        m.iconSize = 16;
+        m.iconSize = m.fontSize;
         break;
     }
     m_cachedMetrics = m;
@@ -585,41 +651,47 @@ void AntInput::rebuildLayout()
     };
     setupLabel(m_addonBefore);
     setupLabel(m_addonAfter);
+    const auto& token = antTheme->tokens();
+    const bool hasSideBorders = m_variant == Ant::Variant::Outlined || m_variant == Ant::Variant::Filled;
+    const int inset = m.paddingX + (hasSideBorders ? token.lineWidth : 0);
+    // A frameless QLineEdit still reserves two pixels on each side of its text.
+    constexpr int editMargin = 2;
+    const bool prefix = (m_prefixIconLabel && !m_prefixIconLabel->isHidden()) || m_prefixWidget;
+    const bool suffix = (m_suffixIconLabel && !m_suffixIconLabel->isHidden()) || m_suffixWidget;
     m_searchButton->setFixedSize(m.height, contentHeight);
+    m_clearButton->setFixedSize(token.fontSizeSM + token.paddingXXS, contentHeight);
+    m_passwordButton->setFixedSize(m.fontSize + token.paddingXXS, contentHeight);
     updateIconLabel(m_prefixIconLabel, m_prefixIcon);
     updateIconLabel(m_suffixIconLabel, m_suffixIcon);
 
     if (m_addonBefore && !m_addonBefore->isHidden())
         m_layout->addWidget(m_addonBefore);
-    m_layout->addSpacing(m.paddingX);
+    m_layout->addSpacing(inset - (prefix ? 0 : editMargin));
     if (m_prefixIconLabel && !m_prefixIconLabel->isHidden())
     {
         m_layout->addWidget(m_prefixIconLabel);
-        m_layout->addSpacing(6);
+        m_layout->addSpacing(token.paddingXXS - editMargin);
     }
     if (m_prefixWidget)
     {
         m_layout->addWidget(m_prefixWidget);
-        m_layout->addSpacing(6);
+        m_layout->addSpacing(token.paddingXXS - editMargin);
     }
     m_layout->addWidget(m_lineEdit, 1);
     if (m_suffixWidget)
     {
-        m_layout->addSpacing(6);
+        m_layout->addSpacing(token.paddingXXS - editMargin);
         m_layout->addWidget(m_suffixWidget);
     }
     if (m_suffixIconLabel && !m_suffixIconLabel->isHidden())
     {
-        m_layout->addSpacing(6);
+        m_layout->addSpacing(token.paddingXXS - editMargin);
         m_layout->addWidget(m_suffixIconLabel);
     }
     m_layout->addWidget(m_clearButton);
     m_layout->addWidget(m_passwordButton);
+    m_layout->addSpacing(inset - (suffix ? 0 : editMargin));
     m_layout->addWidget(m_searchButton);
-    if (!m_searchMode)
-    {
-        m_layout->addSpacing(m.paddingX);
-    }
     if (m_addonAfter && !m_addonAfter->isHidden())
         m_layout->addWidget(m_addonAfter);
 
@@ -632,7 +704,7 @@ void AntInput::rebuildLayout()
 void AntInput::updateButtonVisibility()
 {
     const QRect oldRegion = clearButtonRect().united(passwordButtonRect()).united(searchButtonRect());
-    const bool clearVisible = m_allowClear && !m_lineEdit->text().isEmpty() && isEnabled();
+    const bool clearVisible = m_allowClear && !isReadOnly() && !m_lineEdit->text().isEmpty() && isEnabled();
     const bool passwordVisible = m_passwordMode;
     const bool searchVisible = m_searchMode;
     const bool changed = (!m_clearButton->isHidden()) != clearVisible ||
@@ -688,10 +760,20 @@ void AntInput::updateVisualState()
     // LineEdit colors via QPalette
     QPalette lePalette = m_lineEdit->palette();
     lePalette.setColor(QPalette::Base, Qt::transparent);
-    lePalette.setColor(QPalette::Text, isEnabled() ? token.colorText : token.colorTextDisabled);
-    lePalette.setColor(QPalette::PlaceholderText, isEnabled() ? token.colorTextPlaceholder : token.colorTextDisabled);
-    lePalette.setColor(QPalette::Highlight, token.colorPrimary);
-    lePalette.setColor(QPalette::HighlightedText, Qt::white);
+    QColor textColor = token.colorText;
+    if (m_variant == Ant::Variant::Borderless || m_variant == Ant::Variant::Filled)
+    {
+        if (m_status == Ant::Status::Error)
+            textColor = token.colorError;
+        else if (m_status == Ant::Status::Warning)
+            textColor = token.colorWarning;
+    }
+    lePalette.setColor(QPalette::Text, textColor);
+    const bool retainStatus = m_variant == Ant::Variant::Borderless && m_status != Ant::Status::Normal;
+    lePalette.setColor(QPalette::Disabled, QPalette::Text, retainStatus ? textColor : AntFieldStyle::mutedText());
+    lePalette.setColor(QPalette::PlaceholderText, AntFieldStyle::mutedText());
+    lePalette.setColor(QPalette::Highlight, AntFieldStyle::selectionBackground());
+    lePalette.setColor(QPalette::HighlightedText, token.colorText);
     if (m_lineEdit->palette() != lePalette)
     {
         m_lineEdit->setPalette(lePalette);
@@ -713,16 +795,10 @@ void AntInput::updateVisualState()
         changed = true;
     }
 
-    // ToolButton colors via QPalette
+    // Icons are rendered directly from current theme tokens.
     for (auto* btn : {m_clearButton, m_passwordButton, m_searchButton})
     {
-        QPalette tbPalette = btn->palette();
-        tbPalette.setColor(QPalette::ButtonText, token.colorTextTertiary);
-        if (btn->palette() != tbPalette)
-        {
-            btn->setPalette(tbPalette);
-            changed = true;
-        }
+        btn->update();
     }
 
     // Addon label colors via QPalette
@@ -754,8 +830,19 @@ void AntInput::updateVisualState()
     }
 }
 
+void AntInput::updateFocusFrame()
+{
+    AntFieldStyle::transition(m_frameTransition, this, m_hovered, m_focused);
+    const auto& token = antTheme->tokens();
+    const QColor fill = m_status == Ant::Status::Error ? token.colorErrorBg
+        : m_status == Ant::Status::Warning ? token.colorWarningBg : token.colorPrimaryBg;
+    AntFocusRing::sync(m_focusRing, this, m_focused && m_variant == Ant::Variant::Outlined,
+                       metrics().radius, fill);
+}
+
 void AntInput::updateFrameChrome()
 {
+    updateFocusFrame();
     if (m_variant == Ant::Variant::Filled || m_variant == Ant::Variant::Borderless)
     {
         ++m_scopedUpdateCount;
@@ -830,18 +917,11 @@ void AntInput::syncInputPerfCounters() const
 
 QColor AntInput::borderColor() const
 {
-    const auto& token = antTheme->tokens();
-    if (!isEnabled())
-        return token.colorBorderDisabled;
-    if (m_status == Ant::Status::Error)
-        return m_hovered || m_focused ? token.colorErrorHover : token.colorError;
-    if (m_status == Ant::Status::Warning)
-        return m_hovered || m_focused ? token.colorWarningHover : token.colorWarning;
-    if (m_focused)
-        return token.colorPrimary;
-    if (m_hovered)
-        return token.colorPrimaryHover;
-    return token.colorBorder;
+    // Disabled outlined and underlined inputs retain their validation border.
+    if (!isEnabled() && m_status != Ant::Status::Normal &&
+        (m_variant == Ant::Variant::Outlined || m_variant == Ant::Variant::Underlined))
+        return AntFieldStyle::borderColor(m_status, true, false, false);
+    return AntFieldStyle::borderColor(m_status, isEnabled(), m_hovered, m_focused);
 }
 
 bool AntInput::isInputFocused() const

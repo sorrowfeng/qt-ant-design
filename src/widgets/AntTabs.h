@@ -9,6 +9,7 @@
 
 #include "core/AntTypes.h"
 
+class AntDropdown;
 class QEvent;
 class QKeyEvent;
 class QMouseEvent;
@@ -107,6 +108,11 @@ Q_SIGNALS:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void changeEvent(QEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
@@ -115,6 +121,10 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    void activateTab(int index);
+    void closeTab(int index);
+    void ensureVisible(int index);
+    void syncOverflow();
     int indexOfKey(const QString& key) const;
     int activeIndex() const;
     int fallbackEnabledIndex(int fromIndex) const;
@@ -158,6 +168,16 @@ private:
     QStackedWidget* m_stack = nullptr;
     QPropertyAnimation* m_indicatorAnimation = nullptr;
     QString m_activeKey;
+    QString m_focusedKey;
+    QString m_pressedKey;
+    bool m_closePressed = false;
+    bool m_addPressed = false;
+    QWidget* m_more = nullptr;
+    AntDropdown* m_overflow = nullptr;
+    mutable QRect m_tabViewport;
+    mutable QRect m_moreRect;
+    mutable int m_scrollOffset = 0;
+    mutable int m_maxScroll = 0;
     Ant::TabsType m_tabsType = Ant::TabsType::Line;
     Ant::Size m_size = Ant::Size::Middle;
     Ant::TabsPlacement m_tabPlacement = Ant::TabsPlacement::Top;

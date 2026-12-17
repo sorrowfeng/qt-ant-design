@@ -5,11 +5,13 @@
 
 #include <QAbstractListModel>
 #include <QEvent>
+#include <QHash>
 #include <QListView>
 #include <QPainter>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
+#include <QVector>
 
 #include <functional>
 
@@ -29,11 +31,8 @@ enum ListyRole
 
 struct ListyRow
 {
-    int kind = 0;
-    QString key;
-    QString title;
-    QString description;
-    QString group;
+    int itemIndex;
+    int headerRow;
 };
 } // namespace
 
@@ -48,35 +47,43 @@ public:
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override
     {
-        return parent.isValid() ? 0 : m_rows.size();
+        return parent.isValid() ? 0 : contentRowCount() + int(m_loading);
     }
 
     QVariant data(const QModelIndex& index, int role) const override
     {
-        if (!index.isValid() || index.row() < 0 || index.row() >= m_rows.size())
+        const int kind = rowKind(index.row());
+        if (kind < 0)
         {
             return {};
         }
-        const ListyRow& row = m_rows.at(index.row());
+        if (role == RowKindRole)
+        {
+            return kind;
+        }
+        if (kind == 2)
+        {
+            return role == TitleRole ? QVariant(QStringLiteral("Loading...")) : QVariant();
+        }
+        const AntListyItem& item = m_items.at(m_grouping ? m_groupRows.at(index.row()).itemIndex : index.row());
+        if (kind == 1)
+        {
+            return role == TitleRole || role == GroupRole ? QVariant(item.group) : QVariant();
+        }
         switch (role)
         {
-        case TitleRole: return row.title;
-        case DescriptionRole: return row.description;
-        case KeyRole: return row.key;
-        case GroupRole: return row.group;
-        case RowKindRole: return row.kind;
+        case TitleRole: return item.title;
+        case DescriptionRole: return item.description;
+        case KeyRole: return item.key;
+        case GroupRole: return item.group;
         default: return {};
         }
     }
 
     Qt::ItemFlags flags(const QModelIndex& index) const override
     {
-        if (!index.isValid())
-        {
-            return Qt::NoItemFlags;
-        }
-        const int kind = m_rows.at(index.row()).kind;
-        if (kind == 2)
+        const int kind = rowKind(index.row());
+        if (kind < 0 || kind == 2)
         {
             // 加载行不可交互
             return Qt::NoItemFlags;
@@ -121,8 +128,8 @@ public:
         {
             m_items.insert(adjusted + i, moved.at(i));
         }
-        endMoveRows();
         rebuildRows();
+        endMoveRows();
         if (onOrderChanged)
         {
             onOrderChanged();
@@ -144,10 +151,26 @@ public:
         {
             return;
         }
-        beginResetModel();
+        // 保持旧行和选中项有效，新数据插在加载行之前。
+        const int first = contentRowCount();
+        int added = items.size();
+        if (m_grouping)
+        {
+            const AntListyItem* previous = m_items.isEmpty() ? nullptr : &m_items.constLast();
+            for (const auto& item : items)
+            {
+                if (!previous || previous->group != item.group)
+                {
+                    ++added;
+                }
+                previous = &item;
+            }
+        }
+        beginInsertRows({}, first, first + added - 1);
+        const int start = m_items.size();
         m_items.append(items);
-        rebuildRows();
-        endResetModel();
+        appendRows(start);
+        endInsertRows();
     }
 
     void clearItems()
@@ -176,11 +199,19 @@ public:
         {
             return;
         }
-        // 加载行会改变 rowCount，必须走 reset
-        beginResetModel();
-        m_loading = loading;
-        rebuildRows();
-        endResetModel();
+        const int footer = contentRowCount();
+        if (loading)
+        {
+            beginInsertRows({}, footer, footer);
+            m_loading = true;
+            endInsertRows();
+        }
+        else
+        {
+            beginRemoveRows({}, footer, footer);
+            m_loading = false;
+            endRemoveRows();
+        }
     }
 
     void setDragSorting(bool sorting)
@@ -196,107 +227,97 @@ public:
     // 数据行号 -> items 下标（跳过分组头和加载行）
     int itemIndexForRow(int row) const
     {
-        if (row < 0 || row >= m_rows.size() || m_rows.at(row).kind != 0)
+        if (rowKind(row) != 0)
         {
             return -1;
         }
-        int itemIndex = -1;
-        for (int r = 0; r <= row; ++r)
+        return m_grouping ? m_groupRows.at(row).itemIndex : row;
+    }
+
+    int rowForItemIndex(int itemIndex) const
+    {
+        if (itemIndex < 0 || itemIndex >= m_items.size())
         {
-            if (m_rows.at(r).kind == 0)
-            {
-                ++itemIndex;
-            }
+            return -1;
         }
-        return itemIndex;
+        return m_grouping ? m_itemRows.at(itemIndex) : itemIndex;
     }
 
     int rowForKey(const QString& key) const
     {
-        for (int r = 0; r < m_rows.size(); ++r)
-        {
-            if (m_rows.at(r).kind == 0 && m_rows.at(r).key == key)
-            {
-                return r;
-            }
-        }
-        return -1;
+        return rowForItemIndex(m_keyIndices.value(key, -1));
     }
 
-    QString groupAtRow(int row) const
+    int rowForGroup(const QString& group) const
     {
-        for (int r = qMin(row, m_rows.size() - 1); r >= 0; --r)
+        return m_groupHeaders.value(group, -1);
+    }
+
+    int groupHeaderRow(int row) const
+    {
+        if (!m_grouping || m_groupRows.isEmpty() || row < 0)
         {
-            if (m_rows.at(r).kind == 1)
-            {
-                return m_rows.at(r).group;
-            }
-            if (m_rows.at(r).kind == 0 && !m_rows.at(r).group.isEmpty())
-            {
-                return m_rows.at(r).group;
-            }
+            return -1;
         }
-        return {};
+        return m_groupRows.at(qMin(row, contentRowCount() - 1)).headerRow;
     }
 
     int rowKind(int row) const
     {
-        return (row >= 0 && row < m_rows.size()) ? m_rows.at(row).kind : -1;
+        if (row < 0 || row >= rowCount())
+        {
+            return -1;
+        }
+        if (row == contentRowCount())
+        {
+            return 2;
+        }
+        return m_grouping && m_groupRows.at(row).headerRow == row ? 1 : 0;
     }
 
 private:
+    int contentRowCount() const
+    {
+        return m_grouping ? m_groupRows.size() : m_items.size();
+    }
+
     void rebuildRows()
     {
-        m_rows.clear();
-        if (m_grouping)
+        m_groupHeaders.clear();
+        m_keyIndices.clear();
+        m_groupRows.clear();
+        m_itemRows.clear();
+        appendRows(0);
+    }
+
+    // 仅分组时需要双向映射。组头指向本组第一个条目，避免复制文本。
+    void appendRows(int start)
+    {
+        int headerRow = m_groupRows.isEmpty() ? -1 : m_groupRows.constLast().headerRow;
+        for (int i = start; i < m_items.size(); ++i)
         {
-            QString lastGroup;
-            bool first = true;
-            for (const AntListyItem& item : m_items)
+            const auto& item = m_items.at(i);
+            if (!m_keyIndices.contains(item.key))
+                m_keyIndices.insert(item.key, i);
+            if (!m_grouping)
+                continue;
+            if (i == 0 || m_items.at(i - 1).group != item.group)
             {
-                if (first || item.group != lastGroup)
-                {
-                    ListyRow header;
-                    header.kind = 1;
-                    header.group = item.group;
-                    header.title = item.group;
-                    m_rows.append(header);
-                    lastGroup = item.group;
-                    first = false;
-                }
-                ListyRow row;
-                row.kind = 0;
-                row.key = item.key;
-                row.title = item.title;
-                row.description = item.description;
-                row.group = item.group;
-                m_rows.append(row);
+                headerRow = m_groupRows.size();
+                if (!m_groupHeaders.contains(item.group))
+                    m_groupHeaders.insert(item.group, headerRow);
+                m_groupRows.append(ListyRow{i, headerRow});
             }
-        }
-        else
-        {
-            for (const AntListyItem& item : m_items)
-            {
-                ListyRow row;
-                row.kind = 0;
-                row.key = item.key;
-                row.title = item.title;
-                row.description = item.description;
-                row.group = item.group;
-                m_rows.append(row);
-            }
-        }
-        if (m_loading)
-        {
-            ListyRow footer;
-            footer.kind = 2;
-            footer.title = QStringLiteral("Loading...");
-            m_rows.append(footer);
+            m_itemRows.append(m_groupRows.size());
+            m_groupRows.append(ListyRow{i, headerRow});
         }
     }
 
     QList<AntListyItem> m_items;
-    QList<ListyRow> m_rows;
+    QHash<QString, int> m_keyIndices;
+    QHash<QString, int> m_groupHeaders;
+    QVector<ListyRow> m_groupRows;
+    QVector<int> m_itemRows;
     bool m_grouping = false;
     bool m_loading = false;
     bool m_dragSorting = false;
@@ -478,8 +499,7 @@ void AntListy::setItems(const QList<AntListyItem>& items)
 
 void AntListy::addItem(const AntListyItem& item)
 {
-    m_model->append({item});
-    syncStickyChip();
+    addItems({item});
 }
 
 void AntListy::addItem(const QString& title, const QString& group)
@@ -487,13 +507,17 @@ void AntListy::addItem(const QString& title, const QString& group)
     AntListyItem item;
     item.title = title;
     item.group = group;
-    m_model->append({item});
-    syncStickyChip();
+    addItem(item);
 }
 
 void AntListy::addItems(const QList<AntListyItem>& items)
 {
+    if (items.isEmpty())
+    {
+        return;
+    }
     m_model->append(items);
+    m_loadMoreArmed = true;
     syncStickyChip();
 }
 
@@ -591,20 +615,67 @@ void AntListy::setLoading(bool loading)
 
 void AntListy::scrollToKey(const QString& key)
 {
-    const int row = m_model->rowForKey(key);
-    if (row >= 0)
-    {
-        m_view->scrollTo(m_model->index(row), QAbstractItemView::PositionAtCenter);
-    }
+    scrollToKey(key, QAbstractItemView::PositionAtCenter);
 }
 
 void AntListy::scrollToRow(int row)
 {
-    if (row < 0 || row >= m_model->rowCount())
-    {
+    scrollToRow(row, QAbstractItemView::PositionAtCenter);
+}
+
+void AntListy::scrollToKey(const QString& key, QAbstractItemView::ScrollHint align, int offset)
+{
+    scrollToModelRow(m_model->rowForKey(key), align, offset);
+}
+
+void AntListy::scrollToRow(int row, QAbstractItemView::ScrollHint align, int offset)
+{
+    scrollToModelRow(m_model->rowForItemIndex(row), align, offset);
+}
+
+void AntListy::scrollToGroup(const QString& group, QAbstractItemView::ScrollHint align, int offset)
+{
+    scrollToModelRow(m_model->rowForGroup(group), align, offset);
+}
+
+void AntListy::scrollToModelRow(int row, QAbstractItemView::ScrollHint align, int offset)
+{
+    const QModelIndex index = m_model->index(row);
+    if (!index.isValid())
         return;
+    const QRect item = m_view->visualRect(index);
+    const int height = m_view->viewport()->height();
+    if (item.isEmpty() || height <= 0)
+        return;
+
+    qint64 topMargin = offset;
+    if (m_stickyGroupHeader && m_groupingEnabled && m_model->rowKind(row) == 0)
+    {
+        const QModelIndex header = m_model->index(m_model->groupHeaderRow(row));
+        topMargin += m_view->visualRect(header).height();
     }
-    m_view->scrollTo(m_model->index(row), QAbstractItemView::PositionAtCenter);
+    qint64 targetTop = topMargin;
+    const qint64 bottomTarget = qint64(height) - item.height() - offset;
+    switch (align)
+    {
+    case QAbstractItemView::EnsureVisible:
+        if (item.top() >= topMargin && item.top() <= bottomTarget)
+            return;
+        targetTop = item.top() < topMargin ? topMargin : bottomTarget;
+        break;
+    case QAbstractItemView::PositionAtBottom:
+        targetTop = bottomTarget;
+        break;
+    case QAbstractItemView::PositionAtCenter:
+        targetTop = qint64(height - item.height()) / 2 + offset;
+        break;
+    case QAbstractItemView::PositionAtTop:
+        break;
+    }
+    // One scroll update avoids a transient loadMoreRequested at the bottom.
+    auto* bar = m_view->verticalScrollBar();
+    const qint64 value = qint64(bar->value()) + item.top() - targetTop;
+    bar->setValue(int(qBound(qint64(bar->minimum()), value, qint64(bar->maximum()))));
 }
 
 int AntListy::currentRow() const
@@ -615,14 +686,10 @@ int AntListy::currentRow() const
 
 void AntListy::setCurrentRow(int row)
 {
-    // row 是数据条目下标；需要换算为模型行号
-    for (int r = 0; r < m_model->rowCount(); ++r)
+    const int modelRow = m_model->rowForItemIndex(row);
+    if (modelRow >= 0)
     {
-        if (m_model->itemIndexForRow(r) == row)
-        {
-            m_view->setCurrentIndex(m_model->index(r));
-            return;
-        }
+        m_view->setCurrentIndex(m_model->index(modelRow));
     }
 }
 
@@ -671,26 +738,18 @@ void AntListy::syncStickyChip()
         return;
     }
     const QModelIndex topIndex = m_view->indexAt(QPoint(0, 0));
-    const QString group = m_model->groupAtRow(topIndex.isValid() ? topIndex.row() : 0);
-    if (group.isEmpty())
+    const QModelIndex header = m_model->index(m_model->groupHeaderRow(topIndex.row()));
+    // 当前分组头仍在视口内时不显示吸顶 chip，避免遮盖同一分组头。
+    if (!header.isValid() || m_view->visualRect(header).bottom() >= 0)
     {
         m_stickyChip->hide();
         return;
     }
-    // 当前分组的分组头仍在视口内时不显示吸顶 chip，避免遮盖同一分组头
-    const int topRow = topIndex.isValid() ? topIndex.row() : 0;
-    for (int r = topRow; r >= 0; --r)
+    const QString group = header.data(GroupRole).toString();
+    if (group.isEmpty())
     {
-        if (m_model->rowKind(r) == 1)
-        {
-            const QRect headerRect = m_view->visualRect(m_model->index(r));
-            if (headerRect.isValid() && headerRect.bottom() >= 0)
-            {
-                m_stickyChip->hide();
-                return;
-            }
-            break;
-        }
+        m_stickyChip->hide();
+        return;
     }
     m_stickyChip->setText(group);
     m_stickyChip->adjustSize();

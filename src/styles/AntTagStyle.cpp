@@ -4,7 +4,7 @@
 #include <QPainter>
 #include <QStyleOption>
 
-#include "styles/AntPalette.h"
+#include "styles/AntIconSvgRenderer.h"
 #include "widgets/AntTag.h"
 
 AntTagStyle::AntTagStyle(QStyle* style)
@@ -63,6 +63,7 @@ void AntTagStyle::onThemeUpdate(QWidget* widget)
     {
         tag->invalidateSizeHintCache();
         tag->invalidateColorCache();
+        tag->updateInteraction();
     }
     AntStyleBase::onThemeUpdate(widget);
 }
@@ -79,131 +80,42 @@ void AntTagStyle::drawTag(const QStyleOption* option, QPainter* painter, const Q
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
-    const QRectF pill = option->rect.adjusted(0.5, 1.5, -0.5, -1.5);
+    const QColor border = tag->borderColor();
+    AntStyleBase::drawCrispRoundedRect(painter, option->rect,
+        border.alpha() ? QPen(border, token.lineWidth) : QPen(Qt::NoPen),
+        tag->backgroundColor(), token.borderRadiusSM, token.borderRadiusSM);
 
-    const QColor base = tag->baseColor();
-    const bool hasCustom = tag->hasCustomColor();
-    const bool hovered = option->state & QStyle::State_MouseOver;
-    const bool enabled = option->state & QStyle::State_Enabled;
-    const bool checkable = tag->isCheckable();
-    const bool checked = tag->isChecked();
-    const bool pressed = tag->isPressedState();
-    const bool closeHovered = tag->isCloseHoveredState();
-    const auto variant = tag->variant();
-
-    // Replicate backgroundColor()
-    QColor bg;
-    if (!enabled)
-    {
-        if (checkable)
-        {
-            bg = checked ? token.colorBgContainerDisabled : QColor(Qt::transparent);
-        }
-        else
-        {
-            bg = token.colorBgContainerDisabled;
-        }
-    }
-    else if (checkable)
-    {
-        if (checked)
-        {
-            bg = pressed ? token.colorPrimaryActive : hovered ? token.colorPrimaryHover : token.colorPrimary;
-        }
-        else
-        {
-            bg = pressed ? token.colorPrimaryActive : hovered ? token.colorFillSecondary : QColor(Qt::transparent);
-        }
-    }
-    else if (!hasCustom)
-    {
-        bg = token.colorFillQuaternary;
-    }
-    else if (variant == Ant::TagVariant::Solid)
-    {
-        bg = base;
-    }
-    else
-    {
-        bg = AntPalette::backgroundColor(base, antTheme->themeMode());
-    }
-
-    // Replicate borderColor()
-    QColor border;
-    if (checkable)
-    {
-        border = QColor(Qt::transparent);
-    }
-    else if (!enabled)
-    {
-        border = token.colorBorderDisabled;
-    }
-    else if (!hasCustom)
-    {
-        border = token.colorBorder;
-    }
-    else
-    {
-        border = variant == Ant::TagVariant::Solid ? base : AntPalette::borderColor(base, antTheme->themeMode());
-    }
-
-    // Replicate textColor()
-    QColor textCol;
-    if (!enabled)
-    {
-        textCol = token.colorTextDisabled;
-    }
-    else if (checkable && checked)
-    {
-        textCol = token.colorTextLightSolid;
-    }
-    else if (checkable)
-    {
-        textCol = pressed ? token.colorTextLightSolid : hovered ? token.colorPrimary : token.colorText;
-    }
-    else if (hasCustom)
-    {
-        textCol = variant == Ant::TagVariant::Solid ? token.colorTextLightSolid : base;
-    }
-    else
-    {
-        textCol = token.colorText;
-    }
-
-    AntStyleBase::drawCrispRoundedRect(painter, pill.toRect(), QPen(border, token.lineWidth), bg,
-        token.borderRadiusSM, token.borderRadiusSM);
-
-    const QFont f = AntStyleBase::withPixelSize(painter->font(), token.fontSizeSM);
+    const QFont f = AntStyleBase::withPixelSize(tag->font(), token.fontSizeSM);
     painter->setFont(f);
-    painter->setPen(textCol);
-
+    painter->setPen(tag->textColor());
+    const auto visual = [tag, option](const QRect& rect) {
+        return QStyle::visualRect(tag->layoutDirection(), option->rect, rect);
+    };
     int x = token.paddingXS;
-    const QString iconText = tag->iconText();
-    if (!iconText.isEmpty())
+    if (!tag->iconText().isEmpty())
     {
-        painter->drawText(QRect(x - 2, 0, 16, option->rect.height()), Qt::AlignCenter, iconText.left(2));
-        x += 18;
+        const QRect icon = visual(QRect(x, 0, token.fontSizeSM, option->rect.height()));
+        painter->drawText(icon, Qt::AlignCenter, tag->iconText().left(2));
+        x += token.fontSizeSM + token.paddingXS - token.lineWidth;
     }
-    const bool closable = tag->isClosable();
-    const int rightReserve = closable ? 18 : token.paddingXXS;
-    painter->drawText(QRect(x, 0, option->rect.width() - x - rightReserve, option->rect.height()),
-                      Qt::AlignLeft | Qt::AlignVCenter, tag->text());
+    const int closeWidth = tag->isClosable() ? tag->closeRect().width() + token.paddingXXS - token.lineWidth : 0;
+    painter->drawText(visual(QRect(x, 0, option->rect.width() - x - closeWidth - token.paddingXS, option->rect.height())),
+                      (tag->isRightToLeft() ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, tag->text());
 
-    if (closable)
+    if (tag->isClosable())
     {
-        const QRect close = tag->closeRect();
-        AntStyleBase::drawCrispRoundedRect(painter, close, Qt::NoPen, Qt::transparent,
-            token.borderRadiusXS, token.borderRadiusXS);
-        QColor closeColor = enabled ? token.colorTextTertiary : token.colorTextDisabled;
-        if (enabled && closeHovered)
+        if (tag->m_keyboardFocus && !tag->isCheckable() && tag->isEnabled())
         {
-            closeColor = token.colorText;
+            // The close action has its own inline outline above the tag fill.
+            const int inset = token.lineWidth;
+            const QRect outline = tag->closeRect().adjusted(-inset, -inset, inset, inset);
+            const QColor focus = antTheme->tokens(Ant::ThemeMode::Default).colorPrimaryActive;
+            AntStyleBase::drawCrispRoundedRect(painter, outline, QPen(focus, inset), Qt::NoBrush,
+                                                token.borderRadiusXS, token.borderRadiusXS);
         }
-        painter->setPen(QPen(closeColor, 1.3, Qt::SolidLine, Qt::RoundCap));
-        const QPoint c = close.center();
-        painter->drawLine(QPoint(c.x() - 3, c.y() - 3), QPoint(c.x() + 3, c.y() + 3));
-        painter->drawLine(QPoint(c.x() + 3, c.y() - 3), QPoint(c.x() - 3, c.y() + 3));
+        const QColor closeColor = !tag->isEnabled() ? token.colorTextDisabled
+            : tag->isCloseHoveredState() ? token.colorText : token.colorTextTertiary;
+        AntIconSvgRenderer::drawIcon(*painter, QStringLiteral("CloseOutlined"), tag->closeRect(), closeColor);
     }
-
     painter->restore();
 }

@@ -1,5 +1,9 @@
+#include <QApplication>
 #include <QCoreApplication>
+#include <QPainter>
+#include <QTimer>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QMoveEvent>
 #include <QSignalSpy>
@@ -9,6 +13,7 @@
 
 #include <limits>
 
+#include "core/AntAnchorWatch.h"
 #include "core/AntLocale.h"
 #include "core/AntTheme.h"
 #include "widgets/AntAlert.h"
@@ -20,6 +25,8 @@
 #include "widgets/AntPopconfirm.h"
 #include "widgets/AntPopover.h"
 #include "widgets/AntProgress.h"
+#include "widgets/AntPagination.h"
+#include "widgets/AntSelect.h"
 #include "widgets/AntResult.h"
 #include "widgets/AntSkeleton.h"
 #include "widgets/AntSpin.h"
@@ -54,10 +61,17 @@ class TestAntFeedback : public QObject
 private slots:
     void alert();
     void alertCachesLayoutAndScopesCloseHover();
+    void overlayFocusBlurAndDismissal();
+    void overlayBlurLifecycle();
+    void drawerReversesDuringMotion();
+    void messageHoverResumesRemainingTime();
+    void notificationDismissalAndGeometry();
+    void tooltipDelaysAndTargetChanges();
     void drawer();
     void drawerCachesGeometryAndScopesAnimationUpdates();
     void message();
     void messageCachesLayoutShadowAndScopesUpdates();
+    void anchorWatchDetachesOnRebind();
     void notification();
     void notificationCachesLayoutShadowAndScopesUpdates();
     void messageAndNotificationFollowAntWindowAnchor();
@@ -69,6 +83,7 @@ private slots:
     void popover();
     void popoverCachesLayoutAndSkipsPlacementWork();
     void progress();
+    void dashboardGapPlacement();
     void progressExtremeIntegerRangeIsStable();
     void progressCachesGeometryAndScopesUpdates();
     void result();
@@ -173,6 +188,243 @@ void TestAntFeedback::alertCachesLayoutAndScopesCloseHover()
     QCOMPARE(alert.property("antAlertLastUpdateMode").toString(), QStringLiteral("description"));
     alert.grab();
     QVERIFY(alert.property("antAlertLayoutBuildCount").toInt() > layoutBuildsBeforeChange);
+}
+
+void TestAntFeedback::overlayFocusBlurAndDismissal()
+{
+    class Pattern : public QWidget
+    {
+    public:
+        int edge = 40;
+
+        void paintEvent(QPaintEvent*) override
+        {
+            QPainter p(this);
+            p.fillRect(rect(), Qt::white);
+            p.fillRect(0, 0, edge, height(), Qt::black);
+        }
+    } host;
+    host.resize(720, 420);
+    QLineEdit trigger(&host);
+    trigger.move(120, 20);
+    host.show();
+    QApplication::setActiveWindow(&host);
+    trigger.setFocus();
+    QTRY_VERIFY(trigger.hasFocus());
+
+    AntModal modal(&host);
+    modal.setTitle(QStringLiteral("Save changes"));
+    modal.setContent(QStringLiteral("Continue?"));
+    modal.setMask({true, true});
+    modal.setClosable(false);
+    modal.setOpen(true);
+    QTRY_VERIFY_WITH_TIMEOUT(modal.animationProgress() >= 1.0, 600);
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+    QVERIFY(modal.isAncestorOf(QApplication::focusWidget()));
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Backtab);
+    QVERIFY(modal.isAncestorOf(QApplication::focusWidget()));
+
+    const auto sample = [&host](int x = 38) {
+        QImage image(host.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        host.render(&image);
+        return image.pixelColor(x, 80).red();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(sample() > 10, 1000);
+    // Pixel centres are 0.5, 4.5 and 8.5 logical pixels from the edge.
+    // Compare the CSS blur(4px) Gaussian step response before changing it.
+    const int white = sample(80);
+    QVERIFY(qAbs(sample(39) - white * 0.45) < 5);
+    QVERIFY(qAbs(sample(35) - white * 0.13) < 5);
+    QVERIFY(qAbs(sample(31) - white * 0.017) < 4);
+    host.edge = 72;
+    host.update();
+    QTRY_COMPARE_WITH_TIMEOUT(sample(), 0, 1000);
+    QVERIFY(qAbs(sample(71) - white * 0.45) < 5);
+    modal.setMask({true, false});
+    host.edge = 40;
+    QCOMPARE(sample(), 0);
+    QTest::mouseClick(&modal, Qt::RightButton, Qt::NoModifier, QPoint(20, 20));
+    QTest::mousePress(&modal, Qt::LeftButton, Qt::NoModifier, QPoint(20, 20));
+    QTest::mouseRelease(&modal, Qt::LeftButton, Qt::NoModifier, modal.rect().center());
+    QVERIFY(modal.isOpen());
+    modal.setKeyboard(false);
+    QTest::keyClick(&modal, Qt::Key_Escape);
+    QVERIFY(modal.isOpen());
+    modal.setKeyboard(true);
+    QSignalSpy canceled(&modal, &AntModal::canceled);
+    QTest::keyClick(&modal, Qt::Key_Escape);
+    QCOMPARE(canceled.count(), 1);
+    QTRY_VERIFY_WITH_TIMEOUT(!modal.isVisible(), 600);
+    QVERIFY(trigger.hasFocus());
+
+    AntDrawer drawer(&host);
+    drawer.setMask({false, true});
+    drawer.setClosable(false);
+    drawer.setBodyWidget(new QLineEdit);
+    drawer.open();
+    QTRY_VERIFY_WITH_TIMEOUT(drawer.maskProgress() >= 1.0, 700);
+    QTRY_VERIFY_WITH_TIMEOUT(sample() > 10, 1000);
+    host.edge = 72;
+    host.update();
+    QTRY_COMPARE_WITH_TIMEOUT(sample(), 0, 1000);
+    QVERIFY(qAbs(sample(71) - white * 0.45) < 5);
+    QTest::keyClick(&drawer, Qt::Key_Tab);
+    QVERIFY(drawer.isAncestorOf(QApplication::focusWidget()));
+    QTest::mouseClick(&drawer, Qt::LeftButton, Qt::NoModifier, QPoint(20, 20));
+    QVERIFY(drawer.isOpen());
+    QTest::keyClick(&drawer, Qt::Key_Escape);
+    QTRY_VERIFY_WITH_TIMEOUT(!drawer.isVisible(), 700);
+    QVERIFY(trigger.hasFocus());
+}
+
+void TestAntFeedback::overlayBlurLifecycle()
+{
+    struct Pattern : public QWidget
+    {
+        bool drawing = false;
+        bool recursive = false;
+        void paintEvent(QPaintEvent*) override
+        {
+            recursive |= drawing;
+            drawing = true;
+            QPainter p(this);
+            p.fillRect(rect(), Qt::white);
+            p.fillRect(0, 0, 40, height(), Qt::black);
+            drawing = false;
+        }
+    } host;
+    host.resize(1000, 640);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    for (int i = 0; i < 4; ++i)
+    {
+        auto* modal = new AntModal(&host);
+        modal->setMask({true, true});
+        modal->setOpen(true);
+        QCoreApplication::processEvents();
+        host.resize(940 + 10 * i, 600);
+        QCoreApplication::processEvents();
+        modal->hide();
+        delete modal;
+
+        auto* drawer = new AntDrawer(&host);
+        drawer->setMask({true, true});
+        drawer->open();
+        QCoreApplication::processEvents();
+        delete drawer;
+    }
+    AntDrawer last(&host);
+    last.setMask({true, true});
+    last.open();
+    QTRY_VERIFY_WITH_TIMEOUT(last.maskProgress() == 1.0, 1000);
+    auto edge = [&]() {
+        QImage image(host.size(), QImage::Format_RGB32);
+        host.render(&image);
+        return image.pixelColor(38, 80).red();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(edge() > 10, 1500);
+    last.setMask({true, false});
+    QCOMPARE(edge(), 0);
+    QVERIFY(!host.recursive);
+}
+
+void TestAntFeedback::drawerReversesDuringMotion()
+{
+    QWidget host;
+    host.resize(540, 320);
+    host.show();
+    AntDrawer drawer(&host);
+    QSignalSpy opened(&drawer, &AntDrawer::opened);
+    QSignalSpy closed(&drawer, &AntDrawer::closed);
+    drawer.open();
+    drawer.close();
+    QVERIFY(!drawer.isOpen());
+    drawer.open();
+    drawer.setDrawerWidth(240);
+    host.resize(560, 330);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 800);
+    QCOMPARE(closed.count(), 0);
+    QCOMPARE(drawer.currentPanelGeometry(), QRect(320, 0, 240, 330));
+    QTest::mouseClick(&drawer, Qt::LeftButton, Qt::NoModifier, QPoint(12, 30));
+    QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 800);
+}
+
+void TestAntFeedback::messageHoverResumesRemainingTime()
+{
+    AntMessage message;
+    message.setAttribute(Qt::WA_DeleteOnClose, false);
+    message.setDuration(1500);
+    message.setPauseOnHover(false);
+    message.setText(QStringLiteral("Saved"));
+    message.show();
+    QTimer* timer = message.findChild<QTimer*>(QString(), Qt::FindDirectChildrenOnly);
+    QVERIFY(timer && timer->isActive());
+    QTest::qWait(150);
+    QEnterEvent enter(QPointF(10, 10), QPointF(10, 10), QPointF(10, 10));
+    QCoreApplication::sendEvent(&message, &enter);
+    message.setPauseOnHover(true);
+    QVERIFY(!timer->isActive());
+    message.setPauseOnHover(false);
+    QVERIFY(timer->isActive());
+    QVERIFY(timer->remainingTime() < 1450);
+    message.setDuration(0);
+    QVERIFY(!timer->isActive());
+    message.hide();
+}
+
+void TestAntFeedback::notificationDismissalAndGeometry()
+{
+    QWidget host;
+    host.resize(700, 420);
+    host.show();
+    QPointer<AntNotification> n = AntNotification::success(QStringLiteral("Saved"), QStringLiteral("Ready"), &host, 0);
+    QTRY_VERIFY_WITH_TIMEOUT(n && n->isVisible(), 300);
+    QCOMPARE(n->sizeHint(), QSize(420, 130));
+    QSignalSpy clicked(n, &AntNotification::clicked);
+    const QPoint close(n->width() - 53, 49);
+    QTest::mousePress(n, Qt::LeftButton, Qt::NoModifier, close);
+    QTest::mouseRelease(n, Qt::LeftButton, Qt::NoModifier, n->rect().center());
+    QCOMPARE(clicked.count(), 0);
+    QTest::mouseClick(n, Qt::LeftButton, Qt::NoModifier, n->rect().center());
+    QCOMPARE(clicked.count(), 1);
+    host.resize(340, 360);
+    QTRY_COMPARE_WITH_TIMEOUT(n->width(), 328, 500);
+    QTest::mouseClick(n, Qt::LeftButton, Qt::NoModifier, QPoint(n->width() - 53, 49));
+    QTRY_VERIFY_WITH_TIMEOUT(!n, 500);
+}
+
+void TestAntFeedback::tooltipDelaysAndTargetChanges()
+{
+    QWidget host;
+    host.resize(400, 300);
+    QWidget first(&host), second(&host);
+    first.setGeometry(100, 120, 60, 32);
+    second.setGeometry(220, 120, 60, 32);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    AntToolTip tip;
+    tip.setTitle(QStringLiteral("Save changes"));
+    tip.setTarget(&first);
+    tip.setOpenDelay(0);
+    tip.setCloseDelay(180);
+    QEnterEvent enter(QPointF(4, 4), QPointF(4, 4), QPointF(4, 4));
+    QEvent leave(QEvent::Leave);
+    QCoreApplication::sendEvent(&first, &enter);
+    QTRY_VERIFY_WITH_TIMEOUT(tip.isVisible(), 300);
+    QCoreApplication::sendEvent(&first, &leave);
+    QCoreApplication::sendEvent(&first, &enter);
+    QTest::qWait(340);
+    QVERIFY(tip.isVisible());
+    tip.setTarget(&second);
+    QVERIFY(!tip.isVisible());
+    tip.showTooltip();
+    QVERIFY(tip.isVisible());
+    QTest::keyClick(&second, Qt::Key_Escape);
+    QTRY_VERIFY_WITH_TIMEOUT(!tip.isVisible(), 500);
+    tip.showTooltip();
+    tip.setTitle(QString());
+    QTRY_VERIFY_WITH_TIMEOUT(!tip.isVisible(), 500);
 }
 
 void TestAntFeedback::drawer()
@@ -334,6 +586,14 @@ void TestAntFeedback::messageCachesLayoutShadowAndScopesUpdates()
     QTRY_VERIFY_WITH_TIMEOUT(second->isVisible(), 300);
     QVERIFY(first->property("antMessageRelayoutSkipCount").toInt() > firstRelayoutSkips);
 
+    first->setText(QStringLiteral("Saved changes. ").repeated(8));
+    const QSize wide = first->sizeHint();
+    anchor.resize(240, 240);
+    QTRY_VERIFY_WITH_TIMEOUT(first->width() < wide.width(), 500);
+    QVERIFY(first->height() > wide.height());
+    anchor.resize(480, 240);
+    QTRY_COMPARE_WITH_TIMEOUT(first->size(), wide, 500);
+
     if (second)
     {
         second->close();
@@ -342,6 +602,29 @@ void TestAntFeedback::messageCachesLayoutShadowAndScopesUpdates()
     {
         first->close();
     }
+}
+
+void TestAntFeedback::anchorWatchDetachesOnRebind()
+{
+    QWidget window;
+    auto* oldAnchor = new QWidget(&window);
+    auto* currentAnchor = new QWidget(&window);
+    QObject filter;
+    int calls = 0;
+    AntAnchorWatch watch;
+    watch.set(oldAnchor, &filter, [&]() { ++calls; });
+    watch.set(currentAnchor, &filter, [&]() { ++calls; });
+    delete oldAnchor;
+    QCOMPARE(calls, 0);
+    QCOMPARE(watch.anchor(), currentAnchor);
+    delete currentAnchor;
+    QCOMPARE(calls, 1);
+    QVERIFY(!watch.isValid());
+    auto* detached = new QWidget(&window);
+    watch.set(detached, &filter, [&]() { ++calls; });
+    watch.clear();
+    delete detached;
+    QCOMPARE(calls, 1);
 }
 
 void TestAntFeedback::notification()
@@ -427,6 +710,8 @@ void TestAntFeedback::notificationCachesLayoutShadowAndScopesUpdates()
     notification.setDescription(QStringLiteral("Repeated paints should reuse notification layout and soft shadow."));
     notification.setNotificationType(Ant::MessageType::Success);
     notification.setDuration(1200);
+    // Countdown painting must run even if the platform places the cursor over the window.
+    notification.setPauseOnHover(false);
     notification.setShowProgress(true);
     notification.resize(notification.sizeHint());
 
@@ -450,6 +735,15 @@ void TestAntFeedback::notificationCachesLayoutShadowAndScopesUpdates()
     QTRY_VERIFY_WITH_TIMEOUT(notification.property("antNotificationProgressRegionUpdateCount").toInt() > progressUpdates,
                              250);
     QCOMPARE(notification.property("antNotificationLastUpdateMode").toString(), QStringLiteral("progress"));
+
+    QEnterEvent enter(QPointF(10, 10), QPointF(10, 10), QPointF(10, 10));
+    QCoreApplication::sendEvent(&notification, &enter);
+    notification.setPauseOnHover(true);
+    const qreal paused = notification.progressRatio();
+    QTest::qWait(70);
+    QCOMPARE(notification.progressRatio(), paused);
+    notification.setPauseOnHover(false);
+    QTRY_VERIFY_WITH_TIMEOUT(notification.progressRatio() < paused, 250);
 
     notification.setNotificationType(Ant::MessageType::Loading);
     const int spinnerUpdates = notification.property("antNotificationSpinnerRegionUpdateCount").toInt();
@@ -985,6 +1279,49 @@ void TestAntFeedback::progress()
     QCOMPARE(circleSpy.count(), 1);
 }
 
+void TestAntFeedback::dashboardGapPlacement()
+{
+    AntProgress gauge;
+    gauge.setProgressType(Ant::ProgressType::Dashboard);
+    gauge.setLayoutDirection(Qt::LeftToRight);
+    gauge.setShowInfo(false);
+    gauge.setPercent(100);
+    gauge.resize(120, 120);
+    QCOMPARE(gauge.gapDegree(), 75);
+    QCOMPARE(gauge.gapPlacement(), Ant::EdgePlacement::Bottom);
+    QSignalSpy placement(&gauge, &AntProgress::gapPlacementChanged);
+    QSignalSpy degree(&gauge, &AntProgress::gapDegreeChanged);
+    const auto render = [&]() {
+        QImage image(gauge.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        gauge.render(&image);
+        return image;
+    };
+    const auto bottom = render();
+    const auto gap = bottom.pixel(60, 112);
+    const auto stroke = bottom.pixel(60, 8);
+    QVERIFY(gap != stroke);
+    gauge.setGapPlacement(Ant::EdgePlacement::Top);
+    QCOMPARE(render().pixel(60, 8), gap);
+    gauge.setGapPlacement(Ant::EdgePlacement::Start);
+    QCOMPARE(render().pixel(8, 60), gap);
+    gauge.setLayoutDirection(Qt::RightToLeft);
+    QCOMPARE(render().pixel(112, 60), gap);
+    gauge.setGapPlacement(Ant::EdgePlacement::End);
+    gauge.setGapPlacement(Ant::EdgePlacement::End);
+    QCOMPARE(render().pixel(8, 60), gap);
+    QCOMPARE(placement.count(), 3);
+    gauge.setGapDegree(360);
+    QCOMPARE(gauge.gapDegree(), 295);
+    gauge.setGapDegree(-1);
+    QCOMPARE(gauge.gapDegree(), 0);
+    QCOMPARE(render().pixel(8, 60), stroke);
+    QCOMPARE(degree.count(), 2);
+    gauge.setProgressType(Ant::ProgressType::Circle);
+    gauge.setGapDegree(90);
+    QCOMPARE(render().pixel(8, 60), stroke);
+}
+
 void TestAntFeedback::progressExtremeIntegerRangeIsStable()
 {
     const int minimum = std::numeric_limits<int>::min();
@@ -1359,7 +1696,8 @@ void TestAntFeedback::tooltip()
     QCOMPARE(w->placement(), Ant::Placement::Top);
     QCOMPARE(w->renderPlacement(), Ant::Placement::Top);
     QCOMPARE(w->arrowVisible(), true);
-    QCOMPARE(w->openDelay(), 120);
+    QCOMPARE(w->openDelay(), 100);
+    QCOMPARE(w->closeDelay(), 100);
 
     QSignalSpy titleSpy(w, &AntToolTip::titleChanged);
     w->setTitle("Tooltip text");
@@ -1522,10 +1860,25 @@ void TestAntFeedback::localeBuiltInTextsFollowLanguage()
     QCOMPARE(antLocale->text(QStringLiteral("Popconfirm.cancelText")), QStringLiteral("Cancel"));
     QVERIFY(!antLocale->keys().isEmpty());
 
+    AntSelect select;
+    select.setEditable(true);
+    auto* search = select.findChild<QLineEdit*>();
+    QVERIFY(search);
+    QCOMPARE(search->placeholderText(), QStringLiteral("Search"));
+    AntPagination pagination;
+    pagination.setShowQuickJumper(true);
+    pagination.sizeHint();
+    const int builds = pagination.property("antPaginationPageItemsBuildCount").toInt();
+
     QSignalSpy languageSpy(antLocale, &AntLocale::languageChanged);
     antLocale->setLanguage(Ant::LocaleLanguage::ChineseSimplified);
     QCOMPARE(antLocale->language(), Ant::LocaleLanguage::ChineseSimplified);
     QCOMPARE(languageSpy.count(), 1);
+    QCOMPARE(search->placeholderText(), QStringLiteral("搜索"));
+    QCOMPARE(antLocale->text(QStringLiteral("Table.summary")).arg(1).arg(10).arg(20),
+             QStringLiteral("第 1–10 条，共 20 条"));
+    pagination.sizeHint();
+    QVERIFY(pagination.property("antPaginationPageItemsBuildCount").toInt() > builds);
     QCOMPARE(antLocale->text(QStringLiteral("Modal.okText")), QStringLiteral("确定"));
     QCOMPARE(antLocale->text(QStringLiteral("Modal.cancelText")), QStringLiteral("取消"));
 
@@ -1539,6 +1892,7 @@ void TestAntFeedback::localeBuiltInTextsFollowLanguage()
     // 已存在且未被用户覆盖的实例跟随语言切换
     antLocale->setLanguage(Ant::LocaleLanguage::English);
     QCOMPARE(modal.okText(), QStringLiteral("OK"));
+    QCOMPARE(search->placeholderText(), QStringLiteral("Search"));
     QCOMPARE(popconfirm.cancelText(), QStringLiteral("Cancel"));
 
     // 用户显式覆盖后不跟随
