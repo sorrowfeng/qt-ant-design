@@ -99,7 +99,7 @@ foreach(required_pattern IN ITEMS
         "TestAntInstallConsumer"
         "Run installed example smoke"
         "runs-on: ubuntu-22.04"
-        "runs-on: macos-14"
+        "runs-on: macos-15"
         "BUILD_SHARED_LIBS")
     if(NOT workflow MATCHES "${required_pattern}")
         message(FATAL_ERROR "CI workflow is missing required policy: ${required_pattern}")

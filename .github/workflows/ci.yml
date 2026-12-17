@@ -193,7 +193,7 @@ jobs:
 
   macos:
     name: macOS Qt 6 shared Release
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - name: Checkout
