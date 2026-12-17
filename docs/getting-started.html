@@ -587,7 +587,8 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
     <section class="section content-grid">
       <aside class="side">
         <a href="#requirements">环境要求</a>
-        <a href="#fast-path">最短路径</a>
+        <a href="#fast-path">构建示例</a>
+        <a href="#upgrading">升级到 dev</a>
         <a href="#subdir">子目录接入</a>
         <a href="#package">安装包接入</a>
         <a href="#startup">启动初始化</a>
@@ -602,11 +603,11 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
             <li>C++17 编译器，CMake 3.16+（使用 <code>CMakePresets.json</code> 需要 CMake 3.21+）。</li>
             <li>支持 Windows、macOS、Linux；Windows 下推荐在 <code>QApplication</code> 创建前启用高 DPI 感知，项目已提供统一启动入口。</li>
           </ul>
-          <div class="callout">当前版本 <strong>v0.1.3</strong>：91 个公开组件、70 / 70 Ant Design 标准组件覆盖、848 个官方图标、68 个 <code>QProxyStyle</code> Style 类，以及 158 个 CTest 条目（52 深度/系统 + 106 逐控件 smoke）。</div>
+          <div class="callout">当前发布版为 <strong>v0.1.3</strong>。本文档包含尚未发布的开发版接口。<a href="#upgrading">查看升级注意事项</a></div>
         </section>
         <section id="fast-path">
-          <h2>最短路径</h2>
-          <p>首次 clone 后可以先跑通 example，再决定是随业务工程一起构建，还是安装后通过 CMake package 消费。</p>
+          <h2>构建示例</h2>
+          <p>本指南的组件 API 对应 <a href="https://github.com/sorrowfeng/qt-ant-design/tree/dev">dev 分支</a>。在项目根目录执行下列命令，将 Qt 路径替换为本机的安装目录。</p>
           <div class="quick-steps">
             <div class="quick-step"><strong>1. 配置 Qt 套件</strong><p>把 <code>CMAKE_PREFIX_PATH</code> 指向当前 Qt5 或 Qt6 安装目录。</p></div>
             <div class="quick-step"><strong>2. 构建 example</strong><p>先验证示例窗口、图标、弹层和高 DPI 表现是否符合预期。</p></div>
@@ -615,6 +616,16 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
           <pre><code class="language-bash">cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/Qt -DBUILD_SHARED_LIBS=OFF
 cmake --build build --config Debug --target qt-ant-design-example</code></pre>
           <p>默认构建静态库；需要动态库时传 <code>-DBUILD_SHARED_LIBS=ON</code>。作为子项目被 <code>add_subdirectory()</code> 引入时，示例、测试与逐控件 smoke 默认关闭，只构建库。</p>
+        </section>
+        <section id="upgrading">
+          <h2>从 v0.1.3 升级到 dev</h2>
+          <p>请同步更新头文件和库，重新编译应用。以下改动会影响已有界面和信号处理。</p>
+          <ul>
+            <li><a href="../components/#antbutton">Button</a> 的焦点环绘制在按钮外侧。默认密度的三档高度为 24、32 和 40 个逻辑像素。</li>
+            <li><a href="../components/#antselect">Select</a> 和 <a href="../components/#anttreeselect">TreeSelect</a> 在选择框内搜索。多选标签按可用宽度换行，布局应留出足够高度。</li>
+            <li><a href="../components/#anttimepicker">TimePicker</a> 点击时间列先预览，确认后提交，Esc 取消。</li>
+            <li><a href="../components/#anttable">Table</a> 的行索引遵循筛选和排序后的顺序。跨页保存选择时，请指定唯一的 <code>rowKey</code>。</li>
+          </ul>
         </section>
         <section id="subdir">
           <h2>作为子目录接入</h2>

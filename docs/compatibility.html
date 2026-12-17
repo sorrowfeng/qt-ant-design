@@ -544,22 +544,22 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
         <a href="#snapshot">质量快照</a>
         <a href="#qt">Qt 版本</a>
         <a href="#dpi">高 DPI</a>
-        <a href="#quality">质量门禁</a>
+        <a href="#quality">开发版实测</a>
         <a href="#pages">Pages 发布</a>
       </aside>
       <article class="article">
         <section id="snapshot">
           <h2>质量快照</h2>
           <div class="feature-grid">
-            <article class="card"><h3>Qt5 + Qt6</h3><p>CMake 自动识别 Qt5 / Qt6，当前重点验证 Qt 5.15.2 与 Qt 6.x。</p></article>
-            <article class="card"><h3>High DPI</h3><p>覆盖 1.0、1.25、1.5 缩放比例，减少多分辨率下的尺寸和截图漂移。</p></article>
+            <article class="card"><h3>Qt5 + Qt6</h3><p>CMake 自动识别 Qt5 / Qt6，最低支持 Qt 5.15.2 和 Qt 6.5.0。</p></article>
+            <article class="card"><h3>High DPI</h3><p>按物理像素导出 100%、125%、150%、175% 和 200% 五档截图。</p></article>
             <article class="card"><h3>Icon Parity</h3><p>AntIcon 使用统一 SVG 资源和渲染路径，目标是在 Qt5 与 Qt6 下保持同一视觉结果。</p></article>
-            <article class="card"><h3>47 个 CTest</h3><p>包含组件行为、视觉 atlas、度量审计、无 QSS 门禁和 example 页面遍历。</p></article>
+            <article class="card"><h3>162 个 Windows 测试条目</h3><p>开发版配置 56 项系统测试与 106 项逐控件烟测。其余平台共 161 项。</p></article>
           </div>
         </section>
         <section id="qt">
           <h2>Qt 版本</h2>
-          <p>CMake 配置时使用 <code>find_package(QT NAMES Qt6 Qt5 ...)</code> 自动识别 Qt6 或 Qt5。当前重点验证环境包含 Qt 5.15.2 和 Qt 6.x。</p>
+          <p>CMake 配置时使用 <code>find_package(QT NAMES Qt6 Qt5 ...)</code> 自动识别 Qt6 或 Qt5。开发版在 macOS 上验证了 Qt 5.15.2 和 Qt 6.11.2。</p>
           <ul>
             <li>Qt5 / Qt6 AntIcon 渲染保持同一 SVG 资源路径和视觉结果。</li>
             <li>输入框、树、列表、滚动区域、对话框和文件对话框覆盖专项视觉回归。</li>
@@ -569,10 +569,14 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
         <section id="dpi">
           <h2>高 DPI 与多分辨率</h2>
           <p><code>AntDesign::configureHighDpi()</code> 在 Qt5 下启用逻辑高 DPI 缩放和高 DPI pixmap，并使用 pass-through scale rounding 策略减少 125%、150% 缩放下的尺寸漂移。<code>AntDesign::initialize()</code> 在 <code>QApplication</code> 创建前调用时会自动完成这一步；创建 app 后仍需调用 <code>AntDesign::initialize(&app)</code> 加载资源、字体和主题。</p>
-          <div class="callout">示例程序在主屏幕分辨率和缩放比例之外，还通过自动化测试覆盖 1.0、1.25、1.5 等比例的逻辑截图尺寸。</div>
+          <div class="callout">相同逻辑高度的按钮场景在五档缩放下分别导出 136、170、204、238、272 像素高的图像，覆盖控件本体与浮层。</div>
         </section>
         <section id="quality">
-          <h2>质量门禁</h2>
+          <h2>2026-12-18 开发版实测</h2>
+          <p>macOS 上的 Qt 6.11.2 通过 161 项测试，Qt 5.15.2 经 Rosetta 运行，通过 55 项系统测试。Qt 6 开启 ASan 和 UBSan 的 17 项定向检查均通过，未开启泄漏检测。</p>
+          <p><strong>跨版本渲染</strong>　28 个场景、两套主题、五档缩放，共 280 组 Qt 5 与 Qt 6 截图通过各场景的差异阈值。</p>
+          <p><strong>浏览器对照</strong>　以 Chrome 中的 Ant Design 6.7.4 为参照。基础控件 106 组高度一致，宽度最大差异 2.59 个逻辑像素。输入和选择框 160 组状态检查、六种录入控件的 396 处颜色采样均通过。字体、阴影和动画中间帧仍可能存在差异。</p>
+          <p><a href="https://github.com/sorrowfeng/qt-ant-design/blob/dev/docs/antd-6.7-review.md">查看交互清单与万行数据基准</a> · <a href="https://github.com/sorrowfeng/qt-ant-design/actions/workflows/ci.yml?query=branch%3Adev">查看 dev 的持续集成结果</a></p>
           <div class="feature-grid">
             <article class="card"><h3>组件可靠性</h3><p>公开组件覆盖 API、信号、生命周期、主题切换和渲染烟测。</p></article>
             <article class="card"><h3>视觉对齐</h3><p>组件截图和 Qt5/Qt6 atlas 对比用于发现渲染差异。</p></article>

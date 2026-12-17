@@ -552,14 +552,16 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
         <section id="snapshot">
           <h2>版本快照</h2>
           <div class="feature-grid">
-            <article class="card"><h3>v0.1.3</h3><p>当前发布版本，内置 manifest 修复、高 DPI 初始化优化与 Qt5 / Qt6 视觉一致性改进，版本源统一在根目录 <code>VERSION</code>。</p></article>
-            <article class="card"><h3>91 个公开组件</h3><p>覆盖 70 / 70 Ant Design 标准组件，并补充窗口、对话框、Dock、Ribbon、Nav 等 19 个桌面扩展组件。</p></article>
+            <article class="card"><h3>v0.1.3</h3><p>当前发布版。此页中的适配与验证信息对应 dev 分支，详见<a href="getting-started.html#upgrading">升级说明</a>。</p></article>
+            <article class="card"><h3>91 个公开组件</h3><p>涵盖原有 70 个标准组件、BorderBeam、Listy 和 19 个桌面扩展。</p></article>
             <article class="card"><h3>68 个 Style 类</h3><p>主要组件迁移到 QProxyStyle，API 状态和绘制职责分离；另有 19 个 Qt 风格别名头降低迁移成本。</p></article>
-            <article class="card"><h3>158 个 CTest 条目</h3><p>52 深度/系统 + 106 逐控件 smoke，覆盖组件行为、主题切换、Qt5/Qt6 差异、高 DPI 和 example 页面遍历。</p></article>
+            <article class="card"><h3>162 个 Windows 测试条目</h3><p>共 56 项系统测试和 106 项逐控件烟测。非 Windows 平台少一项原生窗口检查。</p></article>
           </div>
         </section>
         <section id="principles">
           <h2>设计原则</h2>
+          <p>以 Ant Design 6.7.4 为参照，按逻辑像素计算布局和命中区域。键盘焦点环绘制在控件外，和鼠标悬停分开处理。弹层按可用屏幕空间调整方向，明暗主题共享一套状态切换逻辑。</p>
+          <p>表格和树将键盘焦点、选择和展开作为独立状态，并通过 Qt 无障碍接口提供单元格和节点操作。详见<a href="compatibility.html#quality">对照结果与适用范围</a>。</p>
           <p>qt-ant-design 不是简单套皮，而是把 Ant Design 的视觉层级、状态反馈、组件密度和 token 思路转译为 Qt Widgets 可维护的实现。</p>
           <ul>
             <li>核心视觉值优先来自 <code>AntTheme</code> / <code>AntPalette</code>，减少散落硬编码；<code>AntConfigProvider::apply()</code> 一次性原子发布主题模式、主色、字号与圆角 token。</li>
