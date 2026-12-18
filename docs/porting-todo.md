@@ -2,7 +2,7 @@
 
 > 2026-12-18 更新。先阅读 [Ant Design 6.7.4 对照评审与验证结果](antd-6.7-review.md)。下文保留 2026-08-29 的迁移记录。
 > 原始基线：`antd@6.6.2`、`@ant-design/icons@6.3.2`、`@ant-design/icons-svg@4.5.0`
-> 当前仓库：`v0.1.3`，91 个公开组件（70/70 Ant Design 标准组件 + v6 新增 `AntBorderBeam`/`AntListy`），内置 `@ant-design/icons-svg@4.5.0` 共 848 个 SVG
+> 当前仓库：`v0.2.0`，91 个公开组件（70/70 Ant Design 标准组件 + v6 新增 `AntBorderBeam`/`AntListy`），内置 `@ant-design/icons-svg@4.5.0` 共 848 个 SVG
 > 参考来源：<https://github.com/ant-design/ant-design>（master）、<https://github.com/ant-design/ant-design-icons>、<https://ant.design/docs/react/migration-v6-cn>
 
 ## 一、新增组件（上游有、本仓库没有）

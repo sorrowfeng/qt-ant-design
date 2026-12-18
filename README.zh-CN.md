@@ -31,7 +31,7 @@
 
 > 当前实现与视觉审计状态记录在 [docs/project-status.md](docs/project-status.md) 和 [docs/visual-audit.md](docs/visual-audit.md)。
 
-> 当前版本：`0.1.3`。版本管理与发布流程见 [docs/versioning.md](docs/versioning.md)，发布说明见 [CHANGELOG.md](CHANGELOG.md)。
+> 当前版本为 [v0.2.0](https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0)。升级时请使用新版头文件和库重新编译应用。详见[升级说明](CHANGELOG.md#020---2026-12-18)和[版本管理与发布流程](docs/versioning.md)。
 
 > 欢迎提交 Issue 和 PR：视觉差异、交互缺失、Qt 集成问题、文档遗漏、组件修复、测试、示例和文档改进都很欢迎。
 
@@ -405,7 +405,7 @@ Ant Design 标准组件按 [`ant-design/ant-design`](https://github.com/ant-desi
 - `AntCarousel`：轮播图，自动播放，圆点指示器，左右箭头，previous / next 槽，slideClicked 信号，滑动切换动效，点击翻页
 - `AntCollapse`：折叠面板/手风琴，InOutCubic 展开动画，accordion 互斥模式
 - `AntColorPicker`：内联颜色触发器，可显示文本，弹窗内提供 HS field + value slider + RGB/HSV 输入、预设/自定义颜色
-- `AntImage`：图片展示，placeholder fallback，使用受预算约束的 `QImageReader` 元数据/解码检查并公开加载状态与错误，支持点击全屏预览
+- `AntImage`：图片展示，placeholder fallback，使用受预算约束的 `QImageReader` 元数据/解码检查并公开加载状态与错误，支持在独立预览窗口中缩放、平移、旋转和翻页
 - `AntTransfer`：穿梭框，双列表滚动、顶部全选、批量转移
 - `AntTour`：遮罩式分步引导，目标高亮，支持指定步骤启动，Prev/Next/Finish
 - `AntMentions`：@提及输入，输入 @ 弹出建议

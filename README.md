@@ -31,7 +31,7 @@ The project focuses on:
 
 > Current implementation and visual-audit status are tracked in [docs/project-status.md](docs/project-status.md) and [docs/visual-audit.md](docs/visual-audit.md).
 
-> Current version: `0.1.3`. Versioning and release steps are tracked in [docs/versioning.md](docs/versioning.md), and release notes are in [CHANGELOG.md](CHANGELOG.md).
+> [v0.2.0](https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0) is the current release. Rebuild your application with the new headers and library. See the [upgrade notes](CHANGELOG.md#020---2026-12-18) and [versioning guide](docs/versioning.md).
 
 > Issues and PRs are welcome: visual mismatches, missing interactions, Qt integration problems, documentation gaps, component fixes, tests, examples, and docs improvements are all appreciated.
 
@@ -405,7 +405,7 @@ Light and dark thumbnails are generated from the example pages; interactive cont
 - `AntCarousel`: carousel with autoplay, dot indicators, arrow buttons, previous / next slots, slide-click signals, animated slide transitions, and click-to-page
 - `AntCollapse`: collapse panel / accordion with InOutCubic expand animation and accordion exclusivity
 - `AntColorPicker`: inline color trigger with optional text, plus popup HS field + value slider + RGB / HSV inputs, preset and custom colors
-- `AntImage`: image display with placeholder fallback, bounded `QImageReader` metadata/decode checks, explicit load state/errors, and click-to-fullscreen preview
+- `AntImage`: image display with placeholder fallback, bounded `QImageReader` metadata/decode checks, explicit load state/errors, and a separate preview window with zoom, pan, rotation and image navigation
 - `AntTransfer`: transfer component with two scrollable lists, header select-all, and batch movement
 - `AntTour`: masked step-by-step guide with target highlighting, direct step launch, and Prev / Next / Finish
 - `AntMentions`: `@` mentions input that pops suggestions on `@`

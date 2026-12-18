@@ -12,15 +12,15 @@
 #include "core/QtAntDesignVersion.h"
 
 static_assert(QT_ANT_DESIGN_VERSION_MAJOR == 0);
-static_assert(QT_ANT_DESIGN_VERSION_MINOR == 1);
-static_assert(QT_ANT_DESIGN_VERSION_PATCH == 3);
+static_assert(QT_ANT_DESIGN_VERSION_MINOR == 2);
+static_assert(QT_ANT_DESIGN_VERSION_PATCH == 0);
 ```
 
 ## Release Checklist
 
 1. Update `VERSION`.
 2. Add a matching section to `CHANGELOG.md`.
-3. Build and run the targeted tests for the changed surface.
+3. Reconfigure CMake to refresh the generated version header and package metadata. Build and run the targeted tests, including `TestAntInstallConsumer`.
 4. Commit the version change on `main`.
 5. Create an annotated tag named `vX.Y.Z`.
 6. Push `main` and the tag.
@@ -28,6 +28,5 @@ static_assert(QT_ANT_DESIGN_VERSION_PATCH == 3);
 
 ## Current Release
 
-- Current version: `0.1.3`
-- Tag: `v0.1.3`
+The current release is [v0.2.0](https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0). The root `VERSION` file contains `0.2.0`.
 

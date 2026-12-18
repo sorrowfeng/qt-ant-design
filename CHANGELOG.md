@@ -6,22 +6,37 @@ The project follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PAT
 
 ## Unreleased
 
-- Rebuild applications against the updated library and headers. Public widget layouts and table row data have changed.
-- TimePicker previews column changes until confirmation. Escape cancels the preview. Editable Select and TreeSelect search inline and support input method composition. Select adds popup width controls and a custom footer.
-- Table adds column filters, fixed left columns, horizontal scrolling and optional single-line detail rows. Row indexes refer to the filtered and sorted view. Tree and Table expose keyboard navigation and accessible items.
-- Added navigation `setItems()` APIs, scrollable keyboard-operated Tabs, clickable Card extras, millisecond Statistic timers, Carousel fade transitions and Listy group positioning.
-- Refined typography, icons, tags, badges, checkboxes, radio buttons, numeric fields, pickers, sliders and feedback surfaces. Modal and Drawer support blurred Qt backgrounds. Focus rings, wave motion and physical-pixel screenshot checks cover fractional scales.
+## [0.2.0] - 2026-12-18
 
-- Button and ToolButton layout and hit bounds now match the painted body. At default density the small, middle and large heights are 24, 32 and 40 logical pixels. Callers that accounted for the former 8px of focus padding should check their layouts. Two-character Chinese button labels use automatic spacing by default, configurable with `setAutoInsertSpace(false)`.
-- Switch adds pressed handle stretching, keyboard focus and directional key behavior. Input and Select share status colors, animated field states and an external focus ring. Fixed a focused editor forwarding signals during Input destruction.
-- Select tags wrap in layouts and support removal by click or Backspace. Down opens at the current selection, Tab exits the popup and interactive value changes notify `valueChanged`. The example now includes a live Input and Select variant comparison.
-- Matched the dark primary background and neutral fill colors to Ant Design 6.7.4 and prefer the macOS system font on Mac.
+This release brings Ant Design 6.7.4 interaction and visual updates to Qt Widgets. It adds two components, expands keyboard navigation and improves large tables, searchable selectors and feedback overlays.
 
-- Select supports selection limits and a reusable window of option rows.
-- Table adds explicit row keys, key-based selection, bounded page controls and visible-row painting. Tree adds independent checkbox selection and half-checked keys. Listy supports successive page loads and grouped item positioning.
-- Dynamic form rows expose bound field values and handle conflicting count limits. Built-in Select, Table and Pagination text follows language changes.
-- Carousel supports logical dot placement and vertical sliding. Dashboard progress supports configurable gaps and defaults to 75 degrees. Set `gapDegree` to 90 for the previous appearance.
-- Fixed compact density loss on theme changes, stale popup and child references, menu arrow keys executing actions, tab removal and notification hover behavior.
+### Upgrading from 0.1.3
+
+- **Reconfigure CMake and rebuild your application with the new headers and library.** The layouts of `AntThemeTokens`, `AntTableRow` and several widgets changed. The shared library is not binary-compatible with 0.1.3.
+- `AntTheme::applyConfiguration()` now takes a fifth, defaulted density parameter. Update any stored function pointers. For `AntRibbonGroup::addAction()`, use `QIcon{}` instead of `{}` to disambiguate the new icon-name overload.
+- Button and ToolButton heights are now 24, 32 and 40 logical pixels at default density. Remove any allowance for the previous 8 px of internal focus padding. Use `setAutoInsertSpace(false)` to disable automatic spacing in two-character Chinese button labels.
+- TimePicker previews changes until confirmation. Escape discards the preview. Select tags wrap, so fixed-height layouts may need more room.
+- Table row indexes follow the filtered and sorted view. Use `sourceRowCount()` for the unfiltered count and `setRowKey()` for stable cross-page selection.
+- Dashboard progress now defaults to a 75° gap. Use `setGapDegree(90)` to restore the previous appearance.
+- Cascader now allows clearing by default. ToolTip opens and closes after 100 ms by default. Use `setAllowClear(false)` and `setOpenDelay(120)` to restore the previous clearing and opening behavior.
+
+### Added
+
+- `AntBorderBeam` draws animated borders. `AntListy` provides virtual scrolling, sticky group headers, drag sorting, incremental loading and group positioning.
+- Theme configuration supports compact density, component token overrides and right-to-left layout. Built-in labels can switch between English and Simplified Chinese.
+- The icon library now includes 848 SVGs, with 17 new filled icons from `@ant-design/icons-svg@4.5.0`. Typography supports inline editing. Steps adds dot and navigation styles.
+- Table supports column filters, fixed left columns, horizontal scrolling and single-line detail rows. Table and Tree expose keyboard navigation and accessible cells or nodes. Tree also supports independent checking and half-checked keys.
+- Editable Select and TreeSelect support inline search and input method composition. Select adds selection limits, popup width controls and a custom footer.
+- Form adds validation rules and bound values for dynamic rows. Navigation widgets accept `setItems()`. Tabs support overflow scrolling and keyboard activation. Card extras can be clickable.
+- Statistic supports count-up and countdown timers with millisecond timestamps. Carousel supports fading, vertical sliding and configurable indicator positions. Dashboard progress supports configurable gap placement.
+
+### Changed and fixed
+
+- Refined typography, icons, labels, form controls, pickers and sliders. Matched dark primary backgrounds and neutral fills to the reference theme and adopted the system font on macOS.
+- Updated keyboard focus outlines, pressed states, wave motion and feedback transitions. Modal and Drawer support blurred Qt-rendered backgrounds.
+- Image previews open in a separate window with zoom, pan, edge resistance, rotation and navigation. Ribbon actions can use built-in themed icons.
+- Improved table sorting, visible-row painting, tree caching and Select row reuse. Fixed compact density loss on theme changes, stale popup references, conflicting form row limits and menu navigation triggering actions.
+- Expanded physical-pixel visual checks across five scale factors and excluded internal popup headers from installed packages.
 
 ## [0.1.3] - 2026-08-29
 

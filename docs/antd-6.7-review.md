@@ -1,6 +1,6 @@
 # Qt 组件对照评审与验证结果
 
-2026-12-18 · `dev` · 以 `0.1.3` 为基础的未发布改动
+2026-12-18 · [qt-ant-design v0.2.0](https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0) · 对比 v0.1.3
 
 本轮对照 [Ant Design 6.7.4 发布版](https://github.com/ant-design/ant-design/releases/tag/6.7.4)、[组件总览](https://ant.design/components/overview/) 与 [组件导出清单](https://github.com/ant-design/ant-design/blob/6.7.4/components/index.ts)。核对了全部公开组件的名称映射，对数据录入、数据展示、导航、反馈和主题进行了专项检查。原有的 [6.6.2 评审](antd6-gap-review.md) 保留作历史记录。
 
