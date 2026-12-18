@@ -208,9 +208,7 @@ void AntStyleBase::drawEmptyIllustration(QPainter* painter, const QRectF& target
 
     const auto& token = antTheme->tokens();
     const bool isDark = antTheme->isDarkMode();
-    const QColor primary = AntPalette::alpha(token.colorTextTertiary, isDark ? 0.5 : 0.32);
-    const QColor fill = AntPalette::alpha(token.colorFillQuaternary, isDark ? 0.78 : 1.0);
-    const QColor line = AntPalette::alpha(token.colorTextTertiary, isDark ? 0.68 : 0.45);
+    Q_UNUSED(extraLine) // Retained for callers of the legacy simple illustration.
 
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
@@ -218,27 +216,47 @@ void AntStyleBase::drawEmptyIllustration(QPainter* painter, const QRectF& target
 
     if (simple)
     {
-        painter->scale(targetRect.width() / 128.0, targetRect.height() / 80.0);
-
+        // Ant Design's compact empty tray uses a 64 x 41 viewBox. Keep the
+        // aspect ratio when a caller supplies a wider rectangle (e.g. Table).
+        const qreal scale = qMin(targetRect.width() / 64.0, targetRect.height() / 41.0);
+        painter->translate((targetRect.width() - 64 * scale) / 2,
+                           (targetRect.height() - 41 * scale) / 2 + scale);
+        painter->scale(scale, scale);
         painter->setPen(Qt::NoPen);
-        painter->setBrush(AntPalette::alpha(token.colorPrimary, 0.12));
-        painter->drawEllipse(QRectF(16, 58, 96, 14));
+        painter->setBrush(token.colorFillTertiary);
+        painter->drawEllipse(QRectF(0, 26, 64, 14));
 
-        AntStyleBase::drawCrispRoundedRect(painter, QRect(34, 10, 60, 46), Qt::NoPen, fill, token.borderRadiusLG + 2, token.borderRadiusLG + 2);
-        AntStyleBase::drawCrispRoundedRect(painter, QRect(42, 18, 44, 30), Qt::NoPen,
-            AntPalette::alpha(token.colorBgContainer, 0.88), token.borderRadius, token.borderRadius);
+        painter->setPen(QPen(token.colorFill, 1));
+        painter->setBrush(Qt::NoBrush);
+        QPainterPath back;
+        back.moveTo(55, 12.8);
+        back.lineTo(44.9, 1.3);
+        back.quadTo(44, 0, 42.9, 0);
+        back.lineTo(21.1, 0);
+        back.quadTo(19.9, 0, 19.1, 1.3);
+        back.lineTo(9, 12.8);
+        back.lineTo(9, 22);
+        back.lineTo(55, 22);
+        back.closeSubpath();
+        painter->drawPath(back);
 
-        painter->setPen(QPen(primary, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter->drawArc(QRectF(10, 20, 26, 26), 35 * 16, 260 * 16);
-        painter->drawArc(QRectF(92, 18, 22, 22), 220 * 16, 220 * 16);
-
-        painter->setPen(QPen(line, 2.2, Qt::SolidLine, Qt::RoundCap));
-        painter->drawLine(QPointF(49, 27), QPointF(79, 27));
-        painter->drawLine(QPointF(49, 34), QPointF(73, 34));
-        if (extraLine)
-        {
-            painter->drawLine(QPointF(49, 41), QPointF(67, 41));
-        }
+        QPainterPath tray;
+        tray.moveTo(41.6, 16);
+        tray.cubicTo(41.6, 14.3, 42.6, 13, 43.8, 13);
+        tray.lineTo(55, 13);
+        tray.lineTo(55, 31.1);
+        tray.cubicTo(55, 33.3, 53.7, 35, 52, 35);
+        tray.lineTo(12, 35);
+        tray.cubicTo(10.3, 35, 9, 33.3, 9, 31.1);
+        tray.lineTo(9, 13);
+        tray.lineTo(20.2, 13);
+        tray.cubicTo(21.4, 13, 22.4, 14.3, 22.4, 16);
+        tray.cubicTo(22.4, 17.7, 23.4, 18.9, 24.6, 18.9);
+        tray.lineTo(39.4, 18.9);
+        tray.cubicTo(40.6, 18.9, 41.6, 17.5, 41.6, 16);
+        tray.closeSubpath();
+        painter->setBrush(token.colorFillQuaternary);
+        painter->drawPath(tray);
     }
     else
     {

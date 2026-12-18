@@ -49,6 +49,7 @@ public:
 
     int count() const;
     AntStepItem stepAt(int index) const;
+    void setItems(const QVector<AntStepItem>& items);
     void addStep(const AntStepItem& step);
     void addStep(const QString& title,
                  const QString& description = QString(),

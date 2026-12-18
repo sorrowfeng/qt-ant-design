@@ -58,7 +58,15 @@ void AntBreadcrumb::addSeparator(const QString& separator)
 
 void AntBreadcrumb::clearItems()
 {
-    m_items.clear();
+    setItems({});
+}
+
+void AntBreadcrumb::setItems(const QVector<AntBreadcrumbItem>& items)
+{
+    m_items = items;
+    for (auto& item : m_items)
+        if (item.separatorOnly && item.separator.isEmpty())
+            item.separator = m_separator;
     m_hoveredIndex = -1;
     updateBreadcrumbGeometry();
     update();
@@ -120,7 +128,7 @@ void AntBreadcrumb::mousePressEvent(QMouseEvent* event)
         const int index = itemIndexAt(event->pos());
         if (index >= 0)
         {
-            const AntBreadcrumbItem& item = m_items.at(index);
+            const AntBreadcrumbItem item = m_items.at(index);
             if (!item.disabled && !isLastRouteItem(index))
             {
                 Q_EMIT itemClicked(index, item.title, item.href);

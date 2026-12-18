@@ -32,6 +32,7 @@
 #include "widgets/AntImage.h"
 #include "widgets/AntList.h"
 #include "widgets/AntListy.h"
+#include "widgets/AntSegmented.h"
 #include "widgets/AntSwitch.h"
 #include "widgets/AntTag.h"
 #include "widgets/AntTypography.h"
@@ -429,6 +430,27 @@ QWidget* createCarouselPage(QWidget* /*owner*/)
         controlRow->addWidget(arrowsSwitch);
         controlRow->addWidget(detail, 1);
 
+        auto* edges = new AntSegmented(card);
+        edges->setOptions({{QStringLiteral("bottom"), QStringLiteral("Bottom")},
+                           {QStringLiteral("top"), QStringLiteral("Top")},
+                           {QStringLiteral("start"), QStringLiteral("Start")},
+                           {QStringLiteral("end"), QStringLiteral("End")}});
+        edges->setCurrentIndex(0);
+        QObject::connect(edges, &AntSegmented::currentIndexChanged, carousel, [carousel](int index) {
+            constexpr Ant::EdgePlacement placements[] = {Ant::EdgePlacement::Bottom, Ant::EdgePlacement::Top,
+                                                         Ant::EdgePlacement::Start, Ant::EdgePlacement::End};
+            if (index >= 0 && index < 4)
+                carousel->setDotPlacement(placements[index]);
+        });
+        auto* fade = new AntSwitch(card);
+        QObject::connect(fade, &AntSwitch::checkedChanged, carousel, &AntCarousel::setFade);
+        auto* options = new QHBoxLayout;
+        options->addWidget(edges);
+        options->addSpacing(12);
+        options->addWidget(makeSecondaryText(QStringLiteral("Fade"), card));
+        options->addWidget(fade);
+        options->addStretch();
+        cl->addLayout(options);
         cl->addWidget(carousel);
         cl->addLayout(controlRow);
         cl->addStretch();
@@ -684,6 +706,17 @@ QWidget* createListyPage(QWidget* /*owner*/)
         }
         list->setItems(items);
 
+        auto* links = new QHBoxLayout;
+        for (const auto& group : groups)
+        {
+            auto* jump = new AntButton(group, card);
+            links->addWidget(jump);
+            QObject::connect(jump, &AntButton::clicked, list, [list, group]() {
+                list->scrollToGroup(group, QAbstractItemView::PositionAtTop, 8);
+            });
+        }
+        links->addStretch();
+        cl->addLayout(links);
         cl->addWidget(list);
 
     }

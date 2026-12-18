@@ -2,6 +2,7 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include <QPointer>
 #include <QPropertyAnimation>
 #include <QRect>
 #include <QRectF>
@@ -19,6 +20,7 @@ class QMouseEvent;
 class QPainter;
 class QResizeEvent;
 class QShowEvent;
+class AntFocusRing;
 class AntSwitchStyle;
 
 class QT_ANT_DESIGN_EXPORT AntSwitch : public QWidget
@@ -87,6 +89,8 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void changeEvent(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
     void showEvent(QShowEvent* event) override;
     void hideEvent(QHideEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
@@ -128,15 +132,20 @@ private:
     void updateSwitchRegion(const QRect& dirty, const QString& mode);
     void invalidateLayoutCache() const;
     void updateLoadingTimerState();
+    void updateFocusFrame();
     void syncSwitchPerfCounters() const;
     void animateToChecked(bool checked);
     void animateStretch(qreal endValue);
+    void animateHover();
+    void cancelPress();
     void updateGeometryFromState(bool notifyGeometry = true);
 
     bool m_checked = false;
     bool m_loading = false;
     bool m_hovered = false;
     bool m_pressed = false;
+    bool m_focusVisible = false;
+    QPointer<AntFocusRing> m_focusRing;
     Ant::Size m_size = Ant::Size::Middle;
     QString m_checkedText;
     QString m_uncheckedText;
@@ -145,6 +154,7 @@ private:
     AntSpinner m_loadingSpinner;
     QPropertyAnimation* m_progressAnimation = nullptr;
     QPropertyAnimation* m_stretchAnimation = nullptr;
+    QVariantAnimation* m_hoverAnimation = nullptr;
     mutable LayoutCache m_layoutCache;
     mutable int m_layoutBuildCount = 0;
     mutable int m_metricsResolveCount = 0;

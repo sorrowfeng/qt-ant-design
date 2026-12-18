@@ -17,6 +17,10 @@
 #include <QResizeEvent>
 #include <QScreen>
 #include <QShowEvent>
+#include <QTimer>
+
+#include "AntFeedbackOverlay_p.h"
+#include "AntFeedbackBackdrop_p.h"
 #include <QVariantAnimation>
 #include <QVBoxLayout>
 
@@ -34,6 +38,37 @@ constexpr int kModalVisibleTopOffset = 100;
 
 const auto kModalOkTextKey = QStringLiteral("Modal.okText");
 const auto kModalCancelTextKey = QStringLiteral("Modal.cancelText");
+
+// Scaling a captured source avoids a relayout on every animation frame.
+class ModalZoomEffect final : public QGraphicsOpacityEffect
+{
+public:
+    using QGraphicsOpacityEffect::QGraphicsOpacityEffect;
+
+protected:
+    void draw(QPainter* painter) override
+    {
+        if (opacity() >= 1)
+        {
+            drawSource(painter);
+            return;
+        }
+        if (opacity() <= 0)
+            return;
+        QPoint offset;
+        const QPixmap image = sourcePixmap(Qt::LogicalCoordinates, &offset, NoPad);
+        const QPointF center = sourceBoundingRect().center();
+        const qreal scale = 0.2 + 0.8 * opacity();
+        painter->save();
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        painter->setOpacity(opacity());
+        painter->translate(center);
+        painter->scale(scale, scale);
+        painter->translate(-center);
+        painter->drawPixmap(offset, image);
+        painter->restore();
+    }
+};
 
 class ModalPanel : public QWidget
 {
@@ -92,7 +127,7 @@ private:
 
         QPainter painter(&pixmap);
         painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-        antTheme->drawEffectShadow(&painter, card, kModalShadowWidth, token.borderRadiusLG, 0.75);
+        AntFeedbackOverlay::drawShadow(painter, card, token.borderRadiusLG, 1.0);
         painter.end();
 
         m_shadowPixmap = pixmap;
@@ -113,60 +148,6 @@ private:
     mutable int m_shadowCacheHitCount = 0;
 };
 
-class ModalCloseButton : public QAbstractButton
-{
-public:
-    explicit ModalCloseButton(QWidget* parent = nullptr)
-        : QAbstractButton(parent)
-    {
-        setCursor(Qt::PointingHandCursor);
-        setFixedSize(28, 28);
-    }
-
-    QSize sizeHint() const override
-    {
-        return QSize(28, 28);
-    }
-
-protected:
-    void enterEvent(AntEnterEvent* event) override
-    {
-        m_hovered = true;
-        update();
-        QAbstractButton::enterEvent(event);
-    }
-
-    void leaveEvent(QEvent* event) override
-    {
-        m_hovered = false;
-        update();
-        QAbstractButton::leaveEvent(event);
-    }
-
-    void paintEvent(QPaintEvent* event) override
-    {
-        Q_UNUSED(event)
-        const auto& token = antTheme->tokens();
-
-        QPainter painter(this);
-        painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(m_hovered ? token.colorFillTertiary : Qt::transparent);
-        painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), token.borderRadiusSM, token.borderRadiusSM);
-
-        painter.setPen(QPen(m_hovered ? token.colorTextSecondary : token.colorTextTertiary,
-                            1.8,
-                            Qt::SolidLine,
-                            Qt::RoundCap));
-        const QPointF c = rect().center();
-        painter.drawLine(QPointF(c.x() - 4.5, c.y() - 4.5), QPointF(c.x() + 4.5, c.y() + 4.5));
-        painter.drawLine(QPointF(c.x() + 4.5, c.y() - 4.5), QPointF(c.x() - 4.5, c.y() + 4.5));
-    }
-
-private:
-    bool m_hovered = false;
-};
-
 QRect fallbackGeometry()
 {
     if (QScreen* screen = QGuiApplication::primaryScreen())
@@ -180,6 +161,7 @@ QRect fallbackGeometry()
 AntModal::AntModal(QWidget* parent)
     : QWidget(parent)
 {
+    m_backdrop = new AntFeedbackOverlay::Backdrop(this);
     installAntStyle<AntModalStyle>(this);
     setAttribute(Qt::WA_StyledBackground, false);
     setAttribute(Qt::WA_TranslucentBackground, true);
@@ -210,9 +192,9 @@ AntModal::AntModal(QWidget* parent)
     m_titleLabel->setWordWrap(true);
     headerLayout->addWidget(m_titleLabel, 1);
 
-    m_closeButton = new ModalCloseButton(m_headerWidget);
+    m_closeButton = new AntFeedbackOverlay::CloseButton(antTheme->tokens().controlHeight, m_dialog);
     connect(m_closeButton, &QAbstractButton::clicked, this, [this]() { closeByCancel(); });
-    headerLayout->addWidget(m_closeButton, 0, Qt::AlignTop);
+    m_closeButton->raise();
 
     auto* bodyLayout = new QVBoxLayout(m_bodyWidget);
     bodyLayout->setContentsMargins(0, 0, 0, 0);
@@ -268,12 +250,12 @@ AntModal::AntModal(QWidget* parent)
     dialogLayout->addWidget(m_footerWidgetHost);
 
     // Animation: drives mask opacity (via style) and dialog scale/fade.
-    m_dialogOpacity = new QGraphicsOpacityEffect(m_dialog);
+    m_dialogOpacity = new ModalZoomEffect(m_dialog);
     m_dialogOpacity->setOpacity(0.0);
     m_dialog->setGraphicsEffect(m_dialogOpacity);
 
     m_animation = new QVariantAnimation(this);
-    m_animation->setDuration(240);
+    m_animation->setDuration(200);
     m_animation->setEasingCurve(QEasingCurve::OutCubic);
     connect(m_animation, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
         m_animProgress = v.toReal();
@@ -282,10 +264,13 @@ AntModal::AntModal(QWidget* parent)
     connect(m_animation, &QVariantAnimation::finished, this, [this]() {
         if (!m_open)
         {
-            hide();
+            AntFeedbackOverlay::hideAndRestoreFocus(this, m_previousFocus);
         }
+        else if (m_mask.blur)
+            m_backdrop->schedule(m_hostWidget, true);
     });
     connect(antTheme, &AntTheme::themeChanged, this, [this]() {
+        refreshBackdrop();
         m_themeKey.clear();
         invalidateDialogGeometry();
         syncTheme();
@@ -349,6 +334,32 @@ AntModal* AntModal::confirm(const QString& title, const QString& content, QWidge
     return createCommandModal(title, content, Ant::IconType::ExclamationCircle, true, parent);
 }
 
+AntModal::~AntModal()
+{
+    releaseHostWidget();
+}
+
+void AntModal::setKeyboard(bool enabled)
+{
+    if (m_keyboard == enabled)
+        return;
+    m_keyboard = enabled;
+    Q_EMIT keyboardChanged(enabled);
+}
+
+bool AntModal::focusNextPrevChild(bool next)
+{
+    return isVisible() ? AntFeedbackOverlay::cycleFocus(this, next) : QWidget::focusNextPrevChild(next);
+}
+
+void AntModal::refreshBackdrop()
+{
+    if (m_open && m_mask.blur)
+        m_backdrop->schedule(m_hostWidget);
+    else
+        m_backdrop->clear();
+}
+
 QString AntModal::title() const { return m_title; }
 
 void AntModal::setTitle(const QString& title)
@@ -398,12 +409,16 @@ void AntModal::setOpen(bool open)
     if (m_open)
     {
         ensureHostWidget();
+        m_maskPressed = false;
+        AntFeedbackOverlay::rememberFocus(this, m_previousFocus);
         updateOverlayGeometry();
         show();
         raise();
         activateWindow();
         setFocus(Qt::OtherFocusReason);
-        if (m_okButton)
+        if (m_closeButton->isVisible())
+            m_closeButton->setFocus(Qt::OtherFocusReason);
+        else if (m_okButton && m_okButton->isVisible())
         {
             m_okButton->setFocus(Qt::OtherFocusReason);
         }
@@ -425,6 +440,7 @@ void AntModal::startOpenAnimation()
     }
     m_animation->stop();
     m_animation->setStartValue(m_animProgress);
+    m_animation->setEasingCurve(QEasingCurve::OutCubic);
     m_animation->setEndValue(1.0);
     m_animation->start();
 }
@@ -438,6 +454,7 @@ void AntModal::startCloseAnimation()
     }
     m_animation->stop();
     m_animation->setStartValue(m_animProgress);
+    m_animation->setEasingCurve(QEasingCurve::InCubic);
     m_animation->setEndValue(0.0);
     m_animation->start();
 }
@@ -452,29 +469,7 @@ void AntModal::applyAnimationProgress()
     {
         m_dialogOpacity->setOpacity(m_animProgress);
     }
-    // Ant Design's zoom: scale from 0.2 to 1.0
-    const qreal scale = 0.2 + 0.8 * m_animProgress;
-    const int baseW = m_dialog->width();
-    const int baseH = m_dialog->height();
-    if (baseW <= 0 || baseH <= 0)
-    {
-        requestModalUpdate(rect(), QStringLiteral("animation"), true);
-        return;
-    }
-    const int w = qRound(baseW * scale);
-    const int h = qRound(baseH * scale);
-    const int dx = (baseW - w) / 2;
-    const int dy = (baseH - h) / 2;
-    // Repaint mask (style uses animationProgress for mask alpha).
     requestModalUpdate(rect(), QStringLiteral("animation"), true);
-    // Adjust dialog position by translating its center. We use the opacity
-    // effect for fade; the geometric "zoom" is emulated by simply redrawing
-    // the dialog with opacity — full transform would require QGraphicsProxy.
-    // For visual effect purposes opacity alone already reads as a zoom-fade.
-    Q_UNUSED(w);
-    Q_UNUSED(h);
-    Q_UNUSED(dx);
-    Q_UNUSED(dy);
 }
 
 bool AntModal::isClosable() const { return m_closable; }
@@ -507,6 +502,7 @@ void AntModal::setMaskClosable(bool closable)
     m_maskClosable = closable;
     m_mask.closable = closable;
     Q_EMIT maskClosableChanged(m_maskClosable);
+    Q_EMIT maskChanged(m_mask);
 }
 
 Ant::MaskConfig AntModal::mask() const { return m_mask; }
@@ -518,13 +514,16 @@ void AntModal::setMask(const Ant::MaskConfig& mask)
         return;
     }
     const bool blurChanged = m_mask.blur != mask.blur;
+    const bool closableChanged = m_maskClosable != mask.closable;
     m_mask = mask;
     m_maskClosable = mask.closable;
     if (blurChanged)
     {
+        refreshBackdrop();
         requestModalUpdate(rect(), QStringLiteral("mask"), true);
     }
-    Q_EMIT maskClosableChanged(m_maskClosable);
+    if (closableChanged)
+        Q_EMIT maskClosableChanged(m_maskClosable);
     Q_EMIT maskChanged(m_mask);
 }
 
@@ -689,6 +688,10 @@ bool AntModal::eventFilter(QObject* watched, QEvent* event)
     {
         switch (event->type())
         {
+        case QEvent::UpdateRequest:
+            if (m_open && m_mask.blur && m_animation->state() == QAbstractAnimation::Stopped)
+                m_backdrop->schedule(m_hostWidget, true);
+            break;
         case QEvent::Resize:
         case QEvent::Move:
         case QEvent::Show:
@@ -718,13 +721,20 @@ void AntModal::paintEvent(QPaintEvent* event)
 
 void AntModal::mousePressEvent(QMouseEvent* event)
 {
-    if (m_dialog && !m_dialog->geometry().contains(event->pos()) && m_maskClosable)
-    {
+    const QRect panel = m_dialog->geometry().adjusted(kModalShadowMargin, kModalShadowMargin, -kModalShadowMargin, -kModalShadowMargin);
+    m_maskPressed = m_open && m_maskClosable && event->button() == Qt::LeftButton && !panel.contains(event->pos());
+    event->accept();
+}
+
+void AntModal::mouseReleaseEvent(QMouseEvent* event)
+{
+    const QRect panel = m_dialog->geometry().adjusted(kModalShadowMargin, kModalShadowMargin, -kModalShadowMargin, -kModalShadowMargin);
+    const bool dismiss = m_maskPressed && m_open && m_maskClosable
+        && event->button() == Qt::LeftButton && !panel.contains(event->pos());
+    m_maskPressed = false;
+    event->accept();
+    if (dismiss)
         closeByCancel();
-        event->accept();
-        return;
-    }
-    QWidget::mousePressEvent(event);
 }
 
 void AntModal::mouseMoveEvent(QMouseEvent* event)
@@ -739,7 +749,7 @@ void AntModal::leaveEvent(QEvent* event)
 
 void AntModal::keyPressEvent(QKeyEvent* event)
 {
-    if (event->key() == Qt::Key_Escape && m_closable)
+    if (event->key() == Qt::Key_Escape && m_keyboard && m_open)
     {
         closeByCancel();
         event->accept();
@@ -752,12 +762,20 @@ void AntModal::resizeEvent(QResizeEvent* event)
 {
     invalidateDialogGeometry();
     QWidget::resizeEvent(event);
+    refreshBackdrop();
 }
 
 void AntModal::showEvent(QShowEvent* event)
 {
     updateOverlayGeometry();
     QWidget::showEvent(event);
+    refreshBackdrop();
+}
+
+void AntModal::hideEvent(QHideEvent* event)
+{
+    m_backdrop->clear();
+    QWidget::hideEvent(event);
 }
 
 void AntModal::ensureHostWidget()
@@ -883,7 +901,14 @@ void AntModal::syncTheme()
                                          token.paddingMD + kModalShadowMargin,
                                          token.paddingLG + kModalShadowMargin,
                                          token.paddingMD + kModalShadowMargin);
-        dialogLayout->setSpacing(token.marginSM);
+        dialogLayout->setSpacing(0);
+        m_headerWidget->layout()->setContentsMargins(0, 0, m_closable ? token.controlHeightSM : 0, token.marginXS);
+        m_footerWidgetHost->layout()->setContentsMargins(0, token.marginSM, 0, 0);
+        m_titleLabel->setMinimumHeight(token.controlHeightSM);
+        m_contentLabel->setMinimumHeight(qRound(token.fontSize * token.lineHeight));
+        m_headerWidget->setVisible(!m_title.isEmpty() || m_commandIconType != Ant::IconType::None);
+        const int indent = m_commandIconType == Ant::IconType::None ? 0 : 22 + token.marginSM;
+        m_bodyWidget->layout()->setContentsMargins(indent, 0, 0, 0);
     }
 
     QFont titleFont = font();
@@ -953,6 +978,8 @@ void AntModal::updateDialogGeometry()
 
     syncTheme();
     const DialogGeometryCache& cache = dialogGeometryCache();
+    const int inset = kModalShadowMargin + antTheme->tokens().marginSM;
+    m_closeButton->move(cache.geometry.width() - inset - m_closeButton->width(), inset);
     if (m_dialog->geometry() == cache.geometry)
     {
         ++m_dialogGeometrySkipCount;
@@ -982,8 +1009,8 @@ const AntModal::DialogGeometryCache& AntModal::dialogGeometryCache()
     m_dialogGeometryCache.dialogWidth = m_dialogWidth;
     m_dialogGeometryCache.centered = m_centered;
 
-    const int horizontalMargin = 32;
-    const int maxWidth = qMax(360, width() - horizontalMargin * 2);
+    const int horizontalMargin = antTheme->tokens().margin;
+    const int maxWidth = qMax(1, width() - horizontalMargin * 2);
     const int targetWidth = qMin(m_dialogWidth, maxWidth);
     const int fullWidth = targetWidth + kModalShadowMargin * 2;
 
@@ -995,7 +1022,9 @@ const AntModal::DialogGeometryCache& AntModal::dialogGeometryCache()
 
     QSize dialogSize = m_dialog->sizeHint();
     dialogSize.setWidth(fullWidth);
-    dialogSize.setHeight(qMin(dialogSize.height(), qMax(220, height() - 48)));
+    if (m_dialog->layout()->hasHeightForWidth())
+        dialogSize.setHeight(m_dialog->layout()->heightForWidth(fullWidth));
+    dialogSize.setHeight(qMin(dialogSize.height(), qMax(1, height() + kModalShadowMargin * 2 - 32)));
 
     const int x = (width() - dialogSize.width()) / 2;
     int y = 64;
@@ -1006,11 +1035,11 @@ const AntModal::DialogGeometryCache& AntModal::dialogGeometryCache()
     else
     {
         // Keep the visible panel top aligned to AntD's 100px offset while the widget owns a transparent shadow margin.
-        y = qMin(kModalVisibleTopOffset - kModalShadowMargin, qMax(16, height() - dialogSize.height() - 16));
+        y = qMin(kModalVisibleTopOffset - kModalShadowMargin, qMax(16 - kModalShadowMargin, height() - dialogSize.height() + kModalShadowMargin - 16));
     }
     m_dialogGeometryCache.targetWidth = targetWidth;
     m_dialogGeometryCache.size = dialogSize;
-    m_dialogGeometryCache.geometry = QRect(QPoint(qMax(16, x), qMax(16, y)), dialogSize);
+    m_dialogGeometryCache.geometry = QRect(QPoint(x, qMax(16 - kModalShadowMargin, y)), dialogSize);
     syncModalPerfCounters();
     return m_dialogGeometryCache;
 }

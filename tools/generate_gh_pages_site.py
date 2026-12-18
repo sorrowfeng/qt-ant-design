@@ -2,12 +2,15 @@
 """
 Build the GitHub Pages static site for qt-ant-design.
 
-The dev branch keeps this generator as the source of truth. The generated files
-are written under build/gh-pages-site and can be copied into the gh_page branch.
+With --refresh-api, update the API sections in an exported gh_page site while
+keeping its navigation, themes, search, editorial content and static assets.
+The standalone build under build/gh-pages-site is a preview, not a replacement
+for the published templates.
 """
 
 from __future__ import annotations
 
+import argparse
 import datetime as _dt
 import re
 import shutil
@@ -25,7 +28,7 @@ from generate_component_api_overview import (
 
 
 SITE_DIR = ROOT / "build" / "gh-pages-site"
-PAGES_URL = "http://www.sorrowfeng.top/qt-ant-design/"
+PAGES_URL = "https://www.sorrowfeng.top/qt-ant-design/"
 GITHUB_URL = "https://github.com/sorrowfeng/qt-ant-design"
 ANT_DESIGN_URL = "https://ant.design/index-cn"
 
@@ -508,7 +511,7 @@ def render_home(components: list[dict[str, object]], aliases: list[dict[str, str
     </section>
     <section class="section compact" aria-label="项目状态">
       <div class="stats">
-        <div class="stat"><strong>88</strong><span>公开组件覆盖</span></div>
+        <div class="stat"><strong>91</strong><span>公开组件覆盖</span></div>
         <div class="stat"><strong>70 / 70</strong><span>Ant Design 标准组件</span></div>
         <div class="stat"><strong>{len(components)}</strong><span>文档 API 类</span></div>
         <div class="stat"><strong>{len(enums)}</strong><span>共享枚举</span></div>
@@ -601,7 +604,7 @@ def render_getting_started() -> str:
         <section id="requirements">
           <h2>环境要求</h2>
           <ul>
-            <li>Qt 5.15.2 或 Qt 6.x，至少需要 Core、Widgets、Svg 模块。</li>
+            <li>Qt 5.15.2+ 或 Qt 6.5.0+，至少需要 Core、Widgets、Svg 模块。</li>
             <li>CMake 3.16+，C++17 编译器。</li>
             <li>Windows 下推荐启用高 DPI 感知，项目已提供统一启动入口。</li>
           </ul>
@@ -750,7 +753,7 @@ def render_compatibility_page() -> str:
         <section id="dpi">
           <h2>高 DPI 与多分辨率</h2>
           <p><code>AntDesign::configureHighDpi()</code> 在 Qt5 下启用逻辑高 DPI 缩放和高 DPI pixmap，并使用 pass-through scale rounding 策略减少 125%、150% 缩放下的尺寸漂移。</p>
-          <div class="callout">示例程序在主屏幕分辨率和缩放比例之外，还通过自动化测试覆盖 1.0、1.25、1.5 等比例的逻辑截图尺寸。</div>
+          <div class="callout">示例程序在主屏幕分辨率和缩放比例之外，还通过自动化测试覆盖 1.0、1.25、1.5、1.75、2.0 五档缩放。</div>
         </section>
         <section id="quality">
           <h2>质量门禁</h2>
@@ -841,8 +844,61 @@ def write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
+def refresh_api(site: Path, generated: str) -> None:
+    """Refresh only generated sections. Abort on gallery or template drift."""
+    path = site / "components" / "index.html"
+    page = path.read_text(encoding="utf-8")
+    article = re.compile(r'<article class="component doc-card" id="([^"]+)".*?</article>', re.S)
+    card = re.compile(r'<a class="overview-card component-card" href="#([^"]+)".*?</a>', re.S)
+    count = re.compile(r'(<div class="api-count"><strong>)(\d+)(</strong>)')
+    marker = '<div class="api-block">'
+    data = {match[1]: match[0] for match in article.finditer(generated)}
+    for pattern in (article, card):
+        if not data or sorted(pattern.findall(page)) != sorted(data):
+            raise ValueError("Published component IDs differ from the headers. Update the gallery first.")
+    aliases = re.compile(r'<article class="component alias-card doc-card" id="([^"]+)"')
+    if sorted(aliases.findall(page)) != sorted(aliases.findall(generated)):
+        raise ValueError("Published aliases differ from the headers. Update the gallery first.")
+
+    def replace_once(pattern: str, source: str, replacement: str) -> str:
+        updated, n = re.subn(pattern, lambda _: replacement, source, flags=re.S)
+        if n != 1:
+            raise ValueError(f"Expected one occurrence of {pattern!r}, found {n}")
+        return updated
+
+    counts = {key: int(count.search(block)[2]) for key, block in data.items()}
+
+    def update_article(match: re.Match) -> str:
+        key = match[1]
+        if marker not in match[0] or marker not in data[key]:
+            raise ValueError(f"Missing API tables for {key}")
+        intro = match[0].split(marker, 1)[0]
+        intro = replace_once(count.pattern, intro, count.search(data[key])[0])
+        tables = data[key][data[key].index(marker):]
+        return intro + "\n".join(line.strip() for line in tables.splitlines() if line.strip())
+
+    def update_card(match: re.Match) -> str:
+        return replace_once(r"<em>\d+ API</em>", match[0], f"<em>{counts[match[1]]} API</em>")
+
+    page = article.sub(update_article, page)
+    page = card.sub(update_card, page)
+    enum_section = r'<section class="enum-section" id="shared-enums">.*?</section>'
+    page = replace_once(enum_section, page, re.search(enum_section, generated, re.S)[0])
+    page = replace_once(r"\d+ 个属性 / 方法 / 信号条目", page, f"{sum(counts.values())} 个属性 / 方法 / 信号条目")
+    page = replace_once(r"文档更新时间：\d{4}-\d{2}-\d{2}", page, f"文档更新时间：{_dt.date.today().isoformat()}")
+    write(path, page)
+    print(f"Updated {len(data)} API classes and {sum(counts.values())} entries in {path}")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refresh-api", type=Path, metavar="SITE_DIR",
+                        help="Update components/index.html in an existing gh_page export")
+    args = parser.parse_args()
     components, aliases, enums = build_data()
+    if args.refresh_api:
+        refresh_api(args.refresh_api, render_html(components, aliases, enums))
+        return
     safe_reset_site_dir()
     copy_assets()
     write(SITE_DIR / ".nojekyll", "")

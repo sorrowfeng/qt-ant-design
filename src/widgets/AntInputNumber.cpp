@@ -1,7 +1,9 @@
 #include "AntInputNumber.h"
+#include "styles/AntPickerStyle_p.h"
 
 #include <QEasingCurve>
 #include <QEvent>
+#include <QFocusEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
@@ -17,27 +19,10 @@
 
 namespace
 {
-int handlerWidthForInput(const AntInputNumber* input)
+int handlerWidthForInput(const AntInputNumber*)
 {
     const auto& token = antTheme->tokens();
-    int handlerWidth = token.fontSize + token.paddingSM;
-    if (!input)
-    {
-        return handlerWidth;
-    }
-
-    switch (input->inputSize())
-    {
-    case Ant::Size::Large:
-        handlerWidth = token.fontSizeLG + token.padding;
-        break;
-    case Ant::Size::Small:
-        handlerWidth = token.fontSize + token.paddingXS + token.paddingXXS;
-        break;
-    case Ant::Size::Middle:
-        break;
-    }
-    return handlerWidth;
+    return token.controlHeightSM - 2 * token.lineWidth;
 }
 
 class InputNumberControlsOverlay : public QWidget
@@ -76,27 +61,22 @@ protected:
         painter.setClipRect(rect());
         painter.translate((1.0 - progress) * panelWidth, 0);
 
-        painter.setPen(QPen(token.colorSplit, token.lineWidth));
-        painter.drawLine(QPointF(panelRect.left() + 0.5, 3),
-                         QPointF(panelRect.left() + 0.5, height() - 3));
-        painter.drawLine(QPointF(panelRect.left() + 2, height() / 2.0),
-                         QPointF(panelRect.right() - 2, height() / 2.0));
-
-        const QColor hoverColor = m_input->isStepPressed() ? token.colorFillQuaternary : token.colorFillTertiary;
-        painter.setPen(Qt::NoPen);
-        if (upHovered)
-        {
-            painter.fillRect(upRect.adjusted(1, 0, -1, 0), hoverColor);
-        }
-        if (downHovered)
-        {
-            painter.fillRect(downRect.adjusted(1, 0, -1, 0), hoverColor);
-        }
-
-        const QColor iconColor = token.colorTextTertiary;
-        const int iconInsetX = qMin(6, qMax(2, panelWidth / 4));
-        AntIconPainter::drawIcon(painter, Ant::IconType::Up, upRect.adjusted(iconInsetX, 2, -iconInsetX, -2), iconColor);
-        AntIconPainter::drawIcon(painter, Ant::IconType::Down, downRect.adjusted(iconInsetX, 2, -iconInsetX, -2), iconColor);
+        painter.setPen(QPen(token.colorBorder, token.lineWidth));
+        painter.drawLine(QPointF(0.5, 0), QPointF(0.5, height()));
+        painter.drawLine(QPointF(0, height() / 2.0 + 0.5), QPointF(width(), height() / 2.0 + 0.5));
+        const auto flags = m_input->stepEnabledFlags();
+        const auto drawAction = [&](const QRect& area, bool hover, bool enabled, Ant::IconType type) {
+            if (hover && enabled && m_input->isStepPressed())
+                painter.fillRect(area.adjusted(1, 0, -1, 0), token.colorFillQuaternary);
+            const int side = qMax(1, token.fontSize / 2);
+            QRectF icon(0, 0, side, side);
+            icon.moveCenter(QRectF(area).center() + QPointF(0.5, 0));
+            const QColor color = !enabled ? AntFieldStyle::mutedText()
+                : hover ? token.colorPrimary : token.colorTextTertiary;
+            AntPickerStyle::icon(painter, type, icon, color);
+        };
+        drawAction(upRect, upHovered, flags.testFlag(QAbstractSpinBox::StepUpEnabled), Ant::IconType::Up);
+        drawAction(downRect, downHovered, flags.testFlag(QAbstractSpinBox::StepDownEnabled), Ant::IconType::Down);
     }
 
 private:
@@ -107,7 +87,14 @@ private:
 AntInputNumber::AntInputNumber(QWidget* parent)
     : QDoubleSpinBox(parent)
 {
+    AntFieldStyle::initialize(m_frameTransition, this, 200);
+    connect(antTheme, &AntTheme::themeChanged, this, &AntInputNumber::updateFrame);
+    connect(this, &AntInputNumber::sizeChanged, this, &AntInputNumber::updateFrame);
+    connect(this, &AntInputNumber::variantChanged, this, &AntInputNumber::updateFrame);
+    connect(this, &AntInputNumber::statusChanged, this, &AntInputNumber::updateFrame);
+
     setAttribute(Qt::WA_TranslucentBackground, true);
+    setAttribute(Qt::WA_MacShowFocusRect, false);
     setAutoFillBackground(false);
     setButtonSymbols(QAbstractSpinBox::UpDownArrows);
     setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -123,11 +110,12 @@ AntInputNumber::AntInputNumber(QWidget* parent)
     setStyle(inputStyle);
 
     m_controlsAnimation = new QPropertyAnimation(this, "controlsProgress", this);
-    m_controlsAnimation->setDuration(160);
+    m_controlsAnimation->setDuration(200);
     m_controlsAnimation->setEasingCurve(QEasingCurve::OutCubic);
 
     m_controlsOverlay = new InputNumberControlsOverlay(this);
     m_controlsOverlay->hide();
+    connect(this, qOverload<double>(&QDoubleSpinBox::valueChanged), m_controlsOverlay, qOverload<>(&QWidget::update));
 
     connect(antTheme, &AntTheme::themeChanged, this, [this]() {
         const Metrics oldMetrics = metrics();
@@ -165,6 +153,7 @@ void AntInputNumber::setSize(Ant::Size size)
         return;
     }
     m_size = size;
+    m_lastControlsInset = -1;
     invalidateMetricsCache();
     updateEditStyle();
     invalidateGeometryCache();
@@ -187,6 +176,7 @@ void AntInputNumber::setStatus(Ant::Status status)
         return;
     }
     m_status = status;
+    updateEditStyle();
     updateFrameChrome();
     Q_EMIT statusChanged(m_status);
 }
@@ -203,6 +193,7 @@ void AntInputNumber::setVariant(Ant::Variant variant)
         return;
     }
     m_variant = variant;
+    m_lastControlsInset = -1;
     updateEditStyle();
     update();
     Q_EMIT variantChanged(m_variant);
@@ -315,8 +306,10 @@ void AntInputNumber::setAddonAfterText(const QString& text)
         return;
     }
     m_addonAfterText = text;
+    m_lastControlsInset = -1;
     invalidateGeometryCache();
     updateEditStyle();
+    updateControlsOverlayGeometry();
     updateGeometry();
     update();
 }
@@ -350,8 +343,8 @@ QSize AntInputNumber::sizeHint() const
     if (m_sizeHintDirty || !m_cachedSizeHint.isValid())
     {
         const Metrics m = metrics();
-        m_cachedSizeHint = QSize(140, m.height);
-        m_cachedMinimumSizeHint = QSize(96, m.height);
+        m_cachedSizeHint = QSize(90, m.height);
+        m_cachedMinimumSizeHint = QSize(64, m.height);
         m_sizeHintDirty = false;
         ++m_sizeHintResolveCount;
         syncInputNumberPerfCounters();
@@ -364,8 +357,8 @@ QSize AntInputNumber::minimumSizeHint() const
     if (m_sizeHintDirty || !m_cachedMinimumSizeHint.isValid())
     {
         const Metrics m = metrics();
-        m_cachedSizeHint = QSize(140, m.height);
-        m_cachedMinimumSizeHint = QSize(96, m.height);
+        m_cachedSizeHint = QSize(90, m.height);
+        m_cachedMinimumSizeHint = QSize(64, m.height);
         m_sizeHintDirty = false;
         ++m_sizeHintResolveCount;
         syncInputNumberPerfCounters();
@@ -482,13 +475,15 @@ void AntInputNumber::mouseReleaseEvent(QMouseEvent* event)
 
 void AntInputNumber::focusInEvent(QFocusEvent* event)
 {
-    animateControls(true);
-    updateFrameChrome();
+    m_tabFocus = event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason;
     QDoubleSpinBox::focusInEvent(event);
+    animateControls(m_hovered || !m_tabFocus);
+    updateFrameChrome();
 }
 
 void AntInputNumber::focusOutEvent(QFocusEvent* event)
 {
+    m_tabFocus = false;
     animateControls(m_hovered);
     updateFrameChrome();
     QDoubleSpinBox::focusOutEvent(event);
@@ -496,7 +491,7 @@ void AntInputNumber::focusOutEvent(QFocusEvent* event)
 
 void AntInputNumber::changeEvent(QEvent* event)
 {
-    if (event->type() == QEvent::EnabledChange)
+    if (event->type() == QEvent::EnabledChange || event->type() == QEvent::ReadOnlyChange)
     {
         animateControls(shouldShowControls());
         updateEditStyle();
@@ -520,7 +515,7 @@ bool AntInputNumber::eventFilter(QObject* watched, QEvent* event)
         {
         case QEvent::Enter:
         case QEvent::FocusIn:
-            animateControls(true);
+            animateControls(event->type() == QEvent::Enter || m_hovered || !m_tabFocus);
             updateFrameChrome();
             break;
         case QEvent::Leave:
@@ -557,7 +552,7 @@ AntInputNumber::Metrics AntInputNumber::metrics() const
         break;
     case Ant::Size::Small:
         m.height = token.controlHeightSM;
-        m.fontSize = token.fontSizeSM;
+        m.fontSize = token.fontSize;
         m.radius = token.borderRadiusSM;
         m.paddingX = token.paddingXS;
         break;
@@ -565,7 +560,7 @@ AntInputNumber::Metrics AntInputNumber::metrics() const
         m.height = token.controlHeight;
         m.fontSize = token.fontSize;
         m.radius = token.borderRadius;
-        m.paddingX = token.paddingSM - token.lineWidth;
+        m.paddingX = token.paddingSM;
         break;
     }
     m_cachedMetrics = m;
@@ -630,13 +625,22 @@ void AntInputNumber::updateEditStyle()
         target.setColor(QPalette::Disabled, role, disabled);
     };
 
+    QColor text = token.colorText;
+    if (m_variant == Ant::Variant::Filled || m_variant == Ant::Variant::Borderless)
+    {
+        if (m_status == Ant::Status::Error)
+            text = token.colorError;
+        if (m_status == Ant::Status::Warning)
+            text = token.colorWarning;
+    }
+    const QColor selection = AntFieldStyle::selectionBackground();
     QPalette controlPalette = palette();
     setControlColor(controlPalette, QPalette::Base, Qt::transparent, Qt::transparent);
-    setControlColor(controlPalette, QPalette::Text, token.colorText, token.colorTextDisabled);
+    setControlColor(controlPalette, QPalette::Text, text, token.colorTextDisabled);
     setControlColor(controlPalette, QPalette::WindowText, token.colorText, token.colorTextDisabled);
     setControlColor(controlPalette, QPalette::ButtonText, token.colorText, token.colorTextDisabled);
-    setControlColor(controlPalette, QPalette::Highlight, token.colorPrimary, token.colorPrimary);
-    setControlColor(controlPalette, QPalette::HighlightedText, token.colorTextLightSolid, token.colorTextLightSolid);
+    setControlColor(controlPalette, QPalette::Highlight, selection, selection);
+    setControlColor(controlPalette, QPalette::HighlightedText, text, token.colorTextDisabled);
     setControlColor(controlPalette, QPalette::PlaceholderText, token.colorTextPlaceholder, token.colorTextDisabled);
     if (palette() != controlPalette)
     {
@@ -646,11 +650,11 @@ void AntInputNumber::updateEditStyle()
 
     QPalette lePalette = lineEdit()->palette();
     setControlColor(lePalette, QPalette::Base, Qt::transparent, Qt::transparent);
-    setControlColor(lePalette, QPalette::Text, token.colorText, token.colorTextDisabled);
+    setControlColor(lePalette, QPalette::Text, text, token.colorTextDisabled);
     setControlColor(lePalette, QPalette::WindowText, token.colorText, token.colorTextDisabled);
     setControlColor(lePalette, QPalette::ButtonText, token.colorText, token.colorTextDisabled);
-    setControlColor(lePalette, QPalette::Highlight, token.colorPrimary, token.colorPrimary);
-    setControlColor(lePalette, QPalette::HighlightedText, token.colorTextLightSolid, token.colorTextLightSolid);
+    setControlColor(lePalette, QPalette::Highlight, selection, selection);
+    setControlColor(lePalette, QPalette::HighlightedText, text, token.colorTextDisabled);
     setControlColor(lePalette, QPalette::PlaceholderText, token.colorTextPlaceholder, token.colorTextDisabled);
     if (!m_lineEditTransparent || !lineEdit()->testAttribute(Qt::WA_TranslucentBackground))
     {
@@ -718,13 +722,18 @@ void AntInputNumber::updateLineEditControlsInset()
         return;
     }
     m_lastControlsInset = inset;
-    lineEdit()->setTextMargins(0, 0, inset, 0);
+    // Keep the text and the editor's hit area clear of the action buttons.
+    QStyleOptionSpinBox option;
+    initStyleOption(&option);
+    lineEdit()->setGeometry(style()->subControlRect(QStyle::CC_SpinBox, &option,
+        QStyle::SC_SpinBoxEditField, this));
     ++m_controlsInsetUpdateCount;
     syncInputNumberPerfCounters();
 }
 
 void AntInputNumber::updateFrameChrome()
 {
+    updateFrame();
     const int inset = antTheme->tokens().controlOutlineWidth + antTheme->tokens().lineWidth + 2;
     const QRect r = rect();
     if (r.isEmpty() || m_variant == Ant::Variant::Filled || m_variant == Ant::Variant::Borderless)
@@ -776,7 +785,9 @@ QRect AntInputNumber::controlsDirtyRect() const
         return m_cachedControlsDirtyRect;
     }
     const int handlerWidth = handlerWidthForInput(this);
-    const QRect control = rect().adjusted(1, 1, -1, -1);
+    const int addon = m_addonAfterText.isEmpty() ? 0
+        : QFontMetrics(lineEdit()->font()).horizontalAdvance(m_addonAfterText) + 2 * metrics().paddingX;
+    const QRect control = rect().adjusted(1, 1, -1 - addon, -1);
     if (control.isEmpty() || handlerWidth <= 0)
     {
         m_cachedControlsDirtyRect = QRect();
@@ -795,7 +806,7 @@ QRect AntInputNumber::controlsDirtyRect() const
 
 QStyle::SubControl AntInputNumber::hitSubControl(const QPoint& pos) const
 {
-    if (!m_controlsVisible || !isEnabled() || m_controlsProgress <= 0.01)
+    if (!m_controlsVisible || isReadOnly() || !isEnabled() || m_controlsProgress <= 0.01)
     {
         return QStyle::SC_None;
     }
@@ -811,7 +822,7 @@ QStyle::SubControl AntInputNumber::hitSubControl(const QPoint& pos) const
     {
         return QStyle::SC_SpinBoxUp;
     }
-    const QRect downRect(panelRect.left(), panelRect.center().y(), panelRect.width(), panelRect.height() / 2);
+    const QRect downRect(panelRect.left(), panelRect.top() + panelRect.height() / 2, panelRect.width(), panelRect.height() / 2);
     if (downRect.contains(pos))
     {
         return QStyle::SC_SpinBoxDown;
@@ -821,12 +832,13 @@ QStyle::SubControl AntInputNumber::hitSubControl(const QPoint& pos) const
 
 bool AntInputNumber::shouldShowControls() const
 {
-    return m_controlsVisible && isEnabled() && (m_hovered || hasFocus() || (lineEdit() && lineEdit()->hasFocus()));
+    return m_controlsVisible && !isReadOnly() && isEnabled()
+        && (m_hovered || (!m_tabFocus && (hasFocus() || (lineEdit() && lineEdit()->hasFocus()))));
 }
 
 void AntInputNumber::animateControls(bool visible)
 {
-    visible = visible && m_controlsVisible && isEnabled();
+    visible = visible && m_controlsVisible && !isReadOnly() && isEnabled();
     const qreal end = visible ? 1.0 : 0.0;
     if (qFuzzyCompare(m_controlsProgress, end) && m_controlsAnimation->state() != QAbstractAnimation::Running)
     {
@@ -841,7 +853,7 @@ void AntInputNumber::animateControls(bool visible)
 
 int AntInputNumber::controlsInsetWidth() const
 {
-    if (!m_controlsVisible || !isEnabled())
+    if (!m_controlsVisible || isReadOnly() || !isEnabled())
     {
         return 0;
     }
@@ -857,12 +869,14 @@ void AntInputNumber::updateControlsOverlayGeometry()
     }
 
     const int handlerWidth = handlerWidthForInput(this);
-    const QRect control = rect().adjusted(1, 1, -1, -1);
+    const int addon = m_addonAfterText.isEmpty() ? 0
+        : QFontMetrics(lineEdit()->font()).horizontalAdvance(m_addonAfterText) + 2 * metrics().paddingX;
+    const QRect control = rect().adjusted(1, 1, -1 - addon, -1);
     const QRect nextGeometry(control.right() - handlerWidth + 1,
                              control.top(),
                              handlerWidth,
                              control.height());
-    const bool nextVisible = m_controlsVisible && isEnabled() && m_controlsProgress > 0.01;
+    const bool nextVisible = m_controlsVisible && !isReadOnly() && isEnabled() && m_controlsProgress > 0.01;
     bool changed = false;
     if (m_controlsOverlay->geometry() != nextGeometry)
     {
@@ -895,4 +909,11 @@ void AntInputNumber::syncInputNumberPerfCounters() const
     self->setProperty("antInputNumberControlsGeometryApplyCount", m_controlsGeometryApplyCount);
     self->setProperty("antInputNumberControlsRegionUpdateCount", m_controlsRegionUpdateCount);
     self->setProperty("antInputNumberFrameUpdateCount", m_frameUpdateCount);
+}
+
+void AntInputNumber::updateFrame()
+{
+    AntPickerStyle::sync(this, m_frameTransition, m_focusRing, m_size, m_status, m_variant,
+                         m_hovered, hasFocus());
+    update();
 }

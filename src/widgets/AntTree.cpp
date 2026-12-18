@@ -1,23 +1,23 @@
 #include "AntTree.h"
 
 #include <algorithm>
-#include <functional>
+#include <utility>
 
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QPainter>
+#include <QSet>
 #include <QSizePolicy>
 #include <QWheelEvent>
 
 #include "../styles/AntTreeStyle.h"
 #include "core/AntTheme.h"
+#include "core/AntItemAccessibility_p.h"
 
 namespace
 {
 constexpr int RowHeight = 28;
 constexpr int IndentWidth = 24;
-constexpr int ArrowSize = 8;
-constexpr int CheckboxSize = 16;
-constexpr int IconSize = 16;
 constexpr int ArrowZoneWidth = 24;
 constexpr int CheckboxZoneWidth = 24;
 constexpr int ScrollStep = 40;
@@ -26,11 +26,15 @@ constexpr int ScrollStep = 40;
 AntTree::AntTree(QWidget* parent)
     : QWidget(parent)
 {
+    AntItemAccessibility::install();
     installAntStyle<AntTreeStyle>(this);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    setAttribute(Qt::WA_MacShowFocusRect, false);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setMinimumWidth(120);
+    connect(this, &AntTree::nodeSelected, this, [this]() { AntItemAccessibility::selectionChanged(this); });
+    connect(this, &AntTree::nodeChecked, this, [this]() { AntItemAccessibility::selectionChanged(this); });
 }
 
 bool AntTree::isSelectable() const { return m_selectable; }
@@ -59,6 +63,23 @@ void AntTree::setCheckable(bool checkable)
     Q_EMIT checkableChanged(m_checkable);
 }
 
+bool AntTree::checkStrictly() const { return m_checkStrictly; }
+
+void AntTree::setCheckStrictly(bool strict)
+{
+    if (m_checkStrictly == strict)
+        return;
+
+    const QStringList previous = checkedKeys();
+    m_checkStrictly = strict;
+    // Reinterpret the same checked keys under the new conduction policy.
+    applyCheckedKeys(previous);
+    const QStringList current = checkedKeys();
+    Q_EMIT checkStrictlyChanged(strict);
+    if (current != previous)
+        Q_EMIT nodeChecked(current);
+}
+
 bool AntTree::isShowLine() const { return m_showLine; }
 
 void AntTree::setShowLine(bool showLine)
@@ -85,6 +106,17 @@ void AntTree::setShowIcon(bool showIcon)
     Q_EMIT showIconChanged(m_showIcon);
 }
 
+bool AntTree::isBlockNode() const { return m_blockNode; }
+
+void AntTree::setBlockNode(bool block)
+{
+    if (m_blockNode == block)
+        return;
+    m_blockNode = block;
+    update();
+    Q_EMIT blockNodeChanged(block);
+}
+
 bool AntTree::isMultiple() const { return m_multiple; }
 
 void AntTree::setMultiple(bool multiple)
@@ -104,16 +136,15 @@ void AntTree::setMultiple(bool multiple)
 
 void AntTree::setTreeData(const QVector<AntTreeNode>& data)
 {
+    m_currentKey.clear();
     m_data = data;
     m_scrollY = 0;
     m_hoveredRow = -1;
     m_selectedKeys.clear();
     invalidateFlatCache();
-    clampScrollY();
-    // clampScrollY() can build the flat cache while m_data still shares storage
-    // with the caller's QVector. Rebuild lazily after any implicit detach has
-    // settled, otherwise cached node pointers can become stale before paint.
-    invalidateFlatCache();
+    // Build once for the first paint. Mutable lookups invalidate the cache before detaching.
+    flattenVisible();
+    updateGeometry();
     update();
 }
 
@@ -131,20 +162,34 @@ void AntTree::addNode(const QString& parentKey, const AntTreeNode& node)
     else
     {
         AntTreeNode* parent = findNode(parentKey);
-        if (parent)
-        {
-            parent->children.append(node);
-        }
+        if (!parent)
+            return;
+        parent->children.append(node);
     }
+    if (!m_checkStrictly && !parentKey.isEmpty())
+        refreshCheckStateUp(m_data);
     invalidateFlatCache();
     clampScrollY();
+    updateGeometry();
     update();
 }
 
 void AntTree::removeNode(const QString& key)
 {
-    removeNodeRecursive(m_data, key);
-    m_selectedKeys.removeAll(key);
+    if (!removeNodeRecursive(m_data, key))
+    {
+        m_flatCacheDirty = true;
+        m_cachedFlatNodes.clear();
+        return;
+    }
+    if (!containsNode(m_currentKey))
+        m_currentKey.clear();
+    for (int i = m_selectedKeys.size() - 1; i >= 0; --i)
+        if (!containsNode(m_selectedKeys.at(i)))
+            m_selectedKeys.removeAt(i);
+    if (!m_checkStrictly)
+        refreshCheckStateUp(m_data);
+    updateGeometry();
     invalidateFlatCache();
     clampScrollY();
     update();
@@ -152,6 +197,11 @@ void AntTree::removeNode(const QString& key)
 
 AntTreeNode* AntTree::findNode(const QString& key)
 {
+    // A writable traversal may detach any shared QVector in the path.
+    // A writable lookup is not a model reset. Avoid notifying assistive
+    // technology while a shared node vector is about to detach.
+    m_flatCacheDirty = true;
+    m_cachedFlatNodes.clear();
     return findNodeRecursive(m_data, key);
 }
 
@@ -177,6 +227,7 @@ void AntTree::clear()
         return;
     }
 
+    m_currentKey.clear();
     m_data.clear();
     m_selectedKeys.clear();
     m_scrollY = 0;
@@ -201,33 +252,31 @@ QStringList AntTree::selectedKeys() const
 QStringList AntTree::checkedKeys() const
 {
     QStringList keys;
-    collectCheckedKeys(m_data, keys);
+    collectCheckedKeys(m_data, keys, false);
+    return keys;
+}
+
+QStringList AntTree::halfCheckedKeys() const
+{
+    QStringList keys;
+    collectCheckedKeys(m_data, keys, true);
     return keys;
 }
 
 void AntTree::setExpandedKeys(const QStringList& keys)
 {
-    // Collapse all nodes recursively
-    std::function<void(QVector<AntTreeNode>&)> collapseAll = [&](QVector<AntTreeNode>& nodes) {
+    const QSet<QString> expanded(keys.cbegin(), keys.cend());
+    const auto apply = [&](auto& self, QVector<AntTreeNode>& nodes) -> void {
         for (auto& node : nodes)
         {
-            node.expanded = false;
-            collapseAll(node.children);
+            node.expanded = !node.isLeaf && expanded.contains(node.key);
+            self(self, node.children);
         }
     };
-    collapseAll(m_data);
-
-    // Expand matching
-    for (const QString& key : keys)
-    {
-        AntTreeNode* n = findNode(key);
-        if (n && !n->isLeaf)
-        {
-            n->expanded = true;
-        }
-    }
+    apply(apply, m_data);
     invalidateFlatCache();
     clampScrollY();
+    updateGeometry();
     update();
 }
 
@@ -239,34 +288,34 @@ void AntTree::setSelectedKeys(const QStringList& keys)
     {
         Q_EMIT nodeSelected(m_selectedKeys.first());
     }
+    else
+        AntItemAccessibility::selectionChanged(this);
 }
 
 void AntTree::setCheckedKeys(const QStringList& keys)
 {
-    // Uncheck all nodes recursively
-    std::function<void(QVector<AntTreeNode>&)> uncheckAll = [&](QVector<AntTreeNode>& nodes) {
+    applyCheckedKeys(keys);
+    Q_EMIT nodeChecked(checkedKeys());
+}
+
+void AntTree::applyCheckedKeys(const QStringList& keys)
+{
+    const QSet<QString> checked(keys.cbegin(), keys.cend());
+    const auto apply = [&](auto& self, QVector<AntTreeNode>& nodes, bool inherited) -> void {
         for (auto& node : nodes)
         {
-            node.checked = false;
+            // Disabled nodes can be provided explicitly but never carry a check across the boundary.
+            const bool linked = !m_checkStrictly && node.checkable && !node.disabled;
+            node.checked = checked.contains(node.key) || (linked && inherited);
             node.halfChecked = false;
-            uncheckAll(node.children);
+            self(self, node.children, linked && node.checked);
+            if (linked)
+                updateCheckState(node);
         }
     };
-    uncheckAll(m_data);
-
-    // Check matching
-    for (const QString& key : keys)
-    {
-        AntTreeNode* n = findNode(key);
-        if (n)
-        {
-            n->checked = true;
-        }
-    }
-    refreshCheckStateUp();
+    apply(apply, m_data, false);
     invalidateFlatCache();
     update();
-    Q_EMIT nodeChecked(checkedKeys());
 }
 
 void AntTree::setNodeExpanded(const QString& key, bool expanded)
@@ -277,6 +326,8 @@ void AntTree::setNodeExpanded(const QString& key, bool expanded)
         return;
     }
 
+    if (!expanded && !m_currentKey.isEmpty() && findNodeRecursive(std::as_const(node->children), m_currentKey))
+        m_currentKey = key;
     node->expanded = expanded;
     invalidateFlatCache();
     clampScrollY();
@@ -288,15 +339,18 @@ void AntTree::setNodeExpanded(const QString& key, bool expanded)
 void AntTree::setNodeChecked(const QString& key, bool checked)
 {
     AntTreeNode* node = findNode(key);
-    if (!node || !node->checkable || node->checked == checked)
+    if (!node || node->disabled || !node->checkable || (node->checked == checked && !node->halfChecked))
     {
         return;
     }
 
     node->checked = checked;
     node->halfChecked = false;
-    refreshCheckStateDown(*node, checked);
-    refreshCheckStateUp();
+    if (!m_checkStrictly)
+    {
+        refreshCheckStateDown(*node, checked);
+        refreshCheckStateUp(m_data);
+    }
     invalidateFlatCache();
     update();
     Q_EMIT nodeChecked(checkedKeys());
@@ -334,24 +388,23 @@ void AntTree::mousePressEvent(QMouseEvent* event)
     }
 
     const FlatNode& fn = flat.at(row);
-    AntTreeNode* node = fn.node;
+    const AntTreeNode* node = fn.node;
     if (!node || node->disabled)
     {
         QWidget::mousePressEvent(event);
         return;
     }
 
+    m_currentKey = node->key;
+    update();
+    AntItemAccessibility::focusChanged(this);
     const int indent = fn.depth * IndentWidth;
     const int x = event->pos().x();
 
     // Arrow zone: leftmost ArrowZoneWidth pixels after indent
     if (x >= indent && x < indent + ArrowZoneWidth && !node->isLeaf && !node->children.isEmpty())
     {
-        node->expanded = !node->expanded;
-        invalidateFlatCache();
-        clampScrollY();
-        update();
-        Q_EMIT nodeExpanded(node->key, node->expanded);
+        setNodeExpanded(node->key, !node->expanded);
         event->accept();
         return;
     }
@@ -362,14 +415,7 @@ void AntTree::mousePressEvent(QMouseEvent* event)
         const int checkboxLeft = indent + ArrowZoneWidth;
         if (x >= checkboxLeft && x < checkboxLeft + CheckboxZoneWidth)
         {
-            const bool newChecked = !node->checked;
-            node->checked = newChecked;
-            node->halfChecked = false;
-            refreshCheckStateDown(*node, newChecked);
-            refreshCheckStateUp();
-            invalidateFlatCache();
-            update();
-            Q_EMIT nodeChecked(checkedKeys());
+            setNodeChecked(node->key, !node->checked);
             event->accept();
             return;
         }
@@ -458,7 +504,7 @@ QVector<FlatNode> AntTree::flattenVisible() const
 
 int AntTree::rowAtPoint(const QPoint& pos) const
 {
-    if (pos.y() < 0)
+    if (pos.y() < 0 || pos.y() >= height())
     {
         return -1;
     }
@@ -501,6 +547,7 @@ void AntTree::invalidateFlatCache()
 {
     m_flatCacheDirty = true;
     m_cachedFlatNodes.clear();
+    AntItemAccessibility::reset(this);
 }
 
 void AntTree::flattenRecursive(const QVector<AntTreeNode>& nodes, int depth, QVector<FlatNode>& result) const
@@ -523,51 +570,36 @@ void AntTree::flattenRecursive(const QVector<AntTreeNode>& nodes, int depth, QVe
 
 void AntTree::updateCheckState(AntTreeNode& node)
 {
-    if (node.children.isEmpty())
+    int eligible = 0;
+    int checked = 0;
+    bool partial = false;
+    for (const auto& child : std::as_const(node.children))
     {
-        return;
-    }
-
-    int checkedCount = 0;
-    int halfCheckedCount = 0;
-    for (auto& child : node.children)
-    {
+        if (child.disabled || !child.checkable)
+            continue;
+        ++eligible;
         if (child.checked)
-        {
-            ++checkedCount;
-        }
-        else if (child.halfChecked)
-        {
-            ++halfCheckedCount;
-        }
+            ++checked;
+        partial |= child.halfChecked;
     }
-
-    if (checkedCount == node.children.size())
+    if (eligible > 0)
     {
-        node.checked = true;
-        node.halfChecked = false;
-    }
-    else if (checkedCount > 0 || halfCheckedCount > 0)
-    {
-        node.checked = false;
-        node.halfChecked = true;
+        node.checked = checked == eligible;
+        node.halfChecked = !node.checked && (checked > 0 || partial);
     }
     else
-    {
-        node.checked = false;
         node.halfChecked = false;
-    }
 }
 
-void AntTree::collectCheckedKeys(const QVector<AntTreeNode>& nodes, QStringList& keys) const
+void AntTree::collectCheckedKeys(const QVector<AntTreeNode>& nodes, QStringList& keys, bool half) const
 {
     for (const auto& node : nodes)
     {
-        if (node.checked && !node.halfChecked)
+        if (half ? node.halfChecked : (node.checked && !node.halfChecked))
         {
             keys.append(node.key);
         }
-        collectCheckedKeys(node.children, keys);
+        collectCheckedKeys(node.children, keys, half);
     }
 }
 
@@ -644,39 +676,11 @@ bool AntTree::removeNodeRecursive(QVector<AntTreeNode>& nodes, const QString& ke
     return false;
 }
 
-void AntTree::setNodeExpanded(QVector<AntTreeNode>& nodes, const QString& key, bool expanded)
-{
-    for (auto& node : nodes)
-    {
-        if (node.key == key)
-        {
-            node.expanded = expanded;
-            return;
-        }
-        setNodeExpanded(node.children, key, expanded);
-    }
-}
-
-void AntTree::setNodeChecked(QVector<AntTreeNode>& nodes, const QString& key, bool checked)
-{
-    for (auto& node : nodes)
-    {
-        if (node.key == key)
-        {
-            node.checked = checked;
-            node.halfChecked = false;
-            refreshCheckStateDown(node, checked);
-            return;
-        }
-        setNodeChecked(node.children, key, checked);
-    }
-}
-
 void AntTree::refreshCheckStateDown(AntTreeNode& node, bool checked)
 {
     for (auto& child : node.children)
     {
-        if (child.checkable)
+        if (child.checkable && !child.disabled)
         {
             child.checked = checked;
             child.halfChecked = false;
@@ -685,38 +689,15 @@ void AntTree::refreshCheckStateDown(AntTreeNode& node, bool checked)
     }
 }
 
-void AntTree::refreshCheckStateUp()
+void AntTree::refreshCheckStateUp(QVector<AntTreeNode>& nodes)
 {
-    // Iteratively update parent check states bottom-up
-    bool changed = true;
-    while (changed)
-    {
-        changed = refreshCheckStateUpRecursive(m_data);
-    }
-}
-
-bool AntTree::refreshCheckStateUpRecursive(QVector<AntTreeNode>& nodes)
-{
-    bool changed = false;
     for (auto& node : nodes)
     {
         if (!node.children.isEmpty())
-        {
-            // Recurse into children first (bottom-up)
-            if (refreshCheckStateUpRecursive(node.children))
-            {
-                changed = true;
-            }
-            const bool oldChecked = node.checked;
-            const bool oldHalf = node.halfChecked;
+            refreshCheckStateUp(node.children);
+        if (node.checkable && !node.disabled)
             updateCheckState(node);
-            if (node.checked != oldChecked || node.halfChecked != oldHalf)
-            {
-                changed = true;
-            }
-        }
     }
-    return changed;
 }
 
 int AntTree::totalVisibleHeight() const
@@ -728,4 +709,98 @@ void AntTree::clampScrollY()
 {
     const int maxScroll = std::max(0, totalVisibleHeight() - height());
     m_scrollY = std::clamp(m_scrollY, 0, maxScroll);
+}
+
+QString AntTree::currentNodeKey() const { return m_currentKey; }
+
+void AntTree::setCurrentNodeKey(const QString& key)
+{
+    const auto flat = flattenVisible();
+    for (int row = 0; row < flat.size(); ++row)
+    {
+        const auto* node = flat.at(row).node;
+        if (node->key != key || node->disabled)
+            continue;
+        m_currentKey = key;
+        AntItemAccessibility::focusChanged(this);
+        const int y = row * RowHeight;
+        m_scrollY = qBound(qMax(0, y + qMin(RowHeight, height()) - height()), m_scrollY, y);
+        update();
+        return;
+    }
+}
+
+void AntTree::keyPressEvent(QKeyEvent* event)
+{
+    const auto flat = flattenVisible();
+    int row = -1;
+    for (int i = 0; i < flat.size(); ++i)
+        if (flat.at(i).node->key == m_currentKey && !flat.at(i).node->disabled)
+        {
+            row = i;
+            break;
+        }
+    const auto* node = row >= 0 ? flat.at(row).node : nullptr;
+    int step = 1;
+    switch (event->key())
+    {
+    case Qt::Key_Home: row = 0; break;
+    case Qt::Key_End: row = flat.size() - 1; step = -1; break;
+    case Qt::Key_Down: ++row; break;
+    case Qt::Key_Up: row = node ? row - 1 : int(flat.size()) - 1; step = -1; break;
+    case Qt::Key_Left:
+        if (!node)
+            return;
+        if (node->expanded && !node->children.isEmpty())
+            return setNodeExpanded(node->key, false);
+        {
+            int depth = flat.at(row).depth;
+            while (--row >= 0)
+            {
+                if (flat.at(row).depth >= depth)
+                    continue;
+                depth = flat.at(row).depth;
+                if (!flat.at(row).node->disabled)
+                    break;
+            }
+        }
+        break;
+    case Qt::Key_Right:
+        if (!node || node->isLeaf || node->children.isEmpty())
+            return;
+        if (!node->expanded)
+            return setNodeExpanded(node->key, true);
+        {
+            const int depth = flat.at(row).depth;
+            while (++row < flat.size())
+            {
+                if (flat.at(row).depth <= depth)
+                    return;
+                if (!flat.at(row).node->disabled)
+                    break;
+            }
+        }
+        break;
+    case Qt::Key_Space:
+        if (node && m_checkable && node->checkable)
+            return setNodeChecked(node->key, !node->checked);
+        [[fallthrough]];
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        if (node && node->selectable && m_selectable)
+        {
+            QStringList next = m_multiple ? m_selectedKeys : QStringList{};
+            if (!next.removeAll(node->key))
+                next.append(node->key);
+            m_selectedKeys = next;
+            update();
+            Q_EMIT nodeSelected(node->key);
+        }
+        return;
+    default: return QWidget::keyPressEvent(event);
+    }
+    while (row >= 0 && row < flat.size() && flat.at(row).node->disabled)
+        row += step;
+    if (row >= 0 && row < flat.size())
+        setCurrentNodeKey(flat.at(row).node->key);
 }

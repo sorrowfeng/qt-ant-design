@@ -199,7 +199,18 @@ QWidget* createModalPage(QWidget* owner)
             basicModal->setOpen(true);
         });
 
+        auto* openBlur = new AntButton(QStringLiteral("Open with blurred backdrop"));
+        auto* blurModal = new AntModal(owner);
+        blurModal->setTitle(QStringLiteral("Save changes"));
+        blurModal->setContent(QStringLiteral("Keep your latest changes?"));
+        blurModal->setOkText(QStringLiteral("Save"));
+        blurModal->setMask({true, true});
+        QObject::connect(openBlur, &AntButton::clicked, blurModal, [blurModal]() {
+            blurModal->setOpen(true);
+        });
+
         basicRow->addWidget(openBasic);
+        basicRow->addWidget(openBlur);
         basicRow->addStretch();
         cl->addLayout(basicRow);
 

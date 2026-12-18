@@ -17,6 +17,7 @@ void registerMetaTypes()
         qRegisterMetaType<Variant>("Ant::Variant");
         qRegisterMetaType<Status>("Ant::Status");
         qRegisterMetaType<StatusBarStatus>("Ant::StatusBarStatus");
+        qRegisterMetaType<EdgePlacement>("Ant::EdgePlacement");
         qRegisterMetaType<Placement>("Ant::Placement");
         qRegisterMetaType<Orientation>("Ant::Orientation");
         qRegisterMetaType<RibbonItemSize>("Ant::RibbonItemSize");

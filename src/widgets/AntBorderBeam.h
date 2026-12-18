@@ -5,6 +5,7 @@
 #include "core/AntTypes.h"
 
 #include <QColor>
+#include <QPointer>
 #include <QSize>
 #include <QWidget>
 
@@ -114,5 +115,5 @@ private:
     qreal m_phase = 0.0;
     QVariantAnimation* m_animation = nullptr;
     QVBoxLayout* m_contentLayout = nullptr;
-    QWidget* m_content = nullptr;
+    QPointer<QWidget> m_content;
 };

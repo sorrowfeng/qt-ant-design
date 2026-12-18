@@ -1646,6 +1646,11 @@ QPixmap renderIconPixmap(const QString& iconName,
 }
 } // namespace AntIconSvgRenderer
 
+QColor AntIconStyle::twoToneSecondaryColor(const QColor& primary)
+{
+    return officialTwoToneSecondaryColor(primary);
+}
+
 AntIconStyle::AntIconStyle(QStyle* style)
     : AntStyleBase(style)
 {
@@ -1708,7 +1713,13 @@ void AntIconStyle::drawIcon(const QStyleOption* option, QPainter* painter, const
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
-    const QRectF iconRect = widget->rect().adjusted(1.0, 1.0, -1.0, -1.0);
+    // SVG 资源自身已有留白；保持方形 viewBox，避免非正方形宿主拉伸图形。
+    const QRectF bounds(option->rect);
+    const qreal side = qMin(bounds.width(), bounds.height());
+    QRectF iconRect(0, 0, side, side);
+    iconRect.moveCenter(bounds.center());
+    if (icon->hasCustomPath())
+        iconRect.adjust(1, 1, -1, -1);
     if (iconRect.width() <= 0 || iconRect.height() <= 0)
     {
         painter->restore();
@@ -1719,20 +1730,23 @@ void AntIconStyle::drawIcon(const QStyleOption* option, QPainter* painter, const
     const Ant::IconTheme iconTheme = icon->iconTheme();
     const bool enabled = icon->isEnabled();
 
-    painter->translate(widget->rect().center());
-    painter->rotate(icon->rotate() + (icon->isSpin() ? icon->spinAngle() : 0));
-    painter->translate(-widget->rect().center());
+    painter->translate(bounds.center());
+    painter->rotate(icon->rotate() + icon->spinAngle());
+    painter->translate(-bounds.center());
 
     QColor primaryColor = icon->color().isValid() ? icon->color() : token.colorText;
     if (!enabled)
     {
         primaryColor = token.colorTextDisabled;
     }
-    if (iconTheme == Ant::IconTheme::TwoTone)
+    else if (iconTheme == Ant::IconTheme::TwoTone)
     {
-        primaryColor = icon->twoToneColor().isValid() ? icon->twoToneColor() : token.colorPrimary;
+        primaryColor = icon->twoToneColor().isValid() ? icon->twoToneColor()
+            : antTheme->tokens(Ant::ThemeMode::Default).colorPrimary;
     }
 
+    painter->setOpacity(painter->opacity() * primaryColor.alphaF());
+    primaryColor.setAlpha(255);
     const QColor resourceSecondaryColor = !enabled ? token.colorBgContainerDisabled : officialTwoToneSecondaryColor(primaryColor);
     if (!icon->hasCustomPath() && drawResourceIcon(icon->resolvedIconName(), iconRect, primaryColor, resourceSecondaryColor, painter, widget))
     {
@@ -1784,8 +1798,7 @@ void AntIconStyle::drawIcon(const QStyleOption* option, QPainter* painter, const
     }
     else if (iconTheme == Ant::IconTheme::TwoTone)
     {
-        const QColor tone = icon->twoToneColor().isValid() ? icon->twoToneColor() : token.colorPrimary;
-        secondaryColor = officialTwoToneSecondaryColor(tone);
+        secondaryColor = resourceSecondaryColor;
     }
     else if (iconTheme == Ant::IconTheme::Filled)
     {

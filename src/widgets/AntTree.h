@@ -25,6 +25,7 @@ struct AntTreeNode
     bool expanded = false;
     bool checked = false;
     bool halfChecked = false;
+    bool highlighted = false; // Highlight a filter match independently of selection.
 };
 
 struct FlatNode
@@ -39,8 +40,10 @@ class QT_ANT_DESIGN_EXPORT AntTree : public QWidget
     Q_OBJECT
     Q_PROPERTY(bool selectable READ isSelectable WRITE setSelectable NOTIFY selectableChanged)
     Q_PROPERTY(bool checkable READ isCheckable WRITE setCheckable NOTIFY checkableChanged)
+    Q_PROPERTY(bool checkStrictly READ checkStrictly WRITE setCheckStrictly NOTIFY checkStrictlyChanged)
     Q_PROPERTY(bool showLine READ isShowLine WRITE setShowLine NOTIFY showLineChanged)
     Q_PROPERTY(bool showIcon READ isShowIcon WRITE setShowIcon NOTIFY showIconChanged)
+    Q_PROPERTY(bool blockNode READ isBlockNode WRITE setBlockNode NOTIFY blockNodeChanged)
     Q_PROPERTY(bool multiple READ isMultiple WRITE setMultiple NOTIFY multipleChanged)
 
 public:
@@ -52,11 +55,17 @@ public:
     bool isCheckable() const;
     void setCheckable(bool checkable);
 
+    bool checkStrictly() const;
+    void setCheckStrictly(bool strict);
+
     bool isShowLine() const;
     void setShowLine(bool showLine);
 
     bool isShowIcon() const;
     void setShowIcon(bool showIcon);
+
+    bool isBlockNode() const;
+    void setBlockNode(bool block);
 
     bool isMultiple() const;
     void setMultiple(bool multiple);
@@ -74,6 +83,7 @@ public:
     QStringList expandedKeys() const;
     QStringList selectedKeys() const;
     QStringList checkedKeys() const;
+    QStringList halfCheckedKeys() const;
 
     void setExpandedKeys(const QStringList& keys);
     void setSelectedKeys(const QStringList& keys);
@@ -81,14 +91,18 @@ public:
     void setNodeExpanded(const QString& key, bool expanded);
     void setNodeChecked(const QString& key, bool checked);
 
+    QString currentNodeKey() const;
+    void setCurrentNodeKey(const QString& key);
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
 
 Q_SIGNALS:
     void selectableChanged(bool selectable);
     void checkableChanged(bool checkable);
+    void checkStrictlyChanged(bool strict);
     void showLineChanged(bool showLine);
     void showIconChanged(bool showIcon);
+    void blockNodeChanged(bool block);
     void multipleChanged(bool multiple);
     void nodeExpanded(const QString& key, bool expanded);
     void nodeSelected(const QString& key);
@@ -99,6 +113,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
 
 private:
@@ -108,26 +123,26 @@ private:
     void updateRows(int previousRow, int currentRow);
     void invalidateFlatCache();
     void flattenRecursive(const QVector<AntTreeNode>& nodes, int depth, QVector<FlatNode>& result) const;
+    void applyCheckedKeys(const QStringList& keys);
     void updateCheckState(AntTreeNode& node);
-    void collectCheckedKeys(const QVector<AntTreeNode>& nodes, QStringList& keys) const;
+    void collectCheckedKeys(const QVector<AntTreeNode>& nodes, QStringList& keys, bool half) const;
     void collectExpandedKeys(const QVector<AntTreeNode>& nodes, QStringList& keys) const;
     AntTreeNode* findNodeRecursive(QVector<AntTreeNode>& nodes, const QString& key);
     const AntTreeNode* findNodeRecursive(const QVector<AntTreeNode>& nodes, const QString& key) const;
     int countNodesRecursive(const QVector<AntTreeNode>& nodes) const;
     bool removeNodeRecursive(QVector<AntTreeNode>& nodes, const QString& key);
-    void setNodeExpanded(QVector<AntTreeNode>& nodes, const QString& key, bool expanded);
-    void setNodeChecked(QVector<AntTreeNode>& nodes, const QString& key, bool checked);
     void refreshCheckStateDown(AntTreeNode& node, bool checked);
-    void refreshCheckStateUp();
-    bool refreshCheckStateUpRecursive(QVector<AntTreeNode>& nodes);
+    void refreshCheckStateUp(QVector<AntTreeNode>& nodes);
     int totalVisibleHeight() const;
     void clampScrollY();
 
     QVector<AntTreeNode> m_data;
     bool m_selectable = true;
     bool m_checkable = true;
+    bool m_checkStrictly = false;
     bool m_showLine = false;
     bool m_showIcon = true;
+    bool m_blockNode = false;
     bool m_multiple = false;
     int m_scrollY = 0;
     int m_hoveredRow = -1;
@@ -136,5 +151,7 @@ private:
     mutable QVector<FlatNode> m_cachedFlatNodes;
     mutable int m_flatCacheBuildCount = 0;
 
+    QString m_currentKey;
+    friend class AntAccessibleTree;
     friend class AntTreeStyle;
 };

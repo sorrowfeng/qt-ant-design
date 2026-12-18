@@ -7,6 +7,7 @@
 #include <QStyleOption>
 
 #include "styles/AntPalette.h"
+#include "styles/AntIconSvgRenderer.h"
 #include "widgets/AntTypography.h"
 
 namespace
@@ -34,7 +35,7 @@ QColor textColorForType(const AntTypography* typo, const QStyleOption* option)
             {
                 return token.colorErrorActive;
             }
-            if (option->state & (QStyle::State_MouseOver | QStyle::State_HasFocus))
+            if (option->state & QStyle::State_MouseOver)
             {
                 return token.colorErrorHover;
             }
@@ -47,7 +48,7 @@ QColor textColorForType(const AntTypography* typo, const QStyleOption* option)
         {
             return token.colorLinkActive;
         }
-        if (option->state & (QStyle::State_MouseOver | QStyle::State_HasFocus))
+        if (option->state & QStyle::State_MouseOver)
         {
             return token.colorLinkHover;
         }
@@ -56,60 +57,6 @@ QColor textColorForType(const AntTypography* typo, const QStyleOption* option)
     default:
         return token.colorText;
     }
-}
-
-QColor markBackgroundColor()
-{
-    return antTheme->tokens().colorMarkBg;
-}
-
-void drawCopyIcon(QPainter* painter, const QRect& rect, const QColor& color)
-{
-    if (!painter || rect.isEmpty())
-    {
-        return;
-    }
-
-    const int iconSize = qMin(rect.width(), rect.height());
-    const QRect iconRect(rect.left() + (rect.width() - iconSize) / 2,
-                         rect.top() + (rect.height() - iconSize) / 2,
-                         iconSize,
-                         iconSize);
-    QRectF back(iconRect.left() + iconSize * 0.18,
-                iconRect.top() + iconSize * 0.08,
-                iconSize * 0.52,
-                iconSize * 0.62);
-    QRectF front(iconRect.left() + iconSize * 0.32,
-                 iconRect.top() + iconSize * 0.25,
-                 iconSize * 0.52,
-                 iconSize * 0.62);
-
-    painter->setPen(QPen(color, qMax<qreal>(1.2, iconSize * 0.09), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter->setBrush(Qt::NoBrush);
-    painter->drawRoundedRect(back, 1.5, 1.5);
-    painter->drawRoundedRect(front, 1.5, 1.5);
-}
-
-void drawCheckIcon(QPainter* painter, const QRect& rect, const QColor& color)
-{
-    if (!painter || rect.isEmpty())
-    {
-        return;
-    }
-
-    const int iconSize = qMin(rect.width(), rect.height());
-    const QRectF iconRect(rect.left() + (rect.width() - iconSize) / 2.0,
-                          rect.top() + (rect.height() - iconSize) / 2.0,
-                          iconSize,
-                          iconSize);
-    QPainterPath check;
-    check.moveTo(iconRect.left() + iconSize * 0.18, iconRect.top() + iconSize * 0.54);
-    check.lineTo(iconRect.left() + iconSize * 0.42, iconRect.top() + iconSize * 0.76);
-    check.lineTo(iconRect.left() + iconSize * 0.82, iconRect.top() + iconSize * 0.28);
-
-    painter->setPen(QPen(color, qMax<qreal>(1.4, iconSize * 0.10), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter->setBrush(Qt::NoBrush);
-    painter->drawPath(check);
 }
 
 QRect typographyAlignedRect(const QRect& bounds, const QSize& requestedSize, Qt::Alignment alignment);
@@ -221,7 +168,7 @@ void AntTypographyStyle::drawTypography(const QStyleOption* option, QPainter* pa
     const auto& token = antTheme->tokens();
     const QString text = typo->text();
 
-    if (text.isEmpty())
+    if (typo->isEditing() || (text.isEmpty() && !typo->isEditable() && !typo->isCopyable()))
     {
         return;
     }
@@ -232,16 +179,12 @@ void AntTypographyStyle::drawTypography(const QStyleOption* option, QPainter* pa
     QFont font = typo->createFont();
     QFontMetrics fm(font);
     const QColor color = textColorForType(typo, option);
-    const Qt::Alignment align = normalizedAlignment(typo->alignment());
+    Qt::Alignment align = normalizedAlignment(typo->alignment());
+    if (!typo->hasHeightForWidth())
+        align = (align & Qt::AlignHorizontal_Mask) | Qt::AlignVCenter;
 
     const bool hasCopyBtn = typo->isCopyable();
-    const int copyBtnWidth = hasCopyBtn ? token.fontSize + token.paddingXXS * 2 : 0;
-
-    QRect textRect = option->rect;
-    if (hasCopyBtn)
-    {
-        textRect.setRight(textRect.right() - copyBtnWidth);
-    }
+    QRect textRect = typo->textDrawRect();
 
     // Code mode: draw rounded rect background with monospace font
     if (typo->isCode())
@@ -251,7 +194,8 @@ void AntTypographyStyle::drawTypography(const QStyleOption* option, QPainter* pa
         const int codePadBottom = qMax(1, qRound(font.pixelSize() * 0.1));
         const QSize codeSize(fm.horizontalAdvance(text) + codePadX * 2 + token.lineWidth * 2,
                              fm.height() + codePadTop + codePadBottom + token.lineWidth * 2);
-        QRect codeRect = typographyAlignedRect(textRect, codeSize, align);
+        const int margin = qRound(font.pixelSize() * 0.2);
+        QRect codeRect = typographyAlignedRect(textRect.adjusted(margin, 0, -margin, 0), codeSize, align);
 
         painter->setPen(QPen(AntPalette::alpha(QColor(100, 100, 100), 0.2), token.lineWidth));
         painter->setBrush(AntPalette::alpha(QColor(150, 150, 150), 0.1));
@@ -270,14 +214,13 @@ void AntTypographyStyle::drawTypography(const QStyleOption* option, QPainter* pa
     else if (typo->isMark())
     {
         QRect markRect = fm.boundingRect(textRect, align | Qt::TextWordWrap, text);
-        markRect.adjust(-2, -1, 2, 1);
 
         painter->setPen(Qt::NoPen);
-        painter->setBrush(markBackgroundColor());
+        painter->setBrush(token.colorMarkBg);
         painter->drawRect(markRect);
 
         painter->setFont(font);
-        painter->setPen(token.colorText);
+        painter->setPen(Qt::black);
         painter->drawText(textRect, align | Qt::TextWordWrap, text);
     }
     // Paragraph or ellipsis modes: word wrap
@@ -348,6 +291,12 @@ void AntTypographyStyle::drawTypography(const QStyleOption* option, QPainter* pa
         }
     }
 
+    if (typo->isEditable())
+    {
+        const QColor editColor = typo->isDisabled() ? token.colorTextDisabled
+            : typo->m_editPressed ? token.colorLinkActive : typo->m_editHovered ? token.colorLinkHover : token.colorLink;
+        AntIconSvgRenderer::drawIcon(*painter, QStringLiteral("EditOutlined"), typo->editButtonRect(), editColor);
+    }
     // Draw copy icon
     if (hasCopyBtn)
     {
@@ -369,16 +318,9 @@ void AntTypographyStyle::drawTypography(const QStyleOption* option, QPainter* pa
             copyColor = token.colorLinkHover;
         }
 
-        const QRect iconRect = typo->copyButtonRect();
-        if (typo->isCopied())
-        {
-            drawCheckIcon(painter, iconRect, copyColor);
-        }
-        else
-        {
-            drawCopyIcon(painter, iconRect, copyColor);
-        }
+        AntIconSvgRenderer::drawIcon(*painter, typo->isCopied() ? QStringLiteral("CheckOutlined")
+                                                               : QStringLiteral("CopyOutlined"),
+                                     typo->copyButtonRect(), copyColor);
     }
-
     painter->restore();
 }

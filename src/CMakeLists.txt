@@ -4,9 +4,11 @@ set(QT_ANT_DESIGN_HEADERS
     core/AntDesign.h
     core/AntFont.h
     core/AntLocale.h
+    core/AntFocusRing_p.h
     core/AntPopupMotion.h
     core/AntQRGenerator.h
     core/AntSpinner.h
+    core/AntItemAccessibility_p.h
     core/AntStyleBase.h
     core/AntTheme.h
     core/AntThemeRefresh_p.h
@@ -24,6 +26,11 @@ set(QT_ANT_DESIGN_HEADERS
     styles/AntBadgeStyle.h
     styles/AntBorderBeamStyle.h
     styles/AntBreadcrumbStyle.h
+    styles/AntFieldStyle_p.h
+    styles/AntPickerStyle_p.h
+    widgets/AntFeedbackOverlay_p.h
+    widgets/AntFeedbackBackdrop_p.h
+    styles/AntPopupShadow_p.h
     styles/AntButtonStyle.h
     styles/AntCalendarStyle.h
     styles/AntCardStyle.h
@@ -223,6 +230,7 @@ set(QT_ANT_DESIGN_SOURCES
     core/AntPopupMotion.cpp
     core/AntQRGenerator.cpp
     core/AntSpinner.cpp
+    core/AntItemAccessibility.cpp
     core/AntStyleBase.cpp
     core/AntTheme.cpp
     core/AntTypes.cpp
@@ -497,6 +505,7 @@ install(DIRECTORY core styles widgets
     FILES_MATCHING PATTERN "*.h"
     PATTERN "*_p.h" EXCLUDE
     PATTERN "AntSelectPopup.h" EXCLUDE
+    PATTERN "CascaderPopup.h" EXCLUDE
 )
 
 install(FILES ${QT_ANT_DESIGN_VERSION_HEADER}

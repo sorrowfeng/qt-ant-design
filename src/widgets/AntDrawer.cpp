@@ -13,6 +13,10 @@
 #include <QResizeEvent>
 #include <QScreen>
 #include <QShowEvent>
+#include <QTimer>
+
+#include "AntFeedbackOverlay_p.h"
+#include "AntFeedbackBackdrop_p.h"
 #include <QVariant>
 #include <QVBoxLayout>
 
@@ -22,62 +26,8 @@
 
 namespace
 {
-constexpr int DrawerHeaderHeight = 56;
+constexpr int DrawerHeaderHeight = 57;
 constexpr int DrawerOverlayShadowSize = 32;
-
-class DrawerCloseButton : public QAbstractButton
-{
-public:
-    explicit DrawerCloseButton(QWidget* parent = nullptr)
-        : QAbstractButton(parent)
-    {
-        setCursor(Qt::PointingHandCursor);
-        setFixedSize(28, 28);
-    }
-
-    QSize sizeHint() const override
-    {
-        return QSize(28, 28);
-    }
-
-protected:
-    void enterEvent(AntEnterEvent* event) override
-    {
-        m_hovered = true;
-        update();
-        QAbstractButton::enterEvent(event);
-    }
-
-    void leaveEvent(QEvent* event) override
-    {
-        m_hovered = false;
-        update();
-        QAbstractButton::leaveEvent(event);
-    }
-
-    void paintEvent(QPaintEvent* event) override
-    {
-        Q_UNUSED(event)
-        const auto& token = antTheme->tokens();
-
-        QPainter painter(this);
-        painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(m_hovered ? token.colorFillTertiary : Qt::transparent);
-        painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), token.borderRadiusSM, token.borderRadiusSM);
-
-        painter.setPen(QPen(m_hovered ? token.colorTextSecondary : token.colorTextTertiary,
-                            1.8,
-                            Qt::SolidLine,
-                            Qt::RoundCap));
-        const QPointF c = rect().center();
-        painter.drawLine(QPointF(c.x() - 4.5, c.y() - 4.5), QPointF(c.x() + 4.5, c.y() + 4.5));
-        painter.drawLine(QPointF(c.x() + 4.5, c.y() - 4.5), QPointF(c.x() - 4.5, c.y() + 4.5));
-    }
-
-private:
-    bool m_hovered = false;
-};
 
 QRect fallbackGeometry()
 {
@@ -114,81 +64,21 @@ protected:
 
         const QRect panelRect = rect();
 
-        // Draw shadow on the edge facing the screen center
-        drawEdgeShadow(painter, panelRect, token);
-
-        // Draw panel background
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(token.colorBgContainer);
-        painter.drawRect(panelRect);
-
-        // Draw title border bottom
-        if (!m_owner->m_title.isEmpty() || m_owner->m_closable)
+        painter.fillRect(panelRect, token.colorBgElevated);
+        if (m_owner->m_headerWidget->isVisible())
         {
-            painter.setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-            painter.drawLine(QPoint(0, DrawerHeaderHeight), QPoint(panelRect.width(), DrawerHeaderHeight));
+            painter.fillRect(0, DrawerHeaderHeight - token.lineWidth, width(), token.lineWidth, token.colorSplit);
         }
     }
 
 private:
-    void drawEdgeShadow(QPainter& painter, const QRect& rect, const AntThemeTokens& token) const
-    {
-        if (!m_owner)
-        {
-            return;
-        }
-
-        const int shadowWidth = 3;
-        QColor shadowColor = token.colorShadow.isValid() ? token.colorShadow : QColor(0, 0, 0, 40);
-        painter.setPen(Qt::NoPen);
-
-        switch (m_owner->m_placement)
-        {
-        case Ant::Placement::Right:
-        {
-            QLinearGradient gradient(rect.topLeft(), rect.topLeft() + QPoint(shadowWidth, 0));
-            gradient.setColorAt(0.0, shadowColor);
-            gradient.setColorAt(1.0, Qt::transparent);
-            painter.setBrush(gradient);
-            painter.drawRect(QRect(rect.topLeft(), QSize(shadowWidth, rect.height())));
-            break;
-        }
-        case Ant::Placement::Left:
-        {
-            QLinearGradient gradient(rect.topRight() - QPoint(shadowWidth - 1, 0), rect.topRight());
-            gradient.setColorAt(0.0, Qt::transparent);
-            gradient.setColorAt(1.0, shadowColor);
-            painter.setBrush(gradient);
-            painter.drawRect(QRect(rect.topRight() - QPoint(shadowWidth - 1, 0), QSize(shadowWidth, rect.height())));
-            break;
-        }
-        case Ant::Placement::Bottom:
-        {
-            QLinearGradient gradient(rect.topLeft(), rect.topLeft() + QPoint(0, shadowWidth));
-            gradient.setColorAt(0.0, shadowColor);
-            gradient.setColorAt(1.0, Qt::transparent);
-            painter.setBrush(gradient);
-            painter.drawRect(QRect(rect.topLeft(), QSize(rect.width(), shadowWidth)));
-            break;
-        }
-        case Ant::Placement::Top:
-        {
-            QLinearGradient gradient(rect.bottomLeft() - QPoint(0, shadowWidth - 1), rect.bottomLeft());
-            gradient.setColorAt(0.0, Qt::transparent);
-            gradient.setColorAt(1.0, shadowColor);
-            painter.setBrush(gradient);
-            painter.drawRect(QRect(rect.bottomLeft() - QPoint(0, shadowWidth - 1), QSize(rect.width(), shadowWidth)));
-            break;
-        }
-        }
-    }
-
     AntDrawer* m_owner = nullptr;
 };
 
 AntDrawer::AntDrawer(QWidget* parent)
     : QWidget(parent)
 {
+    m_backdrop = new AntFeedbackOverlay::Backdrop(this);
     installAntStyle<AntDrawerStyle>(this);
     setAttribute(Qt::WA_StyledBackground, false);
     setAttribute(Qt::WA_TranslucentBackground, true);
@@ -206,9 +96,9 @@ AntDrawer::AntDrawer(QWidget* parent)
 
     auto* headerLayout = new QHBoxLayout(m_headerWidget);
     headerLayout->setContentsMargins(24, 0, 24, 0);
-    headerLayout->setSpacing(4);
+    headerLayout->setSpacing(antTheme->tokens().marginXS);
 
-    m_closeButton = new DrawerCloseButton(m_headerWidget);
+    m_closeButton = new AntFeedbackOverlay::CloseButton(antTheme->tokens().controlHeightSM, m_headerWidget);
     connect(m_closeButton, &QAbstractButton::clicked, this, [this]() {
         close();
     });
@@ -228,7 +118,7 @@ AntDrawer::AntDrawer(QWidget* parent)
     panelLayout->addWidget(m_bodyWidget, 1);
 
     m_animation = new QPropertyAnimation(m_panel, "geometry", this);
-    m_animation->setDuration(200);
+    m_animation->setDuration(300);
     m_animation->setEasingCurve(QEasingCurve::OutCubic);
     connect(m_animation, &QPropertyAnimation::finished, this, &AntDrawer::onAnimationFinished);
     connect(m_animation, &QPropertyAnimation::valueChanged, this, [this](const QVariant& value) {
@@ -236,6 +126,7 @@ AntDrawer::AntDrawer(QWidget* parent)
     });
 
     connect(antTheme, &AntTheme::themeChanged, this, [this]() {
+        refreshBackdrop();
         m_themeKey.clear();
         syncTheme();
         if (m_panel)
@@ -246,6 +137,32 @@ AntDrawer::AntDrawer(QWidget* parent)
     });
     syncTheme();
     syncDrawerPerfCounters();
+}
+
+AntDrawer::~AntDrawer()
+{
+    releaseHostWidget();
+}
+
+void AntDrawer::setKeyboard(bool enabled)
+{
+    if (m_keyboard == enabled)
+        return;
+    m_keyboard = enabled;
+    Q_EMIT keyboardChanged(enabled);
+}
+
+bool AntDrawer::focusNextPrevChild(bool next)
+{
+    return isVisible() ? AntFeedbackOverlay::cycleFocus(this, next) : QWidget::focusNextPrevChild(next);
+}
+
+void AntDrawer::refreshBackdrop()
+{
+    if (m_open && m_mask.blur)
+        m_backdrop->schedule(m_hostWidget);
+    else
+        m_backdrop->clear();
 }
 
 QString AntDrawer::title() const { return m_title; }
@@ -355,6 +272,7 @@ void AntDrawer::setMaskClosable(bool closable)
     m_maskClosable = closable;
     m_mask.closable = closable;
     Q_EMIT maskClosableChanged(m_maskClosable);
+    Q_EMIT maskChanged(m_mask);
 }
 
 Ant::MaskConfig AntDrawer::mask() const { return m_mask; }
@@ -366,13 +284,16 @@ void AntDrawer::setMask(const Ant::MaskConfig& mask)
         return;
     }
     const bool blurChanged = m_mask.blur != mask.blur;
+    const bool closableChanged = m_maskClosable != mask.closable;
     m_mask = mask;
     m_maskClosable = mask.closable;
     if (blurChanged)
     {
+        refreshBackdrop();
         requestDrawerUpdate(rect(), QStringLiteral("mask"));
     }
-    Q_EMIT maskClosableChanged(m_maskClosable);
+    if (closableChanged)
+        Q_EMIT maskClosableChanged(m_maskClosable);
     Q_EMIT maskChanged(m_mask);
 }
 
@@ -426,12 +347,15 @@ void AntDrawer::setBodyWidget(QWidget* widget)
 
 void AntDrawer::open()
 {
-    if (m_open || m_animating)
+    if (m_open)
     {
         return;
     }
 
     ensureHostWidget();
+    m_maskPressed = false;
+    AntFeedbackOverlay::rememberFocus(this, m_previousFocus);
+    const QRect previous = m_panel->geometry();
     updateOverlayGeometry();
     m_open = true;
     show();
@@ -439,7 +363,7 @@ void AntDrawer::open()
     activateWindow();
     setFocus(Qt::OtherFocusReason);
 
-    const QRect startGeometry = panelStartGeometry();
+    const QRect startGeometry = m_animating ? previous : panelStartGeometry();
     const QRect endGeometry = panelEndGeometry();
     m_panel->setGeometry(startGeometry);
     m_panel->show();
@@ -451,7 +375,7 @@ void AntDrawer::open()
 
 void AntDrawer::close()
 {
-    if (!m_open || m_animating)
+    if (!m_open)
     {
         return;
     }
@@ -481,6 +405,10 @@ bool AntDrawer::eventFilter(QObject* watched, QEvent* event)
     {
         switch (event->type())
         {
+        case QEvent::UpdateRequest:
+            if (m_open && m_mask.blur && !m_animating)
+                m_backdrop->schedule(m_hostWidget, true);
+            break;
         case QEvent::Resize:
         case QEvent::Move:
         case QEvent::Show:
@@ -510,18 +438,25 @@ void AntDrawer::paintEvent(QPaintEvent* event)
 
 void AntDrawer::mousePressEvent(QMouseEvent* event)
 {
-    if (m_panel && !m_panel->geometry().contains(event->pos()) && m_maskClosable)
-    {
+    const QRect panel = m_panel->geometry();
+    m_maskPressed = m_open && m_maskClosable && event->button() == Qt::LeftButton && !panel.contains(event->pos());
+    event->accept();
+}
+
+void AntDrawer::mouseReleaseEvent(QMouseEvent* event)
+{
+    const QRect panel = m_panel->geometry();
+    const bool dismiss = m_maskPressed && m_open && m_maskClosable
+        && event->button() == Qt::LeftButton && !panel.contains(event->pos());
+    m_maskPressed = false;
+    event->accept();
+    if (dismiss)
         close();
-        event->accept();
-        return;
-    }
-    QWidget::mousePressEvent(event);
 }
 
 void AntDrawer::keyPressEvent(QKeyEvent* event)
 {
-    if (event->key() == Qt::Key_Escape && m_closable)
+    if (event->key() == Qt::Key_Escape && m_keyboard && m_open)
     {
         close();
         event->accept();
@@ -534,12 +469,20 @@ void AntDrawer::resizeEvent(QResizeEvent* event)
 {
     invalidateDrawerGeometry();
     QWidget::resizeEvent(event);
+    refreshBackdrop();
 }
 
 void AntDrawer::showEvent(QShowEvent* event)
 {
     updateOverlayGeometry();
     QWidget::showEvent(event);
+    refreshBackdrop();
+}
+
+void AntDrawer::hideEvent(QHideEvent* event)
+{
+    m_backdrop->clear();
+    QWidget::hideEvent(event);
 }
 
 void AntDrawer::ensureHostWidget()
@@ -666,6 +609,7 @@ void AntDrawer::startAnimation(const QRect& start, const QRect& end)
     m_lastPanelAnimationGeometry = start;
     m_lastMaskProgress = maskProgressForPanelGeometry(start);
     m_animation->stop();
+    m_animation->setEasingCurve(m_open ? QEasingCurve::OutCubic : QEasingCurve::InCubic);
     m_animation->setStartValue(start);
     m_animation->setEndValue(end);
     m_animation->start();
@@ -685,12 +629,17 @@ void AntDrawer::onAnimationFinished()
 
     if (m_open)
     {
+        updatePanelGeometry();
+        // The rounded panel position can reach its final pixel before the
+        // animation stops. Include background changes from that last frame.
+        if (m_mask.blur)
+            m_backdrop->schedule(m_hostWidget, true);
         Q_EMIT opened();
     }
     else
     {
+        AntFeedbackOverlay::hideAndRestoreFocus(this, m_previousFocus);
         m_panel->hide();
-        hide();
         Q_EMIT closed();
     }
 }

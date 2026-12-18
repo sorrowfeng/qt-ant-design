@@ -6,75 +6,7 @@
 #include <QStyleOption>
 
 #include "widgets/AntInput.h"
-
-namespace
-{
-struct InputMetrics
-{
-    int height = 32;
-    int fontSize = 14;
-    int paddingX = 11;
-    int radius = 6;
-    int iconSize = 16;
-};
-
-InputMetrics metricsFor(const AntInput* input)
-{
-    const auto& token = antTheme->tokens();
-    InputMetrics m;
-    switch (input ? input->inputSize() : Ant::Size::Middle)
-    {
-    case Ant::Size::Large:
-        m.height = token.controlHeightLG;
-        m.fontSize = token.fontSizeLG;
-        m.paddingX = token.paddingSM;
-        m.radius = token.borderRadiusLG;
-        m.iconSize = 18;
-        break;
-    case Ant::Size::Small:
-        m.height = token.controlHeightSM;
-        m.fontSize = token.fontSize;
-        m.paddingX = token.paddingXS;
-        m.radius = token.borderRadiusSM;
-        m.iconSize = 14;
-        break;
-    case Ant::Size::Middle:
-        m.height = token.controlHeight;
-        m.fontSize = token.fontSize;
-        m.paddingX = token.paddingSM - token.lineWidth;
-        m.radius = token.borderRadius;
-        m.iconSize = 16;
-        break;
-    }
-    return m;
-}
-
-QColor borderColorFor(const AntInput* input)
-{
-    const auto& token = antTheme->tokens();
-    if (!input || !input->isEnabled())
-    {
-        return token.colorBorderDisabled;
-    }
-    if (input->status() == Ant::Status::Error)
-    {
-        return input->isInputHovered() || input->isInputFocused() ? token.colorErrorHover : token.colorError;
-    }
-    if (input->status() == Ant::Status::Warning)
-    {
-        return input->isInputHovered() || input->isInputFocused() ? token.colorWarningHover : token.colorWarning;
-    }
-    if (input->isInputFocused())
-    {
-        return token.colorPrimary;
-    }
-    if (input->isInputHovered())
-    {
-        return token.colorPrimaryHover;
-    }
-    return token.colorBorder;
-}
-}
+#include "AntFieldStyle_p.h"
 
 AntInputStyle::AntInputStyle(QStyle* style)
     : AntStyleBase(style)
@@ -108,7 +40,7 @@ QSize AntInputStyle::sizeFromContents(ContentsType type, const QStyleOption* opt
     const auto* input = qobject_cast<const AntInput*>(widget);
     if (type == QStyle::CT_LineEdit && input)
     {
-        const InputMetrics m = metricsFor(input);
+        const auto m = input->metrics();
         return QSize(std::max(size.width(), 220), m.height);
     }
     return QProxyStyle::sizeFromContents(type, option, size, widget);
@@ -139,80 +71,41 @@ void AntInputStyle::drawInputFrame(const QStyleOption* option, QPainter* painter
     }
 
     const auto& token = antTheme->tokens();
-    const InputMetrics m = metricsFor(input);
-    const QRectF frame = option->rect.adjusted(0.5, 0.5, -0.5, -0.5);
+    const auto m = input->metrics();
+    const QRectF frame(option->rect);
     const auto variant = input->variant();
 
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
-    // Focus outline glow (outlined / filled / underlined)
-    if (input->isInputFocused() && input->isEnabled() && variant != Ant::Variant::Borderless)
-    {
-        QColor focus = input->status() == Ant::Status::Error ? token.colorErrorBg : token.colorPrimaryBg;
-        focus.setAlphaF(0.65);
-        if (variant == Ant::Variant::Underlined)
-        {
-            painter->drawLine(QPointF(frame.left(), frame.bottom() + 1), QPointF(frame.right(), frame.bottom() + 1));
-        }
-        else
-        {
-            AntStyleBase::drawInputFocusGlow(painter, frame, m.radius, focus, token.controlOutlineWidth);
-        }
-    }
-
-    // Background + border per variant
     const bool enabled = input->isEnabled();
-    const QColor border = borderColorFor(input);
-    QColor bgFill;
+    const bool focused = enabled && input->isInputFocused();
+    const bool hovered = enabled && input->isInputHovered();
+    const QColor border = AntFieldStyle::animated(input->m_frameTransition, input->borderColor(),
+        [&](bool hover, bool focus) {
+            return AntFieldStyle::borderColor(input->status(), enabled, hover, focus);
+        });
+    const QPen outline(border, token.lineWidth);
     switch (variant)
     {
-    case Ant::Variant::Filled:
-    {
-        // Filled: filled bg, hover lightens, focus reveals border + white bg
-        const bool focused = input->isInputFocused() && enabled;
-        if (!enabled)
-        {
-            bgFill = token.colorBgContainerDisabled;
-        }
-        else if (focused)
-        {
-            bgFill = token.colorBgContainer;
-        }
-        else if (input->isInputHovered())
-        {
-            bgFill = token.colorFillTertiary;
-        }
-        else
-        {
-            bgFill = token.colorFillQuaternary;
-        }
-        AntStyleBase::drawCrispRoundedRect(painter, frame.toRect(),
-            focused ? QPen(border, token.lineWidth) : Qt::NoPen, bgFill, m.radius, m.radius);
-        break;
-    }
     case Ant::Variant::Borderless:
-    {
-        // Borderless: transparent bg, no border at all
-        AntStyleBase::drawCrispRoundedRect(painter, frame.toRect(), Qt::NoPen,
-            enabled ? QBrush(Qt::transparent) : QBrush(QColor(token.colorBgContainerDisabled)), m.radius, m.radius);
+        if (focused && token.lineWidthFocus > 0)
+            drawCrispRoundedRect(painter, option->rect, outline, Qt::NoBrush, m.radius, m.radius);
         break;
-    }
     case Ant::Variant::Underlined:
-    {
-        // Underlined: transparent bg, only bottom border
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(enabled ? Qt::transparent : QColor(token.colorBgContainerDisabled));
-        painter->drawRect(frame);
-        painter->setPen(QPen(border, token.lineWidth));
-        painter->drawLine(QPointF(frame.left(), frame.bottom()), QPointF(frame.right(), frame.bottom()));
+        // Input keeps its container background even when disabled.
+        painter->fillRect(frame, token.colorBgContainer);
+        painter->fillRect(QRectF(frame.left(), frame.bottom() - token.lineWidth, frame.width(), token.lineWidth), border);
         break;
-    }
+    case Ant::Variant::Filled:
     case Ant::Variant::Outlined:
-    default:
     {
-        AntStyleBase::drawCrispRoundedRect(painter, frame.toRect(), QPen(border, token.lineWidth),
-            enabled ? QBrush(token.colorBgContainer) : QBrush(token.colorBgContainerDisabled), m.radius, m.radius);
+        const auto background = [&](bool hover, bool focus) {
+            return AntFieldStyle::backgroundColor(variant, input->status(), enabled, hover, focus);
+        };
+        const QColor bg = AntFieldStyle::animated(input->m_frameTransition, background(hovered, focused), background);
+        const bool hideBorder = variant == Ant::Variant::Filled && enabled && !focused;
+        drawCrispRoundedRect(painter, option->rect, hideBorder ? QPen(Qt::NoPen) : outline, bg, m.radius, m.radius);
         break;
     }
     }
@@ -237,16 +130,16 @@ void AntInputStyle::drawInputFrame(const QStyleOption* option, QPainter* painter
             painter->setBrush(enabled ? token.colorFillQuaternary : token.colorBgContainerDisabled);
             if (beforeRect.isValid() && !beforeRect.isEmpty())
             {
-                painter->drawRect(beforeRect.adjusted(0, 1, 0, -1));
+                painter->drawRect(beforeRect);
             }
             if (afterRect.isValid() && !afterRect.isEmpty())
             {
-                painter->drawRect(afterRect.adjusted(0, 1, 0, -1));
+                painter->drawRect(afterRect);
             }
             if (searchRect.isValid() && !searchRect.isEmpty())
             {
                 painter->setBrush(enabled ? token.colorBgContainer : token.colorBgContainerDisabled);
-                painter->drawRect(searchRect.adjusted(0, 1, 0, -1));
+                painter->drawRect(searchRect);
             }
             painter->restore();
 

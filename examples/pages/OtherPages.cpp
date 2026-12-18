@@ -174,6 +174,23 @@ QWidget* createProgressPage(QWidget* /*owner*/)
         circleRow->addWidget(circleException);
         circleRow->addStretch();
         cl->addLayout(circleRow);
+    }
+
+    {
+        auto* card = makeCard(layout, QStringLiteral("Dashboard · gap placement"));
+        auto* row = new QHBoxLayout;
+        for (auto edge : {Ant::EdgePlacement::Bottom, Ant::EdgePlacement::Start,
+                          Ant::EdgePlacement::Top, Ant::EdgePlacement::End})
+        {
+            auto* gauge = new AntProgress(card);
+            gauge->setProgressType(Ant::ProgressType::Dashboard);
+            gauge->setGapPlacement(edge);
+            gauge->setGapDegree(edge == Ant::EdgePlacement::Bottom ? 75 : 110);
+            gauge->setPercent(65);
+            row->addWidget(gauge);
+        }
+        row->addStretch();
+        card->bodyLayout()->addLayout(row);
 
     }
 

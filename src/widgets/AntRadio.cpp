@@ -1,6 +1,7 @@
 #include "AntRadio.h"
 
 #include <QEvent>
+#include <QFocusEvent>
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -11,14 +12,10 @@
 #include <algorithm>
 
 #include "../styles/AntRadioStyle.h"
+#include "core/AntFocusRing_p.h"
 #include "core/AntTheme.h"
 #include "core/AntWave.h"
-
-namespace
-{
-constexpr int RadioSize = 16;
-constexpr int TextSpacing = 8;
-}
+#include "core/AntThemeRefresh_p.h"
 
 AntRadio::AntRadio(QWidget* parent)
     : QWidget(parent)
@@ -26,6 +23,7 @@ AntRadio::AntRadio(QWidget* parent)
     setAttribute(Qt::WA_Hover, true);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    setAttribute(Qt::WA_MacShowFocusRect, false);
     setCursor(Qt::PointingHandCursor);
     setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
 
@@ -33,15 +31,20 @@ AntRadio::AntRadio(QWidget* parent)
     radioStyle->setParent(this);
     setStyle(radioStyle);
 
+    connect(antTheme, &AntTheme::themeAboutToChange, this, [this]() {
+        AntThemeRefresh::cacheGeometryHints(this);
+    });
     connect(antTheme, &AntTheme::themeChanged, this, [this]() {
-        const QSize oldHint = sizeHint();
         invalidateLayoutCache();
-        if (oldHint != sizeHint())
-        {
-            updateGeometry();
-        }
+        AntThemeRefresh::updateGeometryIfSizeHintChanged(this);
+        updateFocusFrame();
         update();
     });
+    QEasingCurve easing(QEasingCurve::BezierSpline);
+    easing.addCubicBezierSegment(QPointF(0.785, 0.135), QPointF(0.15, 0.86), QPointF(1, 1));
+    m_markAnimation.setEasingCurve(easing);
+    m_markAnimation.setDuration(300);
+    connect(&m_markAnimation, &QVariantAnimation::valueChanged, this, [this]() { updateVisualStateRegion(); });
     syncRadioPerfCounters();
 }
 
@@ -60,7 +63,16 @@ void AntRadio::setChecked(bool checked)
         return;
     }
 
+    const qreal from = m_markAnimation.state() == QAbstractAnimation::Running
+        ? m_markAnimation.currentValue().toReal() : (m_checked ? 1.0 : 0.0);
+    m_markAnimation.stop();
     m_checked = checked;
+    if (isVisible() && !m_buttonStyle)
+    {
+        m_markAnimation.setStartValue(from);
+        m_markAnimation.setEndValue(checked ? 1.0 : 0.0);
+        m_markAnimation.start();
+    }
     if (m_checked && m_autoExclusive)
     {
         uncheckSiblings();
@@ -123,6 +135,7 @@ void AntRadio::setButtonStyle(bool buttonStyle)
     }
     m_buttonStyle = buttonStyle;
     invalidateLayoutCache();
+    updateFocusFrame();
     updateGeometry();
     update();
     Q_EMIT buttonStyleChanged(m_buttonStyle);
@@ -139,7 +152,17 @@ void AntRadio::click()
     {
         return;
     }
+    const bool wasChecked = m_checked;
+    QPointer<AntRadio> guard(this);
     toggleFromUser();
+    if (!guard)
+        return;
+    if (isVisible() && (m_buttonStyle || (!wasChecked && m_checked)))
+    {
+        const QRect body = m_buttonStyle ? rect() : indicatorRect().toRect();
+        AntWave::triggerRect(this, body, antTheme->tokens().colorPrimary,
+                             m_buttonStyle ? antTheme->tokens().borderRadius : body.width() / 2, !m_buttonStyle);
+    }
     Q_EMIT clicked(m_checked);
 }
 
@@ -188,6 +211,8 @@ void AntRadio::mousePressEvent(QMouseEvent* event)
             event->accept();
             return;
         }
+        m_keyboardFocus = false;
+        updateFocusFrame();
         m_pressed = true;
         updateVisualStateRegion();
         event->accept();
@@ -202,26 +227,11 @@ void AntRadio::mouseReleaseEvent(QMouseEvent* event)
     {
         const QRect oldStateRect = visualStateRect();
         m_pressed = false;
-        const bool wasChecked = m_checked;
-        if (rect().contains(event->pos()))
-        {
-            toggleFromUser();
-            Q_EMIT clicked(m_checked);
-            if (m_buttonStyle)
-            {
-                AntWave::triggerRect(this, rect().adjusted(1, 1, -1, -1),
-                                     antTheme->tokens().colorPrimary,
-                                     antTheme->tokens().borderRadius);
-            }
-            else if (!wasChecked && m_checked)
-            {
-                const QRect box = indicatorRect().toRect();
-                // Radio is circular — use radius = size/2 for a perfect ring.
-                AntWave::triggerRect(this, box, antTheme->tokens().colorPrimary, box.width() / 2, true);
-            }
-        }
+        const bool activate = rect().contains(event->pos());
         updateVisualStateRegion(oldStateRect);
         event->accept();
+        if (activate)
+            click();
         return;
     }
     QWidget::mouseReleaseEvent(event);
@@ -231,22 +241,96 @@ void AntRadio::changeEvent(QEvent* event)
 {
     if (event->type() == QEvent::EnabledChange)
     {
-        setCursor(isEnabled() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        if (!isEnabled())
+            m_pressed = m_spaceDown = m_keyboardFocus = false;
+        setCursor(isEnabled() ? Qt::PointingHandCursor : Qt::ForbiddenCursor);
+        updateFocusFrame();
         update();
+    }
+    else if (event->type() == QEvent::FontChange || event->type() == QEvent::ApplicationFontChange
+             || event->type() == QEvent::LayoutDirectionChange)
+    {
+        invalidateLayoutCache();
+        updateGeometry();
+        updateFocusFrame();
     }
     QWidget::changeEvent(event);
 }
 
 void AntRadio::keyPressEvent(QKeyEvent* event)
 {
-    if ((event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && isEnabled())
+    if (m_autoExclusive && parentWidget() && (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right
+                                           || event->key() == Qt::Key_Up || event->key() == Qt::Key_Down))
     {
-        toggleFromUser();
-        Q_EMIT clicked(m_checked);
+        const bool forward = event->key() == Qt::Key_Down
+            || event->key() == (isRightToLeft() ? Qt::Key_Left : Qt::Key_Right);
+        QWidget* next = this;
+        while ((next = forward ? next->nextInFocusChain() : next->previousInFocusChain()) != this)
+        {
+            QPointer<AntRadio> radio = qobject_cast<AntRadio*>(next);
+            if (!radio || radio->parentWidget() != parentWidget() || !radio->autoExclusive()
+                || !radio->isEnabled() || !radio->isVisible() || radio->focusPolicy() == Qt::NoFocus)
+                continue;
+            event->accept();
+            radio->setFocus(forward ? Qt::TabFocusReason : Qt::BacktabFocusReason);
+            if (radio)
+                radio->click();
+            return;
+        }
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Space && isEnabled())
+    {
+        if (!event->isAutoRepeat())
+        {
+            m_spaceDown = true;
+            m_keyboardFocus = true;
+            updateFocusFrame();
+        }
         event->accept();
         return;
     }
     QWidget::keyPressEvent(event);
+}
+
+void AntRadio::keyReleaseEvent(QKeyEvent* event)
+{
+    if (event->key() == Qt::Key_Space && m_spaceDown)
+    {
+        event->accept();
+        if (!event->isAutoRepeat())
+        {
+            m_spaceDown = false;
+            click();
+        }
+        return;
+    }
+    QWidget::keyReleaseEvent(event);
+}
+
+void AntRadio::focusInEvent(QFocusEvent* event)
+{
+    QWidget::focusInEvent(event);
+    m_keyboardFocus = event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason
+                      || event->reason() == Qt::ShortcutFocusReason;
+    updateFocusFrame();
+}
+
+void AntRadio::focusOutEvent(QFocusEvent* event)
+{
+    m_keyboardFocus = m_spaceDown = false;
+    updateFocusFrame();
+    QWidget::focusOutEvent(event);
+}
+
+void AntRadio::updateFocusFrame()
+{
+    if (!m_keyboardFocus && !m_focusRing)
+        return;
+    const QRectF body = m_buttonStyle ? QRectF(rect()) : indicatorRect();
+    const int radius = m_buttonStyle ? antTheme->tokens().borderRadius : qRound(body.width() / 2);
+    AntFocusRing::syncButton(m_focusRing, this, m_keyboardFocus, radius, Qt::transparent, body);
 }
 
 void AntRadio::moveEvent(QMoveEvent* event)
@@ -261,6 +345,7 @@ void AntRadio::moveEvent(QMoveEvent* event)
 void AntRadio::resizeEvent(QResizeEvent* event)
 {
     invalidateLayoutCache();
+    updateFocusFrame();
     QWidget::resizeEvent(event);
 }
 
@@ -288,8 +373,8 @@ const AntRadio::LayoutCache& AntRadio::layoutCache() const
     QFontMetrics fm(radioFont());
     if (m_buttonStyle)
     {
-        m_layoutCache.sizeHint = QSize(fm.horizontalAdvance(m_text) + 30, token.controlHeight);
-        m_layoutCache.minimumSizeHint = QSize(48, token.controlHeight);
+        m_layoutCache.sizeHint = QSize(fm.horizontalAdvance(m_text) + token.padding * 2, token.controlHeight);
+        m_layoutCache.minimumSizeHint = QSize(token.controlHeight, token.controlHeight);
         m_layoutCache.buttonFrame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         m_layoutCache.buttonEdges = buttonSegmentEdges();
         const qreal radius = std::min<qreal>(token.borderRadius, m_layoutCache.buttonFrame.height() / 2.0);
@@ -326,14 +411,13 @@ const AntRadio::LayoutCache& AntRadio::layoutCache() const
     }
     else
     {
-        const int textWidth = m_text.isEmpty() ? 0 : TextSpacing + fm.horizontalAdvance(m_text);
-        m_layoutCache.sizeHint = QSize(RadioSize + textWidth, std::max(RadioSize, fm.height()));
-        m_layoutCache.minimumSizeHint = QSize(RadioSize, RadioSize);
-        m_layoutCache.indicatorRect = QRectF(0.5, (height() - RadioSize) / 2.0 + 0.5, RadioSize - 1, RadioSize - 1);
-        m_layoutCache.textRect = QRectF(m_layoutCache.indicatorRect.right() + TextSpacing,
-                                        0,
-                                        width() - m_layoutCache.indicatorRect.right() - TextSpacing,
-                                        height());
+        const int side = token.fontSizeLG;
+        const int textWidth = m_text.isEmpty() ? 0 : 2 * token.paddingXS + fm.horizontalAdvance(m_text);
+        m_layoutCache.sizeHint = QSize(side + textWidth, qMax(side, qRound(token.fontSize * token.lineHeight)));
+        m_layoutCache.minimumSizeHint = QSize(side, side);
+        m_layoutCache.indicatorRect = QRectF(isRightToLeft() ? width() - side : 0, (height() - side) / 2, side, side);
+        m_layoutCache.textRect = QRectF(isRightToLeft() ? 0 : side + token.paddingXS, 0,
+                                        qMax(0, width() - side - token.paddingXS), height());
         m_layoutCache.buttonFrame = QRectF();
         m_layoutCache.buttonPath = QPainterPath();
         m_layoutCache.buttonEdges = {true, true};
@@ -496,9 +580,7 @@ QColor AntRadio::indicatorBackgroundColor() const
         return token.colorBgContainerDisabled;
     }
     if (m_checked)
-    {
-        return token.colorBgContainer;
-    }
+        return m_hovered ? token.colorPrimaryHover : token.colorPrimary;
     return token.colorBgContainer;
 }
 

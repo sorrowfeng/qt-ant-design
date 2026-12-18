@@ -19,5 +19,7 @@ public:
     bool drawWidget(QWidget* widget, QPaintEvent* event) override;
 
 private:
+    friend class AntIcon;
+    static QColor twoToneSecondaryColor(const QColor& primary);
     void drawIcon(const QStyleOption* option, QPainter* painter, const QWidget* widget) const;
 };

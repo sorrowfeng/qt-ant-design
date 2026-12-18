@@ -9,10 +9,6 @@
 #include "styles/AntPalette.h"
 #include "widgets/AntSlider.h"
 
-namespace
-{
-}
-
 AntSliderStyle::AntSliderStyle(QStyle* style)
     : AntStyleBase(style)
 {
@@ -85,21 +81,14 @@ void AntSliderStyle::drawSlider(const QStyleOption* option, QPainter* painter, c
         ? slider->cachedHandleRectForValue(cache, slider->activeDisplayValue())
         : handle;
     const bool interactive = option->state.testFlag(QStyle::State_Enabled);
-    const bool active = interactive
-        && (option->state.testFlag(QStyle::State_MouseOver)
-            || option->state.testFlag(QStyle::State_Sunken)
-            || option->state.testFlag(QStyle::State_HasFocus));
-
-    QColor railColor = active ? token.colorFillTertiary : token.colorFillQuaternary;
-    QColor trackColor = active ? token.colorPrimaryHover : token.colorPrimaryBorder;
-    QColor handleBorder = active ? token.colorPrimary : token.colorPrimaryBorder;
-
-    if (!interactive)
-    {
-        railColor = token.colorFillQuaternary;
-        trackColor = token.colorBgContainerDisabled;
-        handleBorder = token.colorTextDisabled;
-    }
+    const bool hovered = interactive && (slider->isHoveredState() || slider->isPressedState());
+    const QColor railColor = hovered ? token.colorFillSecondary : token.colorFillTertiary;
+    const QColor hoverBorder = token.colorPrimaryBorderHover;
+    // Disabled track composites another layer of colorFillTertiary over the rail.
+    const QColor ink = antTheme->isDarkMode() ? Qt::white : Qt::black;
+    const QColor trackColor = !interactive
+        ? AntPalette::mix(railColor, ink, qRound(255 * (antTheme->isDarkMode() ? 0.08 : 0.04)) / 255.0)
+        : hovered ? hoverBorder : token.colorPrimaryBorder;
 
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
@@ -126,7 +115,11 @@ void AntSliderStyle::drawSlider(const QStyleOption* option, QPainter* painter, c
             for (int index = 0; index < cache.dotCenters.size(); ++index)
             {
                 const qreal stepRatio = index / static_cast<qreal>(count);
-                const bool dotActive = slider->isReverse() ? stepRatio >= ratio : stepRatio <= ratio;
+                const auto a = slider->ratioForValue(slider->rangeStart());
+                const auto b = slider->ratioForValue(slider->rangeEnd());
+                const bool dotActive = slider->isRangeMode()
+                    ? stepRatio >= qMin(a, b) && stepRatio <= qMax(a, b)
+                    : slider->isReverse() ? stepRatio >= ratio : stepRatio <= ratio;
                 painter->setPen(QPen(dotActive ? activeBorder : dotBorder, 1.5));
                 painter->drawEllipse(cache.dotCenters.at(index), metrics.dotSize / 2.0, metrics.dotSize / 2.0);
             }
@@ -141,7 +134,7 @@ void AntSliderStyle::drawSlider(const QStyleOption* option, QPainter* painter, c
         {
             const bool markActive = slider->isRangeMode()
                 ? mark.value >= slider->rangeStart() && mark.value <= slider->rangeEnd()
-                : (slider->isReverse() ? mark.value >= slider->value() : mark.value <= slider->value());
+                : mark.value <= slider->sliderPosition();
             painter->setPen(QPen(markActive ? token.colorPrimaryBorder : token.colorBorderSecondary, 1.5));
             painter->setBrush(token.colorBgElevated);
             painter->drawEllipse(mark.center, metrics.dotSize / 2.0, metrics.dotSize / 2.0);
@@ -152,34 +145,37 @@ void AntSliderStyle::drawSlider(const QStyleOption* option, QPainter* painter, c
 
     if (slider->focusProgress() > 0.0 && interactive)
     {
-        const QColor outline = AntPalette::alpha(token.colorPrimary, 0.20 * slider->focusProgress());
-        painter->setPen(QPen(outline, 6 * slider->focusProgress(), Qt::SolidLine, Qt::RoundCap));
-        painter->setBrush(Qt::NoBrush);
-        painter->drawEllipse(activeHandle);
+        const qreal outer = 6 * slider->focusProgress();
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(AntPalette::alpha(token.colorPrimary, 0.2 * slider->focusProgress()));
+        painter->drawEllipse(activeHandle.adjusted(-outer, -outer, outer, outer));
     }
 
-    auto drawHandle = [&](const QRectF& handleRect) {
-        painter->setPen(QPen(handleBorder, active ? 2.5 : 2.0));
+    auto drawHandle = [&](QRectF rect, int index) {
+        const bool focused = slider->hasFocus() && (!slider->isRangeMode() || slider->m_activeRangeHandle == index);
+        const bool active = interactive && (focused || slider->m_hoveredHandle == index);
+        if (!active)
+        {
+            const QPointF center = rect.center();
+            rect.setSize(QSizeF(metrics.handleSize, metrics.handleSize));
+            rect.moveCenter(center);
+        }
+        // CSS box-shadow spreads outwards. A centered pen would shrink the handle.
+        const qreal spread = active ? 2.5 : 2.0;
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(!interactive ? AntPalette::mix(token.colorBgContainer, ink, 0.25)
+                                       : active ? token.colorPrimary : trackColor);
+        painter->drawEllipse(rect.adjusted(-spread, -spread, spread, spread));
         painter->setBrush(token.colorBgElevated);
-        painter->drawEllipse(handleRect);
+        painter->drawEllipse(rect);
     };
-
     if (slider->isRangeMode())
     {
-        drawHandle(cache.rangeStartHandleRect);
-        drawHandle(cache.rangeEndHandleRect);
+        drawHandle(cache.rangeStartHandleRect, 0);
+        drawHandle(cache.rangeEndHandleRect, 1);
     }
     else
-    {
-        drawHandle(handle);
-    }
-
-    if (slider->isPressedState())
-    {
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(AntPalette::alpha(token.colorPrimary, 0.14));
-        painter->drawEllipse(activeHandle.adjusted(-5, -5, 5, 5));
-    }
+        drawHandle(handle, 0);
 
     painter->restore();
 }

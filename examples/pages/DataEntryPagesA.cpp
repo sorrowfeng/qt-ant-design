@@ -301,16 +301,8 @@ QWidget* createFormPage(QWidget* owner)
     auto* submitItem = form->addItem(QStringLiteral(" "), submit);
     submitItem->setColon(false);
 
-    form->setOnFinish([owner](const QVariantMap& values) {
-        QStringList parts;
-        for (auto it = values.cbegin(); it != values.cend(); ++it)
-        {
-            parts << QStringLiteral("%1=%2").arg(it.key(), it.value().toString());
-        }
-        AntMessage::success(QStringLiteral("Submitted: %1")
-                                .arg(parts.isEmpty() ? QStringLiteral("(empty)")
-                                                     : parts.join(QStringLiteral(", "))),
-                            owner);
+    form->setOnFinish([owner](const QVariantMap&) {
+        AntMessage::success(QStringLiteral("Form submitted"), owner);
     });
 
     QObject::connect(submit, &AntButton::clicked, owner, [form]() {
@@ -318,6 +310,30 @@ QWidget* createFormPage(QWidget* owner)
     });
 
     cl->addWidget(form, 0, Qt::AlignLeft);
+
+    auto* contacts = makeCard(layout, QStringLiteral("Dynamic contacts"));
+    auto* list = new AntFormList(contacts);
+    list->setItemFactory([](int) {
+        auto* field = new AntFormItem;
+        field->setFieldName(QStringLiteral("email"));
+        field->setLabel(QStringLiteral("Email"));
+        auto* input = new AntInput(field);
+        input->setPlaceholderText(QStringLiteral("name@example.com"));
+        field->setFieldWidget(input);
+        return field;
+    });
+    auto* summary = makeSecondaryText(QString(), contacts);
+    QObject::connect(list, &AntFormList::fieldsChanged, summary, [summary](const QList<QVariantMap>& rows) {
+        int filled = 0;
+        for (const auto& row : rows)
+            if (!row.value(QStringLiteral("email")).toString().trimmed().isEmpty())
+                ++filled;
+        summary->setText(QStringLiteral("%1 of %2 contacts filled in").arg(filled).arg(rows.size()));
+    });
+    list->setMaxCount(5);
+    list->setMinCount(1);
+    contacts->bodyLayout()->addWidget(list);
+    contacts->bodyLayout()->addWidget(summary);
 
     layout->addStretch();
     return page;

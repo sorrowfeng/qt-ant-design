@@ -1,6 +1,7 @@
 #include "Pages.h"
 
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QTime>
 #include <QVBoxLayout>
@@ -8,9 +9,12 @@
 
 #include "PageCommon.h"
 #include "core/AntTypes.h"
+#include "widgets/AntButton.h"
 #include "widgets/AntCard.h"
+#include "widgets/AntInput.h"
 #include "widgets/AntRadio.h"
 #include "widgets/AntRate.h"
+#include "widgets/AntSegmented.h"
 #include "widgets/AntSelect.h"
 #include "widgets/AntSlider.h"
 #include "widgets/AntSwitch.h"
@@ -137,6 +141,7 @@ QWidget* createSelectPage(QWidget* /*owner*/)
         auto* cl = card->bodyLayout();
         cl->setAlignment(Qt::AlignTop);
         auto* basic = new AntSelect();
+        basic->setEditable(true);
         basic->addOptions({QStringLiteral("Apple"), QStringLiteral("Banana"), QStringLiteral("Orange")});
         basic->setCurrentIndex(0);
         basic->setFixedWidth(160);
@@ -151,15 +156,31 @@ QWidget* createSelectPage(QWidget* /*owner*/)
     }
 
     {
-        auto* card = makeCard(layout, QStringLiteral("Multiple"));
+        auto* card = makeCard(layout, QStringLiteral("Multiple with maxCount"));
         auto* cl = card->bodyLayout();
         cl->setAlignment(Qt::AlignTop);
         auto* multi = new AntSelect();
         multi->setSelectMode(Ant::SelectMode::Multiple);
-        multi->addOptions({QStringLiteral("Apple"), QStringLiteral("Banana"), QStringLiteral("Orange")});
+        multi->setMaxCount(3);
+        multi->setPopupMatchSelectWidth(false);
+        auto* clear = new AntButton(QStringLiteral("Clear selection"));
+        clear->setButtonType(Ant::ButtonType::Text);
+        QObject::connect(clear, &AntButton::clicked, multi, &AntSelect::clearSelection);
+        multi->setPopupFooterWidget(clear);
+        multi->setMaxTagCount(2);
+        multi->setAllowClear(true);
+        multi->setPlaceholderText(QStringLiteral("Choose up to three fruits"));
+        multi->addOptions({QStringLiteral("Apple"), QStringLiteral("Banana"), QStringLiteral("Orange"),
+                           QStringLiteral("Cherry"), QStringLiteral("Peach"), QStringLiteral("Mango"),
+                           QStringLiteral("Grape"), QStringLiteral("Pear")});
+        auto* count = makeSecondaryText(QString(), page);
+        QObject::connect(multi, &AntSelect::selectionChanged, count, [multi, count](const QList<QVariant>& values) {
+            count->setText(QStringLiteral("Selected %1 / %2").arg(values.size()).arg(multi->maxCount()));
+        });
         multi->addSelectedIndex(0);
         multi->setFixedWidth(280);
         cl->addWidget(multi, 0, Qt::AlignLeft);
+        cl->addWidget(count);
 
     }
 
@@ -189,6 +210,61 @@ QWidget* createSelectPage(QWidget* /*owner*/)
         sizeRow->addStretch();
         cl->addLayout(sizeRow);
 
+    }
+
+    {
+        auto* card = makeCard(layout, QStringLiteral("Input and Select variants"));
+        auto* controls = new QHBoxLayout;
+        auto* status = new AntSegmented(card);
+        status->setOptions({{QStringLiteral("normal"), QStringLiteral("Normal")},
+                            {QStringLiteral("warning"), QStringLiteral("Warning")},
+                            {QStringLiteral("error"), QStringLiteral("Error")}});
+        status->setCurrentIndex(0);
+        controls->addWidget(status);
+        controls->addSpacing(16);
+        auto* disabled = new AntSwitch(card);
+        disabled->setAccessibleName(QStringLiteral("Disable fields"));
+        controls->addWidget(disabled);
+        controls->addWidget(makeSecondaryText(QStringLiteral("Disabled"), card));
+        controls->addStretch();
+        card->bodyLayout()->addLayout(controls);
+
+        auto* grid = new QGridLayout;
+        grid->setSpacing(12);
+        const auto addRow = [&](int row, const QString& label, Ant::Variant variant) {
+            auto* input = new AntInput(card);
+            input->setVariant(variant);
+            input->setAllowClear(true);
+            input->setText(QStringLiteral("Design system"));
+            input->setAccessibleName(label + QStringLiteral(" input"));
+            auto* select = new AntSelect(card);
+            select->setVariant(variant);
+            select->setAllowClear(true);
+            select->setAccessibleName(label + QStringLiteral(" select"));
+            select->setPlaceholderText(QStringLiteral("Choose a fruit"));
+            select->addOptions({QStringLiteral("Apple"), QStringLiteral("Banana")});
+            select->addOption(QStringLiteral("Cherry"), 3, true);
+            select->addOption(QStringLiteral("Pear"));
+            grid->addWidget(makeSecondaryText(label, card), row, 0);
+            grid->addWidget(input, row, 1);
+            grid->addWidget(select, row, 2);
+            const auto fieldStatus = [](int index) {
+                return index == 1 ? Ant::Status::Warning : index == 2 ? Ant::Status::Error : Ant::Status::Normal;
+            };
+            QObject::connect(status, &AntSegmented::currentIndexChanged, input,
+                             [input, fieldStatus](int index) { input->setStatus(fieldStatus(index)); });
+            QObject::connect(status, &AntSegmented::currentIndexChanged, select,
+                             [select, fieldStatus](int index) { select->setStatus(fieldStatus(index)); });
+            QObject::connect(disabled, &AntSwitch::checkedChanged, input, &QWidget::setDisabled);
+            QObject::connect(disabled, &AntSwitch::checkedChanged, select, &QWidget::setDisabled);
+        };
+        addRow(0, QStringLiteral("Outlined"), Ant::Variant::Outlined);
+        addRow(1, QStringLiteral("Filled"), Ant::Variant::Filled);
+        addRow(2, QStringLiteral("Borderless"), Ant::Variant::Borderless);
+        addRow(3, QStringLiteral("Underlined"), Ant::Variant::Underlined);
+        grid->setColumnStretch(1, 1);
+        grid->setColumnStretch(2, 1);
+        card->bodyLayout()->addLayout(grid);
     }
 
     layout->addStretch();
@@ -387,6 +463,27 @@ QWidget* createTreeSelectPage(QWidget* /*owner*/)
 
     }
 
+    {
+        auto* card = makeCard(layout, QStringLiteral("Search and select"));
+        auto* search = new AntTreeSelect(card);
+        search->setFixedWidth(280);
+        search->setPlaceholder(QStringLiteral("Find a city"));
+        search->setShowSearch(true);
+        search->setAllowClear(true);
+        search->setTreeData({
+            {QStringLiteral("asia"), QStringLiteral("Asia"), {}, {
+                {QStringLiteral("china"), QStringLiteral("China"), {}, {
+                    {QStringLiteral("shanghai"), QStringLiteral("Shanghai")},
+                    {QStringLiteral("shenzhen"), QStringLiteral("Shenzhen")}}},
+                {QStringLiteral("japan"), QStringLiteral("Japan"), {}, {
+                    {QStringLiteral("tokyo"), QStringLiteral("Tokyo")}}}}},
+            {QStringLiteral("europe"), QStringLiteral("Europe"), {}, {
+                {QStringLiteral("paris"), QStringLiteral("Paris")}}}
+        });
+        card->bodyLayout()->addWidget(search, 0, Qt::AlignLeft);
+        card->bodyLayout()->addWidget(makeSecondaryText(
+            QStringLiteral("Type Sh to find Shanghai and Shenzhen. Use the arrow keys and Enter to select."), card));
+    }
     layout->addStretch();
     return page;
 }

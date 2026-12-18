@@ -64,6 +64,16 @@ enum class Placement
 };
 Q_ENUM_NS(Placement)
 
+// Logical edges shared by dashboard gaps and carousel indicators.
+enum class EdgePlacement
+{
+    Top,
+    Bottom,
+    Start,
+    End,
+};
+Q_ENUM_NS(EdgePlacement)
+
 // 弹层遮罩配置（对齐 antd v6 的 mask={{ closable, blur }} 对象式 API）。
 // 既可用对象式 setMask(Ant::MaskConfig{...})，也保留布尔式 setMaskClosable 别名。
 struct MaskConfig

@@ -14,6 +14,7 @@
 
 class QEvent;
 class QActionEvent;
+class QFocusEvent;
 class QKeyEvent;
 class QMouseEvent;
 class QPaintEvent;
@@ -76,6 +77,7 @@ public:
     int inlineIndent() const;
     void setInlineIndent(int indent);
 
+    void setItems(const QVector<AntMenuItem>& items);
     void addItem(const QString& key,
                  const QString& label,
                  const QString& iconText = QString(),
@@ -126,6 +128,7 @@ Q_SIGNALS:
     void selectedKeyChanged(const QString& key);
     void openKeysChanged(const QStringList& keys);
     void inlineIndentChanged(int indent);
+    void actionItemsChanged();
     void itemClicked(const QString& key);
     void itemSelected(const QString& key);
 
@@ -138,6 +141,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
     void changeEvent(QEvent* event) override;
 
 private:
@@ -152,7 +156,8 @@ private:
     QList<VisibleItem> visibleItems() const;
     QRect itemRect(int itemIndex) const;
     int itemAt(const QPoint& pos) const;
-    int selectedVisibleIndex() const;
+    void setKeyboardIndex(int index);
+    int navigationStartRow() const;
     int nextSelectableVisibleIndex(int from, int direction) const;
     int indexForKey(const QString& key) const;
     bool isOpen(const QString& key) const;
@@ -193,6 +198,8 @@ private:
     void updateMenuGeometry();
 
     QVector<AntMenuItem> m_items;
+    QHash<QAction*, AntMenuItem> m_actionOverrides;
+    bool m_replacingItems = false;
     Ant::MenuMode m_mode = Ant::MenuMode::Vertical;
     Ant::MenuTheme m_menuTheme = Ant::MenuTheme::Light;
     bool m_inlineCollapsed = false;
@@ -207,6 +214,7 @@ private:
     QString m_popupParentKey;
     int m_inlineIndent = 24;
     int m_hoveredIndex = -1;
+    int m_keyboardIndex = -1;
     int m_pressedIndex = -1;
     quint64 m_visibleItemsRevision = 1;
     mutable bool m_visibleItemsCacheValid = false;

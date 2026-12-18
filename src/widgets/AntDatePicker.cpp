@@ -1,4 +1,5 @@
 #include "AntDatePicker.h"
+#include "styles/AntPickerStyle_p.h"
 
 #include <array>
 #include <QFocusEvent>
@@ -12,6 +13,7 @@
 
 #include "../styles/AntDatePickerStyle.h"
 #include "core/AntPopupMotion.h"
+#include "styles/AntPopupShadow_p.h"
 #include "core/AntTheme.h"
 #include "styles/AntIconPainter.h"
 #include "styles/AntPalette.h"
@@ -58,8 +60,9 @@ protected:
         painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
         const QRectF panel = panelRect();
-        antTheme->drawEffectShadow(&painter, panel.toAlignedRect(), 12, token.borderRadiusLG, 0.55);
-        painter.setPen(QPen(token.colorBorderSecondary, token.lineWidth));
+        AntPopupShadow::draw(painter, rect().adjusted(0,
+            kDatePickerPopupTopMargin - kDatePickerPopupShadowMargin, 0, 0), kDatePickerPopupShadowMargin);
+        painter.setPen(Qt::NoPen);
         painter.setBrush(token.colorBgElevated);
         painter.drawRoundedRect(panel, token.borderRadiusLG, token.borderRadiusLG);
 
@@ -141,6 +144,14 @@ protected:
         }
 
         QFrame::mousePressEvent(event);
+    }
+
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        event->ignore();
+        m_owner->keyPressEvent(event);
+        if (!event->isAccepted())
+            QFrame::keyPressEvent(event);
     }
 
     void hideEvent(QHideEvent* event) override
@@ -357,14 +368,19 @@ private:
 
         for (const auto& day : dayCells())
         {
-            const bool selected = m_owner->m_selectedDate.isValid() && day.date == m_owner->m_selectedDate;
+            const bool selected = m_owner->m_rangeMode
+                ? day.date == m_owner->m_startDate || day.date == m_owner->m_endDate
+                : day.date == m_owner->m_selectedDate;
+            if (m_owner->m_rangeMode && m_owner->m_startDate.isValid() && m_owner->m_endDate.isValid()
+                && day.date >= m_owner->m_startDate && day.date <= m_owner->m_endDate)
+                painter.fillRect(day.cellRect, token.colorPrimaryBg);
             const bool isToday = day.date == today;
-            const bool hovered = day.enabled && day.date == m_hoveredDate;
+            const bool hovered = day.enabled && (day.date == m_hoveredDate || day.date == m_owner->m_keyboardDate);
 
             if (hovered && !selected)
             {
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(token.colorFillQuaternary);
+                painter.setBrush(token.colorFillTertiary);
                 painter.drawRoundedRect(day.innerRect, token.borderRadiusSM, token.borderRadiusSM);
             }
             if (selected)
@@ -433,6 +449,13 @@ private:
 AntDatePicker::AntDatePicker(QWidget* parent)
     : QWidget(parent)
 {
+    AntFieldStyle::initialize(m_frameTransition, this, 200);
+    connect(antTheme, &AntTheme::themeChanged, this, &AntDatePicker::updateFrame);
+    connect(this, &AntDatePicker::sizeChanged, this, &AntDatePicker::updateFrame);
+    connect(this, &AntDatePicker::variantChanged, this, &AntDatePicker::updateFrame);
+    connect(this, &AntDatePicker::statusChanged, this, &AntDatePicker::updateFrame);
+    connect(this, &AntDatePicker::openChanged, this, &AntDatePicker::updateFrame);
+
     installAntStyle<AntDatePickerStyle>(this);
     setAttribute(Qt::WA_Hover, true);
     setAttribute(Qt::WA_TranslucentBackground, true);
@@ -684,23 +707,22 @@ bool AntDatePicker::isOpen() const { return m_open; }
 
 void AntDatePicker::setOpen(bool open)
 {
-    if (m_open == open)
+    if (m_open == open || (open && !isEnabled()))
     {
         return;
     }
     m_open = open;
     if (m_open)
     {
-        if (m_selectedDate.isValid())
-        {
-            m_panelDate = m_selectedDate;
-        }
+        const QDate initial = m_rangeMode ? m_startDate : m_selectedDate;
+        m_panelDate = boundedDate(initial.isValid() ? initial : QDate::currentDate());
+        m_keyboardDate = {};
         updatePopupGeometry();
-        AntPopupMotion::show(m_popup);
+        AntPopupMotion::show(m_popup, AntPickerStyle::popupPlacement(this, m_popup));
     }
     else if (m_popup->isVisible())
     {
-        AntPopupMotion::hide(m_popup);
+        AntPopupMotion::hide(m_popup, AntPickerStyle::popupPlacement(this, m_popup));
     }
     update();
     Q_EMIT openChanged(m_open);
@@ -753,7 +775,7 @@ void AntDatePicker::paintEvent(QPaintEvent* event)
 void AntDatePicker::enterEvent(AntEnterEvent* event)
 {
     m_hovered = true;
-    update();
+    updateFrame();
     QWidget::enterEvent(event);
 }
 
@@ -761,7 +783,7 @@ void AntDatePicker::leaveEvent(QEvent* event)
 {
     m_hovered = false;
     m_pressed = false;
-    update();
+    updateFrame();
     QWidget::leaveEvent(event);
 }
 
@@ -791,31 +813,50 @@ void AntDatePicker::keyPressEvent(QKeyEvent* event)
         return;
     }
 
-    if (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
-    {
-        setOpen(!m_open);
-        event->accept();
-        return;
-    }
-    if (event->key() == Qt::Key_Escape)
+    const int key = event->key();
+    event->accept();
+    if (key == Qt::Key_Escape)
     {
         setOpen(false);
-        event->accept();
         return;
     }
-    if (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right)
+    if (key == Qt::Key_Space || key == Qt::Key_Return || key == Qt::Key_Enter)
     {
-        setPanelDate(m_panelDate.addMonths(event->key() == Qt::Key_Left ? -1 : 1));
-        setOpen(true);
-        event->accept();
+        if (!m_open)
+            setOpen(true);
+        else
+            selectDateFromPopup(m_keyboardDate.isValid() ? m_keyboardDate : m_panelDate);
         return;
     }
-    QWidget::keyPressEvent(event);
+    if (!m_open && (key == Qt::Key_Down || key == Qt::Key_Up))
+    {
+        setOpen(true);
+        return;
+    }
+    QDate next = m_keyboardDate.isValid() ? m_keyboardDate : m_panelDate;
+    switch (key)
+    {
+    case Qt::Key_Left: next = next.addDays(-1); break;
+    case Qt::Key_Right: next = next.addDays(1); break;
+    case Qt::Key_Up: next = next.addDays(-7); break;
+    case Qt::Key_Down: next = next.addDays(7); break;
+    case Qt::Key_PageUp: next = next.addMonths(-1); break;
+    case Qt::Key_PageDown: next = next.addMonths(1); break;
+    case Qt::Key_Home: next = next.addDays(1 - next.day()); break;
+    case Qt::Key_End: next = next.addDays(next.daysInMonth() - next.day()); break;
+    default: QWidget::keyPressEvent(event); return;
+    }
+    if (!m_open)
+        setOpen(true);
+    m_keyboardDate = boundedDate(next);
+    if (m_keyboardDate.isValid())
+        m_panelDate = m_keyboardDate;
+    m_popup->update();
 }
 
 void AntDatePicker::focusInEvent(QFocusEvent* event)
 {
-    update();
+    updateFrame();
     QWidget::focusInEvent(event);
 }
 
@@ -825,7 +866,7 @@ void AntDatePicker::focusOutEvent(QFocusEvent* event)
     {
         setOpen(false);
     }
-    update();
+    updateFrame();
     QWidget::focusOutEvent(event);
 }
 
@@ -838,7 +879,7 @@ void AntDatePicker::changeEvent(QEvent* event)
         {
             setOpen(false);
         }
-        update();
+        updateFrame();
     }
     QWidget::changeEvent(event);
 }
@@ -850,71 +891,42 @@ AntDatePicker::Metrics AntDatePicker::metrics() const
     m.height = token.controlHeight;
     m.fontSize = token.fontSize;
     m.radius = token.borderRadius;
-    m.paddingX = token.paddingSM - token.lineWidth;
-    m.iconWidth = token.fontSize + token.paddingXS * 2;
+    m.paddingX = token.paddingSM;
+    m.iconWidth = token.fontSize + token.paddingXXS;
     if (m_size == Ant::Size::Large)
     {
         m.height = token.controlHeightLG;
         m.fontSize = token.fontSizeLG;
+        m.radius = token.borderRadiusLG;
     }
     else if (m_size == Ant::Size::Small)
     {
         m.height = token.controlHeightSM;
-        m.fontSize = token.fontSizeSM;
+        m.fontSize = token.fontSize;
         m.radius = token.borderRadiusSM;
         m.paddingX = token.paddingXS;
     }
+    if (m_variant == Ant::Variant::Underlined || m_variant == Ant::Variant::Borderless)
+        m.paddingX -= token.lineWidth;
     return m;
 }
 
 QRectF AntDatePicker::controlRect() const
 {
     const Metrics m = metrics();
-    return QRectF(1, (height() - m.height) / 2.0, width() - 2, m.height);
+    return QRectF(0, (height() - m.height) / 2.0, width(), m.height);
 }
 
 QRectF AntDatePicker::iconRect(const Metrics& metrics) const
 {
     const QRectF control = controlRect();
-    return QRectF(control.right() - metrics.iconWidth, control.top(), metrics.iconWidth, control.height());
-}
-
-QColor AntDatePicker::borderColor() const
-{
-    const auto& token = antTheme->tokens();
-    const bool focused = hasFocus() || m_open;
-    if (!isEnabled())
-    {
-        return token.colorBorderDisabled;
-    }
-    if (m_status == Ant::Status::Error)
-    {
-        return focused ? token.colorError : (m_hovered ? token.colorErrorHover : token.colorError);
-    }
-    if (m_status == Ant::Status::Warning)
-    {
-        return focused ? token.colorWarning : (m_hovered ? token.colorWarningHover : token.colorWarning);
-    }
-    if (focused)
-    {
-        return token.colorPrimary;
-    }
-    if (m_hovered)
-    {
-        return token.colorPrimaryHover;
-    }
-    return token.colorBorder;
-}
-
-QColor AntDatePicker::backgroundColor() const
-{
-    return AntStyleBase::variantBackgroundColor(
-        antTheme->tokens(), m_variant, isEnabled(), m_hovered, hasFocus() || m_open, true);
+    const qreal extent = antTheme->tokens().fontSize;
+    return QRectF(control.right() - metrics.paddingX - extent, control.center().y() - extent / 2, extent, extent);
 }
 
 bool AntDatePicker::canClear() const
 {
-    return isEnabled() && m_allowClear && m_hovered && m_selectedDate.isValid();
+    return isEnabled() && m_allowClear && m_hovered && hasSelectedDate();
 }
 
 void AntDatePicker::updatePopupGeometry()
@@ -923,8 +935,8 @@ void AntDatePicker::updatePopupGeometry()
     {
         return;
     }
-    const QPoint globalPos = mapToGlobal(QPoint(-kDatePickerPopupShadowMargin,
-                                                height() + kDatePickerPopupTriggerGap - kDatePickerPopupTopMargin));
+    const QPoint globalPos = AntPickerStyle::popupPosition(this, m_popup->size(),
+        kDatePickerPopupShadowMargin, kDatePickerPopupTriggerGap, kDatePickerPopupTopMargin);
     m_popup->move(globalPos);
 }
 
@@ -935,7 +947,8 @@ void AntDatePicker::setPanelDate(const QDate& date)
     {
         return;
     }
-    m_panelDate = QDate(nextDate.year(), nextDate.month(), 1);
+    m_panelDate = nextDate;
+    m_keyboardDate = {};
     if (m_popup)
     {
         static_cast<AntDatePickerPopup*>(m_popup)->invalidateDayCache();
@@ -1042,4 +1055,11 @@ QDate AntDatePicker::boundedDate(const QDate& date) const
 bool AntDatePicker::isDateInRange(const QDate& date) const
 {
     return date.isValid() && date >= m_minimumDate && date <= m_maximumDate;
+}
+
+void AntDatePicker::updateFrame()
+{
+    AntPickerStyle::sync(this, m_frameTransition, m_focusRing, m_size, m_status, m_variant,
+                         m_hovered, hasFocus() || m_open);
+    update();
 }

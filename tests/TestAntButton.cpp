@@ -1,4 +1,6 @@
 #include <QSignalSpy>
+#include <QPainter>
+#include <QFocusFrame>
 #include <QTest>
 
 #include "core/AntTheme.h"
@@ -10,6 +12,10 @@ class TestAntButton : public QObject
 private slots:
     void propertiesAndSignals();
     void cursorAndSizeParity();
+    void loadingAndKeyboardActivation();
+    void buttonBoundsAndFocus();
+    void contentSizing();
+    void centeredIconPlacement();
 };
 
 void TestAntButton::propertiesAndSignals()
@@ -100,12 +106,140 @@ void TestAntButton::cursorAndSizeParity()
 
     auto* largeBtn = new AntButton("Large");
     largeBtn->setButtonSize(Ant::Size::Large);
-    const int focusPadding = antTheme->tokens().lineWidthFocus + 1;
-    QCOMPARE(largeBtn->sizeHint().height(), antTheme->tokens().controlHeightLG + focusPadding * 2);
+    QCOMPARE(largeBtn->sizeHint().height(), antTheme->tokens().controlHeightLG);
 
     auto* smallBtn = new AntButton("Small");
     smallBtn->setButtonSize(Ant::Size::Small);
-    QCOMPARE(smallBtn->sizeHint().height(), antTheme->tokens().controlHeightSM + focusPadding * 2);
+    QCOMPARE(smallBtn->sizeHint().height(), antTheme->tokens().controlHeightSM);
+}
+
+void TestAntButton::buttonBoundsAndFocus()
+{
+    QWidget root;
+    root.resize(230, 90);
+    AntButton button(QStringLiteral("Default"), &root);
+    button.setGeometry(16, 16, 98, 32);
+    AntButton next(QStringLiteral("Next"), &root);
+    next.setGeometry(128, 16, 86, 32);
+    root.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&root));
+    QCOMPARE(button.height(), antTheme->tokens().controlHeight);
+    QSignalSpy clicks(&button, &QPushButton::clicked);
+    QTest::mouseClick(&button, Qt::LeftButton, Qt::NoModifier, QPoint(1, 16));
+    QCOMPARE(clicks.count(), 1);
+    QFocusEvent in(QEvent::FocusIn, Qt::TabFocusReason);
+    QCoreApplication::sendEvent(&button, &in);
+    QVERIFY(button.isFocusVisibleState());
+    QFocusFrame* frame = nullptr;
+    for (auto* candidate : root.findChildren<QFocusFrame*>())
+        if (candidate->widget() == &button)
+            frame = candidate;
+    QVERIFY(frame);
+    const int margin = antTheme->tokens().lineWidthFocus + 1;
+    QCOMPARE(frame->geometry(), button.geometry().adjusted(-margin, -margin, margin, margin));
+    QVERIFY(frame->testAttribute(Qt::WA_TransparentForMouseEvents));
+    QTest::mouseClick(&button, Qt::LeftButton);
+    QVERIFY(!button.isFocusVisibleState());
+    button.setEnabled(false);
+    QVERIFY(!frame->widget());
+}
+
+void TestAntButton::loadingAndKeyboardActivation()
+{
+    AntButton button(QStringLiteral("Save"));
+    button.setAutoDefault(false);
+    button.setCheckable(true);
+    button.resize(button.sizeHint());
+    QSignalSpy clicks(&button, &QPushButton::clicked);
+    QSignalSpy presses(&button, &QPushButton::pressed);
+    button.setLoading(true);
+    QTest::mouseClick(&button, Qt::LeftButton);
+    QTest::keyClick(&button, Qt::Key_Space);
+    QTest::keyClick(&button, Qt::Key_Return);
+    QTest::keyClick(&button, Qt::Key_Enter);
+    QCOMPARE(presses.count(), 0);
+    QCOMPARE(clicks.count(), 0);
+    QVERIFY(!button.isChecked());
+    QVERIFY(!button.isDown());
+    button.setLoading(false);
+
+    QTest::mousePress(&button, Qt::LeftButton);
+    QVERIFY(button.isDown());
+    button.setLoading(true);
+    QVERIFY(!button.isDown());
+    QTest::mouseRelease(&button, Qt::LeftButton);
+    QCOMPARE(clicks.count(), 0);
+    button.setLoading(false);
+    QTest::keyClick(&button, Qt::Key_Return);
+    QCOMPARE(clicks.count(), 1);
+    QVERIFY(button.isChecked());
+    QVERIFY(button.isFocusVisibleState());
+    QTest::keyClick(&button, Qt::Key_Enter);
+    QTest::keyClick(&button, Qt::Key_Space);
+    QCOMPARE(clicks.count(), 3);
+    QTest::mouseClick(&button, Qt::LeftButton);
+    QCOMPARE(clicks.count(), 4);
+    QVERIFY(!button.isFocusVisibleState());
+}
+
+void TestAntButton::contentSizing()
+{
+    AntButton button;
+    button.setButtonIconType(Ant::IconType::Search);
+    for (auto size : {Ant::Size::Small, Ant::Size::Middle, Ant::Size::Large})
+    {
+        button.setSize(size);
+        QCOMPARE(button.sizeHint().width(), button.sizeHint().height());
+        button.setLoading(true);
+        QCOMPARE(button.sizeHint().width(), button.sizeHint().height());
+        button.setLoading(false);
+    }
+    button.setSize(Ant::Size::Middle);
+    button.setButtonIconType(Ant::IconType::None);
+    button.setText(QStringLiteral("确定"));
+    const auto& token = antTheme->tokens();
+    const int insets = 2 * token.padding;
+    const int compact = button.fontMetrics().horizontalAdvance(button.text()) + insets;
+    QCOMPARE(button.sizeHint().width(), button.fontMetrics().horizontalAdvance(QStringLiteral("确 定")) + insets);
+    QCOMPARE(button.text(), QStringLiteral("确定"));
+    button.setAutoInsertSpace(false);
+    QCOMPARE(button.sizeHint().width(), compact);
+    button.setAutoInsertSpace(true);
+    button.setButtonType(Ant::ButtonType::Link);
+    QCOMPARE(button.sizeHint().width(), compact);
+    button.setButtonType(Ant::ButtonType::Primary);
+    button.setButtonIconType(Ant::IconType::Search);
+    QCOMPARE(button.sizeHint().width(), compact + token.fontSize + token.marginXS);
+}
+
+void TestAntButton::centeredIconPlacement()
+{
+    AntButton button(QStringLiteral("Find"));
+    button.setBlock(true);
+    button.resize(280, button.sizeHint().height());
+    button.setButtonIconType(Ant::IconType::Search);
+    button.setButtonIconColor(Qt::red);
+    const auto iconCenter = [&button]() {
+        QImage image(button.rect().size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        button.render(&image);
+        QRect bounds;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+            {
+                const QColor color = image.pixelColor(x, y);
+                if (color.red() > 200 && color.green() < 80 && color.blue() < 80)
+                    bounds |= QRect(x, y, 1, 1);
+            }
+        return bounds.center().x();
+    };
+    const int leading = iconCenter();
+    QVERIFY(leading > 80 && leading < 140);
+    button.setIconPlacement(Ant::IconPlacement::End);
+    const int trailing = iconCenter();
+    QVERIFY(trailing > 140 && trailing < 200);
+    button.setLayoutDirection(Qt::RightToLeft);
+    QCOMPARE(iconCenter(), leading);
 }
 
 QTEST_MAIN(TestAntButton)

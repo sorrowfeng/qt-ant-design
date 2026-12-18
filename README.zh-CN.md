@@ -31,7 +31,7 @@
 
 > 当前实现与视觉审计状态记录在 [docs/project-status.md](docs/project-status.md) 和 [docs/visual-audit.md](docs/visual-audit.md)。
 
-> 当前版本：`0.1.2`。版本管理与发布流程见 [docs/versioning.md](docs/versioning.md)，发布说明见 [CHANGELOG.md](CHANGELOG.md)。
+> 当前版本：`0.1.3`。版本管理与发布流程见 [docs/versioning.md](docs/versioning.md)，发布说明见 [CHANGELOG.md](CHANGELOG.md)。
 
 > 欢迎提交 Issue 和 PR：视觉差异、交互缺失、Qt 集成问题、文档遗漏、组件修复、测试、示例和文档改进都很欢迎。
 
@@ -45,8 +45,8 @@
 
 - 基于 Qt Widgets，轻量、易集成，可作为静态库或动态库接入现有项目
 - 内置 Design Token 系统，支持亮色 / 暗色主题实时切换
-- 当前已移植 `91` 个公开组件（对齐 Ant Design v6，含新增的 `BorderBeam` 与 `Listy`，另含 `19` 个 Qt / 桌面扩展组件）
-- 当前 `67` 个组件使用 `QProxyStyle` 架构绘制
+- 当前提供 `91` 个公开组件，含 `BorderBeam`、`Listy` 和 `19` 个 Qt / 桌面扩展。已支持的行为和剩余差距见 [Ant Design 6.7.4 对照评审](docs/antd-6.7-review.md)。
+- 当前 `68` 个组件使用 `QProxyStyle` 架构绘制
 - 示例程序当前覆盖 `91 / 91` 个公开组件，另有独立 Ant Design 首页风格 `Showcase`
 - `AntIcon` 已内置 `848` 个来自 `@ant-design/icons-svg@4.5.0` 的官方 SVG 资源
 - 可对比的标准组件已在视觉审计矩阵中标记为 `Pass`，Qt-only 桌面扩展标记为 `Local Pass`
@@ -62,8 +62,8 @@
 - 在线组件 / API 说明页：[www.sorrowfeng.top/qt-ant-design/components](http://www.sorrowfeng.top/qt-ant-design/components/)
 - 本地中文组件 / API 说明页：运行 `python tools/generate_component_api_overview.py`，然后打开 `build/docs/component-api-overview-cn.html`
 - 官方图标清单：[docs/ant-design-icons.md](docs/ant-design-icons.md)
-- 当前 Windows 顶层默认配置的 CTest 清单：启用 `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON` 时共 `155` 项（`51` 个深度/系统条目 + `104` 个逐控件 smoke 条目）。`2026-07-16` 最新 Qt6 Debug 全量 `155 / 155` 通过，总耗时 `379.87s`；最终 Qt5 P1/P2 定向矩阵 `5 / 5` 通过，链接到 MSVC ASan 插桩库的 9 个关键目标 `9 / 9` 通过。UBSan 在本地环境不可用，Windows/MSVC ASan 仍保留已记录的运行库 interception 检测盲区。
-- 仓库中的 CI 工作流当前定义了 Windows Qt 5.15.2 Debug static、Qt 6.7.3 Debug static、Qt 6.7.3 Release shared；Linux Qt 6.7.3 Debug static + ASan/UBSan、Qt 5.15.2 Release shared；以及 macOS Qt 6.7.3 Release shared 库级构建。非 sanitizer 配置执行安装，sanitizer 配置只构建和测试、刻意跳过安装。以上是已配置的 CI 作业，不代表新远程矩阵已经运行通过。
+- Windows 顶层配置包含 56 项深度和系统测试，开启逐控件烟测后增加 106 项，共 162 项。2026-12-18 在 macOS 上运行 Qt 6.11.2 Debug 全量 161/161、Qt 5.15.2 Debug 深度和系统测试 55/55、Qt 6 ASan 和 UBSan 定向测试 17/17，均通过。跨版本截图见[视觉验证记录](docs/visual-audit.md#ant-design-674-checks-on-2026-12-18)。
+- CI 配置包含 Windows Qt 5.15.2 和 6.7.3 Debug 静态库、Windows Qt 6.7.3 Release 动态库、Linux Qt 5.15.2 Debug 静态库（ASan 和 UBSan）、Linux Qt 5.15.2 Release 动态库以及 macOS Qt 6.7.3 Release 动态库。无插桩构建执行安装。Windows 托管环境排除三组非交互会话中异常退出的 GUI 测试。Linux 插桩任务执行 DataEntryB、DataDisplayB、QtExtensions 和 2× 主题过渡检查。远端验证以工作流实际运行结果为准。
 
 ## 最近代码审计整改
 
@@ -235,7 +235,7 @@ int main(int argc, char* argv[])
 
 当前已实现公开组件总数：`91`
 
-`src/widgets` 当前包含 `112` 个 `Ant*.h` 头文件：`91` 个公开组件头、`19` 个 Qt 风格别名头、安装的非组件窗口帧 helper `AntWindowFrame`，以及内部非安装弹层 helper `AntSelectPopup`。
+`src/widgets` 中 114 个 `Ant*.h` 包含 91 个公开组件头、19 个 Qt 风格别名、随库安装的 `AntWindowFrame` 和 3 个内部头文件（`AntSelectPopup.h`、`AntFeedbackOverlay_p.h`、`AntFeedbackBackdrop_p.h`）。
 
 Ant Design 标准组件按 [`ant-design/ant-design`](https://github.com/ant-design/ant-design) 仓库 `components/` 顶层目录统计，并将 `row / col` 并入 `grid`、`back-top` 并入 `float-button`、`qrcode` 视为 `qr-code` 兼容别名，因此当前标准组件口径为 `70`。
 
@@ -332,6 +332,7 @@ Ant Design 标准组件按 [`ant-design/ant-design`](https://github.com/ant-desi
 | 其他 | `AntConfigProvider` | <img src="resources/images/components/ant-config-provider-light.png" width="360"> | <img src="resources/images/components/ant-config-provider-dark.png" width="360"> |
 | 其他 | `AntFloatButton` | <img src="resources/images/components/ant-float-button-light.png" width="360"> | <img src="resources/images/components/ant-float-button-dark.png" width="360"> |
 | Qt / 桌面扩展 | `AntDialog` | <img src="resources/images/components/ant-dialog-light.png" width="360"> | <img src="resources/images/components/ant-dialog-dark.png" width="360"> |
+| Qt / 桌面扩展 | `AntInputDialog` | <img src="resources/images/components/ant-input-dialog-light.png" width="360"> | <img src="resources/images/components/ant-input-dialog-dark.png" width="360"> |
 | Qt / 桌面扩展 | `AntWindow` | <img src="resources/images/components/ant-window-light.png" width="360"> | <img src="resources/images/components/ant-window-dark.png" width="360"> |
 | Qt / 桌面扩展 | `AntWidget` | <img src="resources/images/components/ant-widget-light.png" width="360"> | <img src="resources/images/components/ant-widget-dark.png" width="360"> |
 | Qt / 桌面扩展 | `AntScrollArea` | <img src="resources/images/components/ant-scroll-area-light.png" width="360"> | <img src="resources/images/components/ant-scroll-area-dark.png" width="360"> |

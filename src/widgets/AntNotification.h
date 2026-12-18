@@ -150,6 +150,8 @@ protected:
     void leaveEvent(QEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
 
 private:
     friend class AntNotificationStyle;
@@ -157,6 +159,7 @@ private:
     struct NotificationLayout
     {
         bool valid = false;
+        int availableWidth = 0;
         QSize widgetSize;
         QString title;
         QString description;
@@ -228,6 +231,8 @@ private:
     bool m_iconVisible = true;
     bool m_hovered = false;
     bool m_closeHovered = false;
+    bool m_closePressed = false;
+    bool m_cardPressed = false;
     AntAnchorWatch m_anchorWatch;
     QTimer* m_closeTimer = nullptr;
     QTimer* m_progressTimer = nullptr;

@@ -5,6 +5,7 @@
 #include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHideEvent>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
@@ -58,14 +59,10 @@ AntToolTip::AntToolTip(QWidget* parent)
 
     m_openTimer = new QTimer(this);
     m_openTimer->setSingleShot(true);
-    connect(m_openTimer, &QTimer::timeout, this, [this]() {
-        if (!m_target || m_title.trimmed().isEmpty())
-        {
-            return;
-        }
-        updatePosition();
-        AntPopupMotion::show(this, AntPopupMotion::fromTooltipPlacement(m_renderPlacement));
-    });
+    connect(m_openTimer, &QTimer::timeout, this, &AntToolTip::showTooltip);
+    m_closeTimer = new QTimer(this);
+    m_closeTimer->setSingleShot(true);
+    connect(m_closeTimer, &QTimer::timeout, this, &AntToolTip::hideTooltip);
 
     connect(antTheme, &AntTheme::themeChanged, this, [this]() {
         invalidateToolTipLayout();
@@ -99,7 +96,16 @@ void AntToolTip::setTitle(const QString& title)
     m_title = title;
     invalidateToolTipLayout();
     invalidateToolTipPosition();
-    adjustSize();
+    if (m_title.trimmed().isEmpty())
+        hideTooltip();
+    else if (isVisible())
+        updatePosition();
+    else
+    {
+        adjustSize();
+        if (m_pointerOver || m_keyboardFocus)
+            maybeStartOpenTimer();
+    }
     requestToolTipUpdate(rect(), QStringLiteral("title"));
     Q_EMIT titleChanged(m_title);
 }
@@ -145,7 +151,7 @@ void AntToolTip::setColor(const QColor& color)
     }
     m_color = color;
     invalidateToolTipLayout();
-    requestToolTipUpdate(bubbleRect(), QStringLiteral("color"));
+    requestToolTipUpdate(rect(), QStringLiteral("color"));
     Q_EMIT colorChanged(m_color);
 }
 
@@ -163,9 +169,23 @@ void AntToolTip::setArrowVisible(bool visible)
     m_arrowVisible = visible;
     invalidateToolTipLayout();
     invalidateToolTipPosition();
-    adjustSize();
+    if (isVisible())
+        updatePosition();
+    else
+        adjustSize();
     requestToolTipUpdate(rect(), QStringLiteral("arrow"));
     Q_EMIT arrowVisibleChanged(m_arrowVisible);
+}
+
+void AntToolTip::setCloseDelay(int delayMs)
+{
+    delayMs = qMax(0, delayMs);
+    if (m_closeDelay == delayMs)
+        return;
+    m_closeDelay = delayMs;
+    if (m_closeTimer->isActive())
+        m_closeTimer->start(delayMs);
+    Q_EMIT closeDelayChanged(delayMs);
 }
 
 int AntToolTip::openDelay() const
@@ -181,6 +201,8 @@ void AntToolTip::setOpenDelay(int delayMs)
         return;
     }
     m_openDelay = delayMs;
+    if (m_openTimer->isActive())
+        m_openTimer->start(delayMs);
     Q_EMIT openDelayChanged(m_openDelay);
 }
 
@@ -201,20 +223,31 @@ void AntToolTip::setTarget(QWidget* target)
 
 void AntToolTip::showTooltip()
 {
-    if (!m_target || m_title.trimmed().isEmpty())
+    if (!m_target || !m_target->isVisible() || m_title.trimmed().isEmpty())
     {
         return;
     }
     m_openTimer->stop();
+    m_closeTimer->stop();
     syncToolTipPerfCounters();
+    if (AntPopupMotion::isClosing(this))
+    {
+        AntPopupMotion::stop(this);
+        invalidateToolTipPosition();
+    }
     updatePosition();
+    if (isVisible())
+        return;
     AntPopupMotion::show(this, AntPopupMotion::fromTooltipPlacement(m_renderPlacement));
 }
 
 void AntToolTip::hideTooltip()
 {
     m_openTimer->stop();
+    m_closeTimer->stop();
     syncToolTipPerfCounters();
+    if (AntPopupMotion::isClosing(this))
+        return;
     AntPopupMotion::hide(this, AntPopupMotion::fromTooltipPlacement(m_renderPlacement));
 }
 
@@ -230,37 +263,53 @@ QSize AntToolTip::minimumSizeHint() const
 
 bool AntToolTip::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_host && isVisible() && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
+        updatePosition();
     if (watched == m_target)
     {
         switch (event->type())
         {
         case QEvent::Enter:
-        case QEvent::FocusIn:
+            m_pointerOver = true;
             maybeStartOpenTimer();
             break;
+        case QEvent::FocusIn:
+        {
+            const auto reason = static_cast<QFocusEvent*>(event)->reason();
+            m_keyboardFocus = reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason
+                || reason == Qt::ShortcutFocusReason;
+            if (m_keyboardFocus)
+                maybeStartOpenTimer();
+            break;
+        }
         case QEvent::Leave:
         case QEvent::FocusOut:
-        case QEvent::Hide:
-            hideTooltip();
+            if (event->type() == QEvent::Leave)
+                m_pointerOver = false;
+            else
+                m_keyboardFocus = false;
+            if (!m_pointerOver && !m_keyboardFocus)
+            {
+                m_openTimer->stop();
+                if (isVisible())
+                    m_closeTimer->start(m_closeDelay);
+                syncToolTipPerfCounters();
+            }
             break;
-        case QEvent::Destroy:
-            m_openTimer->stop();
-            m_target = nullptr;
-            m_positionCacheValid = false;
-            hide();
+        case QEvent::KeyPress:
+            if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)
+                hideTooltip();
+            break;
+        case QEvent::Hide:
+            m_keyboardFocus = false;
+            m_pointerOver = false;
+            hideTooltip();
             break;
         case QEvent::Move:
         case QEvent::Resize:
-            if (isVisible())
-            {
-                updatePosition();
-            }
-            break;
         case QEvent::MouseMove:
             if (isVisible())
-            {
                 updatePosition();
-            }
             break;
         default:
             break;
@@ -277,6 +326,8 @@ void AntToolTip::paintEvent(QPaintEvent* event)
 void AntToolTip::hideEvent(QHideEvent* event)
 {
     m_openTimer->stop();
+    m_closeTimer->stop();
+    invalidateToolTipPosition();
     syncToolTipPerfCounters();
     QWidget::hideEvent(event);
 }
@@ -300,8 +351,8 @@ const AntToolTip::ToolTipLayoutCache& AntToolTip::tooltipLayout() const
         m_layoutCache.widgetSize == size() &&
         m_layoutCache.font == font() &&
         m_layoutCache.themeMode == antTheme->themeMode() &&
-        m_layoutCache.tokenFontSizeSM == token.fontSizeSM &&
-        m_layoutCache.tokenBorderRadiusSM == token.borderRadiusSM &&
+        m_layoutCache.tokenFontSize == token.fontSize &&
+        m_layoutCache.tokenBorderRadius == token.borderRadius &&
         m_layoutCache.title == m_title &&
         m_layoutCache.customColor == m_color &&
         m_layoutCache.arrowVisible == m_arrowVisible &&
@@ -318,8 +369,8 @@ const AntToolTip::ToolTipLayoutCache& AntToolTip::tooltipLayout() const
     cache.widgetSize = size();
     cache.font = font();
     cache.themeMode = antTheme->themeMode();
-    cache.tokenFontSizeSM = token.fontSizeSM;
-    cache.tokenBorderRadiusSM = token.borderRadiusSM;
+    cache.tokenFontSize = token.fontSize;
+    cache.tokenBorderRadius = token.borderRadius;
     cache.title = m_title;
     cache.customColor = m_color;
     cache.arrowVisible = m_arrowVisible;
@@ -328,24 +379,21 @@ const AntToolTip::ToolTipLayoutCache& AntToolTip::tooltipLayout() const
     cache.minimumSizeHint = QSize(48, 28);
 
     QFont textFont = font();
-    textFont.setPixelSize(token.fontSizeSM);
+    textFont.setPixelSize(token.fontSize);
     QFontMetrics fm(textFont);
-    const QRect measuredText = fm.boundingRect(QRect(0, 0, cache.metrics.maxWidth, 400),
-                                               Qt::TextWordWrap,
-                                               m_title);
+    const int availableWidth = cache.metrics.maxWidth - 2 * cache.metrics.paddingX;
+    const QRect measuredText = fm.boundingRect(QRect(0, 0, availableWidth, 1000),
+                                               Qt::TextWordWrap | Qt::TextWrapAnywhere, m_title);
     const int arrow = m_arrowVisible ? cache.metrics.arrowSize : 0;
-    if (m_renderPlacement == Ant::Placement::Left || m_renderPlacement == Ant::Placement::Right)
-    {
-        cache.sizeHint = QSize(measuredText.width() + cache.metrics.paddingX * 2 + arrow,
-                               measuredText.height() + cache.metrics.paddingY * 2);
-    }
-    else
-    {
-        cache.sizeHint = QSize(measuredText.width() + cache.metrics.paddingX * 2,
-                               measuredText.height() + cache.metrics.paddingY * 2 + arrow);
-    }
-
-    const QRect fullRect(QPoint(0, 0), size().isEmpty() ? cache.sizeHint : size());
+    const int shadow = cache.metrics.shadow;
+    const bool side = m_renderPlacement == Ant::Placement::Left || m_renderPlacement == Ant::Placement::Right;
+    const int minWidth = 2 * (token.borderRadius + cache.metrics.arrowSize);
+    const int textWidth = qMin(availableWidth, measuredText.width());
+    const int lines = qBound(1, qRound(qreal(measuredText.height()) / fm.lineSpacing()), 100);
+    const int textHeight = lines * qRound(token.fontSize * token.lineHeight);
+    cache.sizeHint = QSize(qMax(minWidth, textWidth + 2 * cache.metrics.paddingX) + (side ? arrow : 0) + 2 * shadow,
+                           qMax(token.controlHeight, textHeight + 2 * cache.metrics.paddingY) + (side ? 0 : arrow) + 2 * shadow);
+    const QRect fullRect = QRect(QPoint(), size().isEmpty() ? cache.sizeHint : size()).adjusted(shadow, shadow, -shadow, -shadow);
     if (!m_arrowVisible)
     {
         cache.bubbleRect = fullRect;
@@ -374,9 +422,9 @@ const AntToolTip::ToolTipLayoutCache& AntToolTip::tooltipLayout() const
         switch (m_renderPlacement)
         {
         case Ant::Placement::Top:
-            cache.arrowPolygon = QPolygonF({QPointF(fullRect.width() / 2.0 - arrowSize, bubble.bottom()),
-                                            QPointF(fullRect.width() / 2.0 + arrowSize, bubble.bottom()),
-                                            QPointF(fullRect.width() / 2.0, fullRect.bottom())});
+            cache.arrowPolygon = QPolygonF({QPointF(fullRect.left() + fullRect.width() / 2.0 - arrowSize, bubble.bottom()),
+                                            QPointF(fullRect.left() + fullRect.width() / 2.0 + arrowSize, bubble.bottom()),
+                                            QPointF(fullRect.left() + fullRect.width() / 2.0, fullRect.bottom())});
             break;
         case Ant::Placement::TopLeft:
             cache.arrowPolygon = QPolygonF({QPointF(bubble.left() + 18 - arrowSize, bubble.bottom()),
@@ -389,9 +437,9 @@ const AntToolTip::ToolTipLayoutCache& AntToolTip::tooltipLayout() const
                                             QPointF(bubble.right() - 18, fullRect.bottom())});
             break;
         case Ant::Placement::Bottom:
-            cache.arrowPolygon = QPolygonF({QPointF(fullRect.width() / 2.0 - arrowSize, bubble.top()),
-                                            QPointF(fullRect.width() / 2.0 + arrowSize, bubble.top()),
-                                            QPointF(fullRect.width() / 2.0, fullRect.top())});
+            cache.arrowPolygon = QPolygonF({QPointF(fullRect.left() + fullRect.width() / 2.0 - arrowSize, bubble.top()),
+                                            QPointF(fullRect.left() + fullRect.width() / 2.0 + arrowSize, bubble.top()),
+                                            QPointF(fullRect.left() + fullRect.width() / 2.0, fullRect.top())});
             break;
         case Ant::Placement::BottomLeft:
             cache.arrowPolygon = QPolygonF({QPointF(bubble.left() + 18 - arrowSize, bubble.top()),
@@ -404,15 +452,15 @@ const AntToolTip::ToolTipLayoutCache& AntToolTip::tooltipLayout() const
                                             QPointF(bubble.right() - 18, fullRect.top())});
             break;
         case Ant::Placement::Left:
-            cache.arrowPolygon = QPolygonF({QPointF(bubble.right(), fullRect.height() / 2.0 - arrowSize),
-                                            QPointF(bubble.right(), fullRect.height() / 2.0 + arrowSize),
-                                            QPointF(fullRect.right(), fullRect.height() / 2.0)});
+            cache.arrowPolygon = QPolygonF({QPointF(bubble.right(), fullRect.top() + fullRect.height() / 2.0 - arrowSize),
+                                            QPointF(bubble.right(), fullRect.top() + fullRect.height() / 2.0 + arrowSize),
+                                            QPointF(fullRect.right(), fullRect.top() + fullRect.height() / 2.0)});
             break;
         case Ant::Placement::Right:
         default:
-            cache.arrowPolygon = QPolygonF({QPointF(bubble.left(), fullRect.height() / 2.0 - arrowSize),
-                                            QPointF(bubble.left(), fullRect.height() / 2.0 + arrowSize),
-                                            QPointF(fullRect.left(), fullRect.height() / 2.0)});
+            cache.arrowPolygon = QPolygonF({QPointF(bubble.left(), fullRect.top() + fullRect.height() / 2.0 - arrowSize),
+                                            QPointF(bubble.left(), fullRect.top() + fullRect.height() / 2.0 + arrowSize),
+                                            QPointF(fullRect.left(), fullRect.top() + fullRect.height() / 2.0)});
             break;
         }
     }
@@ -455,7 +503,7 @@ QColor AntToolTip::bubbleColor() const
     {
         return m_color;
     }
-    return antTheme->isDarkMode() ? QColor("#424242") : QColor("#262626");
+    return antTheme->isDarkMode() ? QColor("#424242") : QColor(0, 0, 0, 217);
 }
 
 QColor AntToolTip::textColor() const
@@ -469,7 +517,7 @@ QColor AntToolTip::textColor() const
 
 Ant::Placement AntToolTip::resolvedPlacement(const QRect& targetRect, const QRect& screenRect, const QSize& tipSize) const
 {
-    const int gap = metrics().gap;
+    const int gap = metrics().gap - metrics().shadow;
 
     switch (m_placement)
     {
@@ -486,7 +534,7 @@ Ant::Placement AntToolTip::resolvedPlacement(const QRect& targetRect, const QRec
     case Ant::Placement::Bottom:
     case Ant::Placement::BottomLeft:
     case Ant::Placement::BottomRight:
-        if (targetRect.bottom() + gap + tipSize.height() > screenRect.bottom())
+        if (targetRect.bottom() + 1 + gap + tipSize.height() > screenRect.bottom())
         {
             return m_placement == Ant::Placement::BottomLeft ? Ant::Placement::TopLeft :
                    m_placement == Ant::Placement::BottomRight ? Ant::Placement::TopRight :
@@ -500,7 +548,7 @@ Ant::Placement AntToolTip::resolvedPlacement(const QRect& targetRect, const QRec
         }
         break;
     case Ant::Placement::Right:
-        if (targetRect.right() + gap + tipSize.width() > screenRect.right())
+        if (targetRect.right() + 1 + gap + tipSize.width() > screenRect.right())
         {
             return Ant::Placement::Left;
         }
@@ -513,26 +561,26 @@ QPoint AntToolTip::tooltipTopLeft(const QRect& targetRect,
                                   const QSize& tooltipSize,
                                   Ant::Placement placement) const
 {
-    const int gap = metrics().gap;
+    const int gap = metrics().gap - metrics().shadow;
     switch (placement)
     {
     case Ant::Placement::Top:
-        return QPoint(targetRect.center().x() - tooltipSize.width() / 2, targetRect.top() - tooltipSize.height() - gap);
+        return QPoint(targetRect.x() + (targetRect.width() - tooltipSize.width()) / 2, targetRect.top() - tooltipSize.height() - gap);
     case Ant::Placement::TopLeft:
-        return QPoint(targetRect.left(), targetRect.top() - tooltipSize.height() - gap);
+        return QPoint(targetRect.left() - metrics().shadow, targetRect.top() - tooltipSize.height() - gap);
     case Ant::Placement::TopRight:
-        return QPoint(targetRect.right() - tooltipSize.width(), targetRect.top() - tooltipSize.height() - gap);
+        return QPoint(targetRect.right() + 1 + metrics().shadow - tooltipSize.width(), targetRect.top() - tooltipSize.height() - gap);
     case Ant::Placement::Bottom:
-        return QPoint(targetRect.center().x() - tooltipSize.width() / 2, targetRect.bottom() + gap);
+        return QPoint(targetRect.x() + (targetRect.width() - tooltipSize.width()) / 2, targetRect.bottom() + 1 + gap);
     case Ant::Placement::BottomLeft:
-        return QPoint(targetRect.left(), targetRect.bottom() + gap);
+        return QPoint(targetRect.left() - metrics().shadow, targetRect.bottom() + 1 + gap);
     case Ant::Placement::BottomRight:
-        return QPoint(targetRect.right() - tooltipSize.width(), targetRect.bottom() + gap);
+        return QPoint(targetRect.right() + 1 + metrics().shadow - tooltipSize.width(), targetRect.bottom() + 1 + gap);
     case Ant::Placement::Left:
-        return QPoint(targetRect.left() - tooltipSize.width() - gap, targetRect.center().y() - tooltipSize.height() / 2);
+        return QPoint(targetRect.left() - tooltipSize.width() - gap, targetRect.y() + (targetRect.height() - tooltipSize.height()) / 2);
     case Ant::Placement::Right:
     default:
-        return QPoint(targetRect.right() + gap, targetRect.center().y() - tooltipSize.height() / 2);
+        return QPoint(targetRect.right() + 1 + gap, targetRect.y() + (targetRect.height() - tooltipSize.height()) / 2);
     }
 }
 
@@ -578,6 +626,8 @@ void AntToolTip::updatePosition()
     m_lastPositionPlacement = placement;
     m_positionCacheValid = true;
     ++m_positionApplyCount;
+    if (isVisible() && !AntPopupMotion::isClosing(this))
+        AntPopupMotion::stop(this);
     setGeometry(QRect(topLeft, tooltipSize));
     syncToolTipPerfCounters();
 }
@@ -598,6 +648,12 @@ void AntToolTip::requestToolTipUpdate(const QRect& region, const QString& mode)
 
 void AntToolTip::maybeStartOpenTimer()
 {
+    m_closeTimer->stop();
+    if (AntPopupMotion::isClosing(this))
+    {
+        showTooltip();
+        return;
+    }
     if (m_title.trimmed().isEmpty())
     {
         ++m_openTimerSkipCount;
@@ -635,13 +691,14 @@ void AntToolTip::installTarget(QWidget* target)
     if (m_target)
     {
         m_target->installEventFilter(this);
-        m_target->setMouseTracking(true);
+        if (m_target->window() != m_target)
+        {
+            m_host = m_target->window();
+            m_host->installEventFilter(this);
+        }
         m_targetDestroyedConnection = connect(m_target.data(), &QObject::destroyed, this, [this]() {
-            m_openTimer->stop();
             m_target = nullptr;
-            invalidateToolTipPosition();
-            hide();
-            syncToolTipPerfCounters();
+            uninstallTarget();
         });
     }
     invalidateToolTipPosition();
@@ -650,6 +707,18 @@ void AntToolTip::installTarget(QWidget* target)
 
 void AntToolTip::uninstallTarget()
 {
+    m_pointerOver = false;
+    m_keyboardFocus = false;
+    m_openTimer->stop();
+    m_closeTimer->stop();
+    if (m_host)
+        m_host->removeEventFilter(this);
+    m_host = nullptr;
+    if (isVisible())
+    {
+        AntPopupMotion::stop(this);
+        hide();
+    }
     if (m_target)
     {
         m_target->removeEventFilter(this);

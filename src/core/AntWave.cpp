@@ -20,6 +20,18 @@ constexpr int kWaveExpandDurationMs = 400;
 constexpr int kWaveFadeDurationMs = 2000;
 constexpr int kWaveQuickDurationMs = 300;
 
+// Match the CSS motionEaseInOut and motionEaseOutCirc timing functions.
+// Qt's built-in cubic and circular curves have different control points.
+QEasingCurve waveCurve(bool quick)
+{
+    QEasingCurve curve(QEasingCurve::BezierSpline);
+    if (quick)
+        curve.addCubicBezierSegment({0.645, 0.045}, {0.355, 1.0}, {1.0, 1.0});
+    else
+        curve.addCubicBezierSegment({0.08, 0.82}, {0.17, 1.0}, {1.0, 1.0});
+    return curve;
+}
+
 QColor defaultWaveColor(const QWidget* target)
 {
     if (!target)
@@ -100,7 +112,7 @@ AntWave::AntWave(QWidget* target, const QRect& localRect, const QColor& color, i
         const QPoint topLeftInParent = target->pos() + m_localRect.topLeft();
         const QRect waveRect(topLeftInParent, m_localRect.size());
         setGeometry(waveRect.adjusted(-kWaveMargin, -kWaveMargin, kWaveMargin, kWaveMargin));
-        stackUnder(target);
+        connect(target, &QObject::destroyed, this, &QWidget::close);
         raise();
     }
 }
@@ -121,6 +133,7 @@ void AntWave::triggerRect(QWidget* target, const QRect& localRect, const QColor&
         return;
     }
     auto* wave = new AntWave(target, localRect, color, radius, quick);
+    wave->m_followTargetSize = localRect == target->rect();
     wave->show();
 #if defined(Q_OS_WIN)
     makeWaveNativeInputTransparent(wave);
@@ -140,13 +153,17 @@ void AntWave::triggerRect(QWidget* target, const QRect& localRect, const QColor&
 
 void AntWave::tick(qreal t)
 {
-    m_progress = t;
-    if (m_target)
+    if (!m_target || m_target->parentWidget() != parentWidget() || m_target->isHidden())
     {
-        const QPoint topLeftInParent = m_target->pos() + m_localRect.topLeft();
-        const QRect waveRect(topLeftInParent, m_localRect.size());
-        setGeometry(waveRect.adjusted(-kWaveMargin, -kWaveMargin, kWaveMargin, kWaveMargin));
+        close();
+        return;
     }
+    m_progress = t;
+    if (m_followTargetSize)
+        m_localRect = m_target->rect();
+    const QPoint topLeftInParent = m_target->pos() + m_localRect.topLeft();
+    const QRect waveRect(topLeftInParent, m_localRect.size());
+    setGeometry(waveRect.adjusted(-kWaveMargin, -kWaveMargin, kWaveMargin, kWaveMargin));
     update();
 }
 
@@ -183,13 +200,14 @@ void AntWave::paintEvent(QPaintEvent*)
     QPainter painter(this);
     painter.setRenderHints(QPainter::Antialiasing);
 
-    const QEasingCurve spreadCurve(m_quick ? QEasingCurve::InOutCubic : QEasingCurve::OutCirc);
-    const QEasingCurve opacityCurve(m_quick ? QEasingCurve::InOutCubic : QEasingCurve::OutCirc);
+    static const QEasingCurve quick = waveCurve(true);
+    static const QEasingCurve normal = waveCurve(false);
+    const auto& curve = m_quick ? quick : normal;
     const qreal spreadInput = m_quick
         ? m_progress
         : qMin<qreal>(1.0, m_progress * kWaveFadeDurationMs / kWaveExpandDurationMs);
-    const qreal spread = kWaveExpand * spreadCurve.valueForProgress(spreadInput);
-    const qreal opacity = 0.2 * (1.0 - opacityCurve.valueForProgress(m_progress));
+    const qreal spread = kWaveExpand * curve.valueForProgress(spreadInput);
+    const qreal opacity = 0.2 * (1.0 - curve.valueForProgress(m_progress));
     if (opacity <= 0.001)
     {
         return;
@@ -205,7 +223,7 @@ void AntWave::paintEvent(QPaintEvent*)
     QPainterPath ring = outerPath.subtracted(innerPath);
 
     QColor fill = m_color;
-    fill.setAlphaF(opacity);
+    fill.setAlphaF(fill.alphaF() * opacity);
     painter.setPen(Qt::NoPen);
     painter.setBrush(fill);
     painter.drawPath(ring);

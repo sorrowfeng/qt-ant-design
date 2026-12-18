@@ -4,6 +4,25 @@ All notable changes to `qt-ant-design` are documented here.
 
 The project follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
 
+## Unreleased
+
+- Rebuild applications against the updated library and headers. Public widget layouts and table row data have changed.
+- TimePicker previews column changes until confirmation. Escape cancels the preview. Editable Select and TreeSelect search inline and support input method composition. Select adds popup width controls and a custom footer.
+- Table adds column filters, fixed left columns, horizontal scrolling and optional single-line detail rows. Row indexes refer to the filtered and sorted view. Tree and Table expose keyboard navigation and accessible items.
+- Added navigation `setItems()` APIs, scrollable keyboard-operated Tabs, clickable Card extras, millisecond Statistic timers, Carousel fade transitions and Listy group positioning.
+- Refined typography, icons, tags, badges, checkboxes, radio buttons, numeric fields, pickers, sliders and feedback surfaces. Modal and Drawer support blurred Qt backgrounds. Focus rings, wave motion and physical-pixel screenshot checks cover fractional scales.
+
+- Button and ToolButton layout and hit bounds now match the painted body. At default density the small, middle and large heights are 24, 32 and 40 logical pixels. Callers that accounted for the former 8px of focus padding should check their layouts. Two-character Chinese button labels use automatic spacing by default, configurable with `setAutoInsertSpace(false)`.
+- Switch adds pressed handle stretching, keyboard focus and directional key behavior. Input and Select share status colors, animated field states and an external focus ring. Fixed a focused editor forwarding signals during Input destruction.
+- Select tags wrap in layouts and support removal by click or Backspace. Down opens at the current selection, Tab exits the popup and interactive value changes notify `valueChanged`. The example now includes a live Input and Select variant comparison.
+- Matched the dark primary background and neutral fill colors to Ant Design 6.7.4 and prefer the macOS system font on Mac.
+
+- Select supports selection limits and a reusable window of option rows.
+- Table adds explicit row keys, key-based selection, bounded page controls and visible-row painting. Tree adds independent checkbox selection and half-checked keys. Listy supports successive page loads and grouped item positioning.
+- Dynamic form rows expose bound field values and handle conflicting count limits. Built-in Select, Table and Pagination text follows language changes.
+- Carousel supports logical dot placement and vertical sliding. Dashboard progress supports configurable gaps and defaults to 75 degrees. Set `gapDegree` to 90 for the previous appearance.
+- Fixed compact density loss on theme changes, stale popup and child references, menu arrow keys executing actions, tab removal and notification hover behavior.
+
 ## [0.1.3] - 2026-08-29
 
 ### Added

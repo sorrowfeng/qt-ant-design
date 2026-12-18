@@ -1,6 +1,7 @@
 #include "AntButtonStyle.h"
 
 #include <QPainter>
+#include <QtMath>
 #include <QStyleOption>
 
 #include "widgets/AntButton.h"
@@ -9,15 +10,6 @@
 
 namespace
 {
-struct ButtonMetrics
-{
-    int height = 32;
-    int fontSize = 14;
-    int paddingX = 15;
-    int radius = 6;
-    int iconSize = 14;
-};
-
 struct ButtonColors
 {
     QColor background;
@@ -26,90 +18,18 @@ struct ButtonColors
     Qt::PenStyle borderStyle = Qt::SolidLine;
 };
 
-ButtonMetrics metricsFor(const AntButton* button)
+QColor stateColor(QColor normal, QColor hovered, QColor active, const QPointF& state)
 {
-    const auto& token = antTheme->tokens();
-    ButtonMetrics m;
-    switch (button ? button->buttonSize() : Ant::Size::Middle)
-    {
-    case Ant::Size::Large:
-        m.height = token.controlHeightLG;
-        m.fontSize = token.fontSizeLG;
-        m.paddingX = token.padding - token.lineWidth;
-        m.radius = token.borderRadiusLG;
-        m.iconSize = 16;
-        break;
-    case Ant::Size::Small:
-        m.height = token.controlHeightSM;
-        m.fontSize = token.fontSize;
-        m.paddingX = token.paddingXS - token.lineWidth;
-        m.radius = token.borderRadiusSM;
-        m.iconSize = 14;
-        break;
-    case Ant::Size::Middle:
-        m.height = token.controlHeight;
-        m.fontSize = token.fontSize;
-        m.paddingX = token.paddingSM + token.lineWidth * 3;
-        m.radius = token.borderRadius;
-        m.iconSize = 14;
-        break;
-    }
-    // 组件级 token 覆盖（theme.components.Button.borderRadius）
-    const QVariant radiusOverride = antTheme->componentToken(QStringLiteral("Button"), QStringLiteral("borderRadius"));
-    if (radiusOverride.isValid())
-    {
-        m.radius = qMax(0, radiusOverride.toInt());
-    }
-    return m;
+    const qreal interactive = state.x() + state.y();
+    if (interactive <= 0)
+        return normal;
+    const QColor target = AntPalette::mix(hovered, active, state.y() / interactive);
+    // 从透明背景过渡时仅改变 alpha，避免 RGB 插值产生黑边。
+    if (normal.alpha() == 0)
+        normal = AntPalette::alpha(target, 0);
+    return AntPalette::mix(normal, target, interactive);
 }
 
-int cornerRadiusFor(const AntButton* button, const ButtonMetrics& metrics)
-{
-    if (button && (button->buttonShape() == Ant::ButtonShape::Circle || button->buttonShape() == Ant::ButtonShape::Round))
-    {
-        return metrics.height / 2;
-    }
-    return metrics.radius;
-}
-
-QRectF contentRectFor(const AntButton* button, const ButtonMetrics& metrics, const QRect& rect)
-{
-    if (button && button->buttonShape() == Ant::ButtonShape::Circle)
-    {
-        return rect;
-    }
-    return rect.adjusted(metrics.paddingX, 0, -metrics.paddingX, 0);
-}
-
-QColor semanticColorFor(const AntButton* button)
-{
-    return button && button->isDanger() ? antTheme->tokens().colorError : antTheme->tokens().colorPrimary;
-}
-
-QColor loadingColor(const QColor& color)
-{
-    QColor result = color;
-    result.setAlphaF(result.alphaF() * 0.65);
-    return result;
-}
-
-QColor shadowColorFor(const AntButton* button)
-{
-    const auto& token = antTheme->tokens();
-    if (!button)
-    {
-        return QColor(Qt::transparent);
-    }
-    if (button->buttonType() == Ant::ButtonType::Primary)
-    {
-        return button->isDanger() ? token.colorErrorBg : token.colorPrimaryBg;
-    }
-    if (button->isDanger())
-    {
-        return token.colorErrorBg;
-    }
-    return token.colorFillQuaternary;
-}
 }
 
 AntButtonStyle::AntButtonStyle(QStyle* style)
@@ -121,7 +41,31 @@ void AntButtonStyle::drawControl(ControlElement element, const QStyleOption* opt
 {
     if (element == QStyle::CE_PushButton && qobject_cast<const AntButton*>(widget))
     {
-        drawButton(option, painter, widget);
+        const auto* button = static_cast<const AntButton*>(widget);
+        if (!button->isLoading() || !painter || !option || option->rect.isEmpty())
+        {
+            drawButton(option, painter, widget);
+            return;
+        }
+        // CSS opacity 应用于整个合成结果，分别给背景、文字和图标降透明度会让主色透到白字上。
+        const qreal dpr = painter->device()->devicePixelRatioF();
+        QImage layer(QSize(qCeil(option->rect.width() * dpr), qCeil(option->rect.height() * dpr)),
+                     QImage::Format_ARGB32_Premultiplied);
+        if (layer.isNull())
+        {
+            drawButton(option, painter, widget);
+            return;
+        }
+        layer.setDevicePixelRatio(dpr);
+        layer.fill(Qt::transparent);
+        QPainter content(&layer);
+        content.translate(-option->rect.topLeft());
+        drawButton(option, &content, widget);
+        content.end();
+        painter->save();
+        painter->setOpacity(painter->opacity() * 0.65);
+        painter->drawImage(option->rect.topLeft(), layer);
+        painter->restore();
         return;
     }
     QProxyStyle::drawControl(element, option, painter, widget);
@@ -132,7 +76,7 @@ int AntButtonStyle::pixelMetric(PixelMetric metric, const QStyleOption* option, 
     const auto* button = qobject_cast<const AntButton*>(widget);
     if (button)
     {
-        const ButtonMetrics m = metricsFor(button);
+        const auto m = button->metrics();
         switch (metric)
         {
         case QStyle::PM_ButtonMargin:
@@ -153,19 +97,19 @@ QSize AntButtonStyle::sizeFromContents(ContentsType type, const QStyleOption* op
     const auto* button = qobject_cast<const AntButton*>(widget);
     if (type == QStyle::CT_PushButton && button)
     {
-        const ButtonMetrics m = metricsFor(button);
+        const auto m = button->metrics();
         const QFont f = AntStyleBase::withPixelSize(button->font(), m.fontSize);
-        int width = QFontMetrics(f).horizontalAdvance(button->text()) + m.paddingX * 2;
+        const auto& token = antTheme->tokens();
+        int width = QFontMetrics(f).horizontalAdvance(button->displayText()) + (m.paddingX + token.lineWidth) * 2;
         if (button->isLoading() || button->buttonIconType() != Ant::IconType::None)
         {
-            width += m.iconSize + 8;
+            width = button->text().isEmpty() ? m.height : width + m.iconSize + token.marginXS;
         }
         if (button->buttonShape() == Ant::ButtonShape::Circle)
         {
             width = m.height;
         }
-        const int focusPadding = AntStyleBase::focusPaddingFor();
-        return QSize(std::max(width, m.height) + focusPadding * 2, m.height + focusPadding * 2);
+        return QSize(std::max(width, m.height), m.height);
     }
     return QProxyStyle::sizeFromContents(type, option, size, widget);
 }
@@ -173,169 +117,95 @@ QSize AntButtonStyle::sizeFromContents(ContentsType type, const QStyleOption* op
 void AntButtonStyle::drawButton(const QStyleOption* option, QPainter* painter, const QWidget* widget) const
 {
     const auto* button = qobject_cast<const AntButton*>(widget);
-    if (!button || !painter)
+    if (!button || !painter || !option)
     {
         return;
     }
 
     const auto& token = antTheme->tokens();
-    const ButtonMetrics m = metricsFor(button);
-    const int focusPadding = AntStyleBase::focusPaddingFor();
-    const QRectF outer = QRectF(option->rect).adjusted(focusPadding, focusPadding, -focusPadding, -focusPadding);
-    const int radius = cornerRadiusFor(button, m);
-    const bool hovered = option->state.testFlag(QStyle::State_MouseOver);
-    const bool pressed = option->state.testFlag(QStyle::State_Sunken) || button->isDown();
+    const auto m = button->metrics();
+    const QRectF outer(option->rect);
+    const int radius = button->cornerRadius(m);
     const bool enabled = option->state.testFlag(QStyle::State_Enabled);
     const bool focused = button->isFocusVisibleState();
     const bool plainType = button->buttonType() == Ant::ButtonType::Text || button->buttonType() == Ant::ButtonType::Link;
-    const QColor accent = semanticColorFor(button);
-    const QColor accentHover = button->isDanger() ? token.colorErrorHover : token.colorPrimaryHover;
-    const QColor accentActive = button->isDanger() ? token.colorErrorActive : token.colorPrimaryActive;
+    const bool danger = button->isDanger();
+    const QColor accent = danger ? token.colorError : token.colorPrimary;
+    const QColor accentHover = danger ? token.colorErrorHover : token.colorPrimaryHover;
+    const QColor accentActive = danger ? token.colorErrorActive : token.colorPrimaryActive;
+    const QPointF state = button->m_transition.state() == QAbstractAnimation::Running
+        ? button->m_transition.currentValue().toPointF()
+        : (button->isDown() || option->state.testFlag(QStyle::State_Sunken)) ? QPointF(0, 1)
+        : QPointF(button->m_hovered ? 1 : 0, 0);
 
-    ButtonColors colors;
-    colors.background = plainType || button->isGhost() ? QColor(Qt::transparent) : token.colorBgContainer;
-    colors.border = plainType ? QColor(Qt::transparent) : token.colorBorder;
-    colors.text = token.colorText;
-
-    if (button->buttonType() == Ant::ButtonType::Primary)
+    ButtonColors colors{Qt::transparent, Qt::transparent, token.colorText};
+    if (button->buttonType() == Ant::ButtonType::Dashed)
+        colors.borderStyle = Qt::DashLine;
+    if (!enabled)
     {
-        colors.background = accent;
-        colors.border = QColor(Qt::transparent);
-        colors.text = token.colorTextLightSolid;
-        if (hovered)
+        colors.text = token.colorTextDisabled;
+        if (!plainType)
         {
-            colors.background = accentHover;
-        }
-        if (pressed)
-        {
-            colors.background = accentActive;
-        }
-    }
-    else if (button->buttonType() == Ant::ButtonType::Default || button->buttonType() == Ant::ButtonType::Dashed)
-    {
-        colors.borderStyle = button->buttonType() == Ant::ButtonType::Dashed ? Qt::DashLine : Qt::SolidLine;
-        if (button->isDanger())
-        {
-            colors.text = colors.border = token.colorError;
-        }
-        if (hovered)
-        {
-            colors.text = colors.border = button->isDanger() ? token.colorErrorHover : token.colorPrimaryHover;
-        }
-        if (pressed)
-        {
-            colors.text = colors.border = button->isDanger() ? token.colorErrorActive : token.colorPrimaryActive;
+            colors.background = token.colorBgContainerDisabled;
+            colors.border = token.colorBorderDisabled;
         }
     }
     else if (button->buttonType() == Ant::ButtonType::Text)
     {
-        colors.text = button->isDanger() ? token.colorError : token.colorText;
-        if (hovered)
+        if (danger)
         {
-            colors.background = token.colorFillTertiary;
+            colors.text = stateColor(accent, accentHover, accentActive, state);
+            colors.background = stateColor(Qt::transparent, token.colorErrorBg,
+                                           AntPalette::borderColor(token.colorError, antTheme->themeMode()), state);
         }
-        if (pressed)
-        {
-            colors.background = token.colorFill;
-        }
+        else
+            colors.background = stateColor(Qt::transparent, token.colorFillTertiary, token.colorFill, state);
     }
     else if (button->buttonType() == Ant::ButtonType::Link)
     {
-        colors.text = button->isDanger() ? token.colorError : token.colorLink;
-        if (hovered)
-        {
-            colors.text = button->isDanger() ? token.colorErrorHover : token.colorLinkHover;
-        }
-        if (pressed)
-        {
-            colors.text = button->isDanger() ? token.colorErrorActive : token.colorLinkActive;
-        }
+        colors.text = danger ? stateColor(accent, accentHover, accentActive, state)
+                             : stateColor(token.colorLink, token.colorLinkHover, token.colorLinkActive, state);
     }
-
-    if (button->isGhost() && !plainType)
+    else if (button->buttonType() == Ant::ButtonType::Primary && !button->isGhost())
     {
-        colors.background = QColor(Qt::transparent);
-        if (button->buttonType() == Ant::ButtonType::Primary)
-        {
-            colors.text = colors.border = accent;
-            if (hovered)
-            {
-                colors.text = colors.border = accentHover;
-            }
-            if (pressed)
-            {
-                colors.text = colors.border = accentActive;
-            }
-        }
+        colors.background = stateColor(accent, accentHover, accentActive, state);
+        colors.text = token.colorTextLightSolid;
     }
-
-    if (button->isLoading())
+    else
     {
-        colors.background = loadingColor(colors.background);
-        colors.border = loadingColor(colors.border);
-        colors.text = loadingColor(colors.text);
-    }
-
-    if (!enabled)
-    {
-        colors.background = plainType || button->isGhost() ? QColor(Qt::transparent) : token.colorBgContainerDisabled;
-        colors.border = plainType ? QColor(Qt::transparent) : token.colorBorderDisabled;
-        colors.text = token.colorTextDisabled;
+        const bool colored = danger || button->buttonType() == Ant::ButtonType::Primary;
+        const QColor border = colored ? accent : button->isGhost() ? token.colorBgContainer : token.colorBorder;
+        const QColor text = colored || button->isGhost() ? border : token.colorText;
+        colors.border = stateColor(border, accentHover, accentActive, state);
+        colors.text = stateColor(text, accentHover, accentActive, state);
+        if (!button->isGhost())
+            colors.background = token.colorBgContainer;
     }
 
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
-    if (!plainType && enabled && !button->isGhost() && !pressed && !button->isLoading())
-    {
-        QColor shadowColor = shadowColorFor(button);
-        AntStyleBase::drawButtonBottomShadow(painter, outer, radius, shadowColor);
-    }
-
     AntStyleBase::drawCrispRoundedRect(painter, outer.toRect(),
         colors.border.alpha() == 0 ? Qt::NoPen : QPen(colors.border, token.lineWidth, colors.borderStyle),
         colors.background, radius, radius);
 
-    if (focused && enabled)
+    if (focused && enabled && button->isWindow())
     {
-        AntStyleBase::drawButtonFocusOutline(painter, outer, radius);
+        const int pad = AntStyleBase::focusPaddingFor();
+        AntStyleBase::drawButtonFocusOutline(painter, outer.adjusted(pad, pad, -pad, -pad), radius);
     }
 
-    QRectF textRect = contentRectFor(button, m, outer.toRect());
+    QRectF textRect = outer;
     painter->setFont(button->font());
     painter->setPen(colors.text);
     if (button->isLoading())
     {
-        const bool spinnerOnly = button->text().isEmpty();
-        QRectF spinnerRect = spinnerOnly
-            ? QRectF(outer.center().x() - m.iconSize / 2.0, outer.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize)
-            : QRectF(textRect.left(), textRect.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize);
+        const QRectF spinnerRect = button->iconRect(m, outer, &textRect);
         AntStyleBase::drawSpinner(painter, spinnerRect, colors.text, button->spinnerAngle());
-        if (!spinnerOnly)
-        {
-            textRect.adjust(m.iconSize + 8, 0, 0, 0);
-        }
     }
     else if (button->buttonIconType() != Ant::IconType::None)
     {
-        QRectF iconRect;
-        const bool trailingIcon = (button->iconPlacement() == Ant::IconPlacement::End ||
-                                   button->buttonIconType() == Ant::IconType::Down) && !button->text().isEmpty();
-        if (button->text().isEmpty())
-        {
-            iconRect = QRectF(outer.center().x() - m.iconSize / 2.0, outer.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize);
-        }
-        else if (trailingIcon)
-        {
-            iconRect = QRectF(textRect.right() - m.iconSize, textRect.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize);
-            textRect.adjust(0, 0, -(m.iconSize + 8), 0);
-        }
-        else
-        {
-            iconRect = QRectF(textRect.left(), textRect.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize);
-            textRect.adjust(m.iconSize + 8, 0, 0, 0);
-        }
-
+        const QRectF iconRect = button->iconRect(m, outer, &textRect);
         const AntIcon::IconPaths paths = AntIcon::builtinPaths(button->buttonIconType(), Ant::IconTheme::Outlined);
         const QPainterPath primaryPath = AntIcon::transformPath(paths.primary, iconRect);
         const QPainterPath secondaryPath = paths.secondary.isEmpty() ? QPainterPath() : AntIcon::transformPath(paths.secondary, iconRect);
@@ -366,7 +236,7 @@ void AntButtonStyle::drawButton(const QStyleOption* option, QPainter* painter, c
     }
     if (!button->text().isEmpty())
     {
-        painter->drawText(textRect, Qt::AlignCenter, button->text());
+        painter->drawText(textRect, Qt::AlignCenter, button->displayText());
     }
     painter->restore();
 }

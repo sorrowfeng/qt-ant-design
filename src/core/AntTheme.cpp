@@ -294,7 +294,8 @@ void AntTheme::setThemeMode(Ant::ThemeMode mode)
     applyConfiguration(mode,
                        m_primaryColorOverride,
                        m_fontSizeOverride,
-                       m_borderRadiusOverride);
+                       m_borderRadiusOverride,
+                       m_densityOverride);
 }
 
 void AntTheme::toggleThemeMode()
@@ -309,8 +310,9 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
 
     if (dark)
     {
-        t.colorPrimaryBg = QColor("#111a2c");
+        t.colorPrimaryBg = QColor("#15325b");
         t.colorPrimaryBorder = QColor("#15325b");
+        t.colorPrimaryBorderHover = QColor("#15417e");
         t.colorPrimaryHover = QColor("#3c89e8");
         t.colorPrimary = QColor("#1668dc");
         t.colorPrimaryActive = QColor("#1554ad");
@@ -321,11 +323,14 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
         t.colorSuccessActive = QColor("#3c8618");
 
         t.colorWarningBg = QColor("#2b2111");
+        t.colorWarningBgHover = QColor("#443111");
         t.colorWarningHover = QColor("#7c5914");
         t.colorWarning = QColor("#d89614");
         t.colorWarningActive = QColor("#aa7714");
 
         t.colorErrorBg = QColor("#2c1618");
+        t.colorErrorBgHover = QColor("#451d1f");
+        t.colorErrorBorderHover = QColor("#7e2e2f");
         t.colorErrorHover = QColor("#e86e6b");
         t.colorError = QColor("#dc4446");
         t.colorErrorActive = QColor("#ad393a");
@@ -334,6 +339,7 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
     {
         t.colorPrimaryBg = QColor("#e6f4ff");
         t.colorPrimaryBorder = QColor("#91caff");
+        t.colorPrimaryBorderHover = QColor("#69b1ff");
         t.colorPrimaryHover = QColor("#4096ff");
         t.colorPrimary = QColor("#1677ff");
         t.colorPrimaryActive = QColor("#0958d9");
@@ -344,17 +350,21 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
         t.colorSuccessActive = QColor("#389e0d");
 
         t.colorWarningBg = QColor("#fffbe6");
+        t.colorWarningBgHover = QColor("#fff1b8");
         t.colorWarningHover = QColor("#ffd666");
         t.colorWarning = QColor("#faad14");
         t.colorWarningActive = QColor("#d48806");
 
         t.colorErrorBg = QColor("#fff2f0");
+        t.colorErrorBgHover = QColor("#fff1f0");
+        t.colorErrorBorderHover = QColor("#ffa39e");
         t.colorErrorHover = QColor("#ff7875");
         t.colorError = QColor("#ff4d4f");
         t.colorErrorActive = QColor("#d9363e");
     }
 
     t.colorLink = t.colorPrimary;
+    t.colorInfo = t.colorPrimary;
     t.colorLinkHover = t.colorPrimaryHover;
     t.colorLinkActive = t.colorPrimaryActive;
 
@@ -373,10 +383,15 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
     t.colorTextPlaceholder = t.colorTextDisabled;
 
     const QColor fillBase = dark ? QColor("#141414") : bgBase;
-    t.colorFill = blendOnBackground(textBase, fillBase, dark ? 0.18 : 0.15);
-    t.colorFillSecondary = blendOnBackground(textBase, fillBase, dark ? 0.12 : 0.06);
-    t.colorFillTertiary = blendOnBackground(textBase, fillBase, dark ? 0.08 : 0.04);
-    t.colorFillQuaternary = blendOnBackground(textBase, fillBase, dark ? 0.04 : 0.02);
+    // CSS neutral fills are composited with 8-bit alpha. Rounding at the end
+    // instead shifts dark idle/hover colors in opposite directions.
+    const auto fill = [&](qreal opacity) {
+        return blendOnBackground(textBase, fillBase, qRound(255 * opacity) / 255.0);
+    };
+    t.colorFill = fill(dark ? 0.18 : 0.15);
+    t.colorFillSecondary = fill(dark ? 0.12 : 0.06);
+    t.colorFillTertiary = fill(dark ? 0.08 : 0.04);
+    t.colorFillQuaternary = fill(dark ? 0.04 : 0.02);
 
     if (dark)
     {
@@ -412,7 +427,7 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
     t.colorBgMask = QColor(0, 0, 0, 115);
     t.colorBgMaskHeavy = QColor(0, 0, 0, 190);
     // Typography <mark> highlight: antd gold-2 in light, dark-gold in dark.
-    t.colorMarkBg = dark ? QColor("#211B14") : QColor("#fff1b8");
+    t.colorMarkBg = QColor("#ffe58f");
 
     return t;
 }
@@ -429,8 +444,10 @@ void AntTheme::applyTokenOverrides(AntThemeTokens& tokens,
         tokens.colorPrimary = primaryColor;
         tokens.colorPrimaryHover = AntPalette::hoverColor(primaryColor, mode);
         tokens.colorPrimaryActive = AntPalette::activeColor(primaryColor, mode);
-        tokens.colorPrimaryBg = AntPalette::backgroundColor(primaryColor, mode);
         tokens.colorPrimaryBorder = AntPalette::borderColor(primaryColor, mode);
+        tokens.colorPrimaryBorderHover = AntPalette::generate(primaryColor, mode).at(mode == Ant::ThemeMode::Dark ? 4 : 3);
+        tokens.colorPrimaryBg = mode == Ant::ThemeMode::Dark
+            ? tokens.colorPrimaryBorder : AntPalette::backgroundColor(primaryColor, mode);
         tokens.colorLink = tokens.colorPrimary;
         tokens.colorLinkHover = tokens.colorPrimaryHover;
         tokens.colorLinkActive = tokens.colorPrimaryActive;

@@ -2,6 +2,11 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include <QPointer>
+#include <QVariantAnimation>
+
+class AntFocusRing;
+
 #include <QList>
 #include <QStringList>
 #include <QVariant>
@@ -106,12 +111,18 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void enterEvent(AntEnterEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
     void changeEvent(QEvent* event) override;
 
 private:
+    friend class AntCascaderStyle;
+    void updateFrame();
+    QVariantAnimation m_frameTransition;
+    QPointer<AntFocusRing> m_focusRing;
+
     friend class CascaderPopup;
 
     struct Metrics
@@ -126,8 +137,6 @@ private:
     Metrics metrics() const;
     QRectF controlRect() const;
     QRectF clearButtonRect(const Metrics& m) const;
-    QColor borderColor() const;
-    QColor backgroundColor() const;
     bool canClear() const;
     void updateCursor();
     void animateArrow(bool open);
@@ -142,7 +151,7 @@ private:
     QVector<AntCascaderOption> m_options;
     QStringList m_value;
     QString m_placeholder;
-    bool m_allowClear = false;
+    bool m_allowClear = true;
     Ant::Size m_size = Ant::Size::Middle;
     Ant::Status m_status = Ant::Status::Normal;
     Ant::Variant m_variant = Ant::Variant::Outlined;

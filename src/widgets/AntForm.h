@@ -276,6 +276,7 @@ class QT_ANT_DESIGN_EXPORT AntFormList : public QWidget
 public:
     explicit AntFormList(QWidget* parent = nullptr);
 
+    // New limits are clamped to the existing opposite limit. Zero maxCount means unlimited.
     int minCount() const;
     void setMinCount(int count);
 
@@ -290,6 +291,8 @@ public:
     void removeItem(int index);
     void clearItems();
 
+    // Factory rows expose AntForm::values() or a single named AntFormItem.
+    // Unbound widgets keep an empty map to preserve row indices.
     QList<QVariantMap> itemValues() const;
 
 Q_SIGNALS:
@@ -307,7 +310,8 @@ private:
     struct ListItem
     {
         QWidget* container = nullptr;
-        QWidget* content = nullptr;
+        QPointer<QWidget> content;
+        QMetaObject::Connection fieldConnection;
         QPushButton* removeButton = nullptr;
     };
 

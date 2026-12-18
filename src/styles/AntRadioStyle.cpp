@@ -7,13 +7,6 @@
 #include "widgets/AntRadio.h"
 #include "styles/AntPalette.h"
 
-namespace
-{
-constexpr int RadioSize = 16;
-constexpr int TextSpacing = 8;
-constexpr qreal DotRatio = 0.5;
-}
-
 AntRadioStyle::AntRadioStyle(QStyle* style)
     : AntStyleBase(style)
 {
@@ -86,53 +79,30 @@ void AntRadioStyle::drawControl(ControlElement element, const QStyleOption* opti
 
         const QRectF circle = radio->indicatorRect();
 
-        QColor border;
-        QColor background;
-        if (!enabled)
-        {
-            border = token.colorBorder;
-            background = token.colorBgContainerDisabled;
-        }
-        else if (radio->isChecked())
-        {
-            border = hovered ? token.colorPrimaryHover : token.colorPrimary;
-            background = token.colorBgContainer;
-            Q_UNUSED(pressed)
-        }
-        else
-        {
-            border = hovered ? token.colorPrimary : token.colorBorder;
-            background = token.colorBgContainer;
-        }
-
+        const QColor border = radio->indicatorBorderColor();
+        const QColor background = radio->indicatorBackgroundColor();
         painter->save();
         painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
         painter->setPen(QPen(border, token.lineWidth));
         painter->setBrush(background);
-        painter->drawEllipse(circle);
+        const qreal halfLine = token.lineWidth / 2.0;
+        painter->drawEllipse(circle.adjusted(halfLine, halfLine, -halfLine, -halfLine));
 
-        if (radio->isChecked())
+        const qreal progress = radio->m_markAnimation.state() == QAbstractAnimation::Running
+            ? radio->m_markAnimation.currentValue().toReal() : (radio->isChecked() ? 1.0 : 0.0);
+        if (progress > 0)
         {
-            const qreal dotSize = RadioSize * DotRatio;
-            const QRectF dot(circle.center().x() - dotSize / 2.0, circle.center().y() - dotSize / 2.0, dotSize, dotSize);
+            const qreal dotSize = qMax(0, token.fontSizeLG - (token.paddingXXS + token.lineWidth) * 2) * progress;
             painter->setPen(Qt::NoPen);
-            painter->setBrush(enabled ? token.colorPrimary : token.colorTextDisabled);
-            painter->drawEllipse(dot);
-        }
-
-        if (bopt->state.testFlag(QStyle::State_HasFocus) && enabled)
-        {
-            const QColor focus = AntPalette::alpha(token.colorPrimary, 0.10);
-            painter->setPen(QPen(focus, token.controlOutlineWidth));
-            painter->setBrush(Qt::NoBrush);
-            painter->drawEllipse(circle.adjusted(-2, -2, 2, 2));
+            painter->setBrush(enabled ? token.colorTextLightSolid : token.colorTextDisabled);
+            painter->drawEllipse(circle.center(), dotSize / 2, dotSize / 2);
         }
 
         if (!radio->text().isEmpty())
         {
             painter->setFont(radio->radioFont());
             painter->setPen(enabled ? token.colorText : token.colorTextDisabled);
-            painter->drawText(radio->textRect(), Qt::AlignLeft | Qt::AlignVCenter, radio->text());
+            painter->drawText(radio->textRect(), (radio->isRightToLeft() ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, radio->text());
         }
         painter->restore();
         return;
@@ -149,9 +119,9 @@ int AntRadioStyle::pixelMetric(PixelMetric metric, const QStyleOption* option, c
         {
         case QStyle::PM_ExclusiveIndicatorWidth:
         case QStyle::PM_ExclusiveIndicatorHeight:
-            return RadioSize;
+            return antTheme->tokens().fontSizeLG;
         case QStyle::PM_RadioButtonLabelSpacing:
-            return TextSpacing;
+            return antTheme->tokens().paddingXS;
         default:
             break;
         }

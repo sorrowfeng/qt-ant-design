@@ -1,40 +1,34 @@
 #include "AntSwitchStyle.h"
 
 #include <QEvent>
+#include <QImage>
 #include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
 #include <QStyleOption>
+#include <QtMath>
 
 #include "styles/AntPalette.h"
+#include "widgets/AntIcon.h"
 #include "widgets/AntSwitch.h"
 
 #include "core/AntSpinner.h"
 
 namespace
 {
-QColor trackColorFor(const AntSwitch* sw)
+constexpr qreal loadingOpacity = 0.65;
+
+void drawHandleShadow(QPainter* painter, const QRectF& handle)
 {
-    const auto& token = antTheme->tokens();
-    if (!sw)
+    // Approximate the Switch handleShadow token (0 2px 4px rgba(0,35,11,.2)).
+    const QRectF shadow = handle.translated(0, 2);
+    for (int spread = 4; spread >= -2; --spread)
     {
-        return token.colorTextDisabled;
+        const qreal radius = handle.height() / 2 + spread;
+        const qreal weight = qExp(-spread * spread / 8.0);
+        painter->setBrush(QColor(0, 35, 11, qRound(12 * weight)));
+        painter->drawRoundedRect(shadow.adjusted(-spread, -spread, spread, spread), radius, radius);
     }
-
-    QColor color = sw->isChecked() ? token.colorPrimary : token.colorTextDisabled;
-    if (sw->isChecked() && sw->isHoveredState() && sw->isEnabled() && !sw->isLoading())
-    {
-        color = token.colorPrimaryHover;
-    }
-    else if (!sw->isChecked() && sw->isHoveredState() && sw->isEnabled() && !sw->isLoading())
-    {
-        color = token.colorTextTertiary;
-    }
-
-    if (!sw->isEnabled() || sw->isLoading())
-    {
-        color.setAlphaF(0.65);
-    }
-
-    return color;
 }
 }
 
@@ -113,62 +107,106 @@ void AntSwitchStyle::drawSwitch(const QStyleOption* option, QPainter* painter, c
     const auto& metrics = cache.metrics;
     const QRectF track = cache.trackRect;
     const QRectF handle = cache.handleRect;
-    const bool enabled = option->state.testFlag(QStyle::State_Enabled);
-    const bool focused = option->state.testFlag(QStyle::State_HasFocus);
+    const bool disabled = !option->state.testFlag(QStyle::State_Enabled) || sw->isLoading();
+    const qreal progress = sw->handleProgress();
+    const qreal hover = disabled ? 0.0 : sw->m_hoverAnimation->currentValue().toReal();
+    const qreal radius = track.height() / 2.0;
+
+    // CSS opacity applies once to the whole group, including the white handle.
+    // Compositing each part separately would tint the handle with the track.
+    QImage layer;
+    QPainter layerPainter;
+    QPainter* const target = painter;
+    const QRect bounds = track.adjusted(-4, -4, 4, 4).toAlignedRect().intersected(sw->rect());
+    const qreal dpr = painter->device()->devicePixelRatioF();
+    if (disabled)
+    {
+        layer = QImage(QSize(qCeil(bounds.width() * dpr), qCeil(bounds.height() * dpr)),
+                       QImage::Format_ARGB32_Premultiplied);
+        layer.setDevicePixelRatio(dpr);
+        layer.fill(Qt::transparent);
+        if (layerPainter.begin(&layer))
+        {
+            layerPainter.translate(-bounds.topLeft());
+            painter = &layerPainter;
+        }
+    }
 
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+    painter->setPen(Qt::NoPen);
+    // The global text tokens are flattened on colorBgBase. Keep the original
+    // quaternary/tertiary alpha here so custom and dark surfaces show through.
+    const QColor off = AntPalette::alpha(antTheme->isDarkMode() ? Qt::white : Qt::black, 0.25 + 0.20 * hover);
+    const QColor on = AntPalette::mix(token.colorPrimary, token.colorPrimaryHover, hover);
+    const qreal alpha = off.alphaF() * (1.0 - progress) + progress;
+    painter->setBrush(AntPalette::alpha(AntPalette::mix(off, on, progress / alpha), alpha));
+    painter->drawRoundedRect(track, radius, radius);
 
-    AntStyleBase::drawCrispRoundedRect(painter, track.toRect(),
-        Qt::NoPen, trackColorFor(sw), track.height() / 2.0, track.height() / 2.0);
-
-    const QString label = sw->isChecked() ? sw->checkedText() : sw->uncheckedText();
-    if (!label.isEmpty() && sw->switchSize() == Ant::Size::Middle)
+    if (!sw->checkedText().isEmpty() || !sw->uncheckedText().isEmpty())
     {
-        QRectF textRect = track.adjusted(metrics.trackPadding + metrics.innerMinMargin,
-                                         0,
-                                         -(metrics.trackPadding + metrics.innerMinMargin),
-                                         0);
-        if (sw->isChecked())
-        {
-            textRect.setRight(handle.left() - 2);
-        }
-        else
-        {
-            textRect.setLeft(handle.right() + 2);
-        }
-
-        const QFont font = AntStyleBase::withPixelSize(sw->font(), metrics.fontSize);
-        painter->setFont(font);
-        QColor textColor = token.colorTextLightSolid;
-        if (!enabled || sw->isLoading())
-        {
-            textColor.setAlphaF(0.9);
-        }
-        painter->setPen(textColor);
-        painter->drawText(textRect, Qt::AlignCenter, label);
+        painter->save();
+        QPainterPath clip;
+        clip.addRoundedRect(track, radius, radius);
+        painter->setClipPath(clip, Qt::IntersectClip);
+        painter->setFont(AntStyleBase::withPixelSize(sw->font(), metrics.fontSize));
+        painter->setPen(token.colorTextLightSolid);
+        const qreal textWidth = track.width() - metrics.innerMaxMargin - metrics.innerMinMargin;
+        const qreal distance = track.width() - metrics.trackHeight;
+        const qreal shift = sw->handleStretch() * metrics.trackPadding
+            * (sw->size() == Ant::Size::Small ? 1 : 2);
+        const auto drawLabel = [&](const QString& label, qreal start) {
+            const qreal x = sw->isRightToLeft() ? track.right() - start - textWidth : track.left() + start;
+            painter->drawText(QRectF(x, track.top(), textWidth, track.height()), Qt::AlignCenter, label);
+        };
+        drawLabel(sw->checkedText(), metrics.innerMinMargin - distance * (1.0 - progress) - shift);
+        drawLabel(sw->uncheckedText(), metrics.innerMaxMargin + distance * progress + shift);
+        painter->restore();
     }
 
-    AntStyleBase::drawCrispRoundedRect(painter, handle.toRect(),
-        Qt::NoPen, token.colorTextLightSolid, handle.height() / 2.0, handle.height() / 2.0);
-
-    AntStyleBase::drawCrispRoundedRect(painter, handle.toRect(),
-        QPen(AntPalette::alpha(token.colorShadow, 0.2), 1), Qt::NoBrush,
-        handle.height() / 2.0, handle.height() / 2.0);
+    drawHandleShadow(painter, handle);
+    painter->setBrush(token.colorTextLightSolid);
+    painter->drawRoundedRect(handle, handle.height() / 2.0, handle.height() / 2.0);
 
     if (sw->isLoading())
     {
-        const QColor spinnerColor = sw->isChecked() ? token.colorPrimary : token.colorTextTertiary;
-        AntSpinner::drawArc(painter, handle.adjusted(4, 4, -4, -4), spinnerColor, sw->loadingAngle());
+        const qreal size = sw->size() == Ant::Size::Small ? metrics.fontSize * 0.75 : token.fontSize;
+        const QColor color = sw->isChecked() ? token.colorPrimary : QColor(Qt::black);
+        const QPixmap icon = AntIcon::renderPixmap(QStringLiteral("Loading"), qCeil(size * dpr), color);
+        painter->save();
+        painter->translate(handle.center());
+        painter->setOpacity(sw->isChecked() ? 1.0 : loadingOpacity);
+        const QRectF iconRect(-size / 2, -size / 2, size, size);
+        if (icon.isNull())
+        {
+            AntSpinner::drawArc(painter, iconRect.adjusted(1, 1, -1, -1), color, -sw->loadingAngle(), 100, 1.2);
+        }
+        else
+        {
+            painter->rotate(sw->loadingAngle());
+            painter->drawPixmap(iconRect, icon, icon.rect());
+        }
+        painter->restore();
     }
 
-    if (focused && enabled && !sw->isLoading())
+    // Standalone windows have no parent surface for the sibling focus frame.
+    if (sw->isWindow() && sw->m_focusVisible && option->state.testFlag(QStyle::State_HasFocus) && !disabled)
     {
-        const QColor focus = AntPalette::alpha(token.colorPrimary, 0.10);
-        AntStyleBase::drawCrispRoundedRect(painter, track.toRect(),
-            QPen(focus, token.controlOutlineWidth), Qt::NoBrush,
-            track.height() / 2.0, track.height() / 2.0);
+        const qreal width = token.lineWidthFocus;
+        const qreal offset = sw->rect().contains(track.adjusted(-width - 1, -width - 1, width + 1, width + 1).toAlignedRect())
+            ? width / 2 + 1 : -width / 2;
+        painter->setBrush(Qt::NoBrush);
+        painter->setPen(QPen(token.colorPrimaryBorder, width));
+        painter->drawRoundedRect(track.adjusted(-offset, -offset, offset, offset), radius + offset, radius + offset);
     }
 
     painter->restore();
+    if (layerPainter.isActive())
+    {
+        layerPainter.end();
+        target->save();
+        target->setOpacity(target->opacity() * loadingOpacity);
+        target->drawImage(bounds.topLeft(), layer);
+        target->restore();
+    }
 }

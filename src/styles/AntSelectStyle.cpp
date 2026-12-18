@@ -1,107 +1,30 @@
 #include "AntSelectStyle.h"
 
+#include <QtMath>
 #include <QEvent>
+#include <QFontMetrics>
 #include <QPainter>
 #include <QStyleOption>
 
-#include <algorithm>
+#include <utility>
 
 #include "core/AntSpinner.h"
-#include "styles/AntIconPainter.h"
-#include "styles/AntPalette.h"
+#include "styles/AntFieldStyle_p.h"
+#include "AntIconPainter.h"
 #include "widgets/AntSelect.h"
-#include <QFontMetrics>
 
 namespace
 {
-struct TagLayout
+void drawIcon(QPainter* painter, Ant::IconType type, const QRectF& rect, const QColor& color)
 {
-    QRectF rect;
-    QString text;
-    int index;
-};
-
-QList<TagLayout> layoutTags(const AntSelect* select, const QRectF& textArea, int fontSize, int tagHeight, int tagHPad, int tagVPad, int gap, int maxCount)
-{
-    QList<TagLayout> tags;
-    const auto& token = antTheme->tokens();
-    const QFont f = AntStyleBase::withPixelSize(QFont(), fontSize);
-    const QFontMetrics fm(f);
-
-    const QList<int> indices = select->selectedIndices();
-    const int total = indices.size();
-    const int showCount = (maxCount > 0 && total > maxCount) ? maxCount : total;
-
-    qreal x = textArea.left();
-    qreal y = textArea.top();
-    const qreal maxX = textArea.right();
-
-    for (int i = 0; i < showCount; ++i)
+    const int size = qCeil(rect.width() * painter->device()->devicePixelRatioF());
+    const QPixmap pixmap = AntIcon::renderPixmap(AntIcon::iconNameForType(type), size, color);
+    if (pixmap.isNull())
     {
-        const int idx = indices.at(i);
-        if (idx < 0 || idx >= select->count())
-            continue;
-        const QString text = select->optionAt(idx).label;
-        const int textW = fm.horizontalAdvance(text);
-        const int tagW = textW + tagHPad * 2 + 16;
-
-        if (x + tagW > maxX && x > textArea.left())
-        {
-            x = textArea.left();
-            y += tagHeight + tagVPad;
-        }
-
-        if (y + tagHeight <= textArea.bottom() + tagVPad)
-        {
-            tags.append({QRectF(x, y, tagW, tagHeight), text, idx});
-        }
-        x += tagW + gap;
+        AntIconPainter::drawIcon(*painter, type, rect, color);
+        return;
     }
-
-    // Overflow tag
-    if (maxCount > 0 && total > maxCount)
-    {
-        const QString overflowText = QStringLiteral("+ %1 ...").arg(total - maxCount);
-        const int overW = fm.horizontalAdvance(overflowText) + tagHPad * 2;
-        if (x + overW > maxX && x > textArea.left())
-        {
-            x = textArea.left();
-            y += tagHeight + tagVPad;
-        }
-        if (y + tagHeight <= textArea.bottom() + tagVPad)
-        {
-            tags.append({QRectF(x, y, overW, tagHeight), overflowText, -1});
-        }
-    }
-
-    return tags;
-}
-
-void drawTag(QPainter* painter, const QRectF& rect, const QString& text, int fontSize, bool disabled, bool closable)
-{
-    const auto& token = antTheme->tokens();
-    const QColor tagBg = disabled ? token.colorBgContainerDisabled : token.colorFillTertiary;
-    const QColor tagText = disabled ? token.colorTextDisabled : token.colorText;
-
-    AntStyleBase::drawCrispRoundedRect(painter, rect.toRect(), Qt::NoPen,
-        tagBg, token.borderRadiusSM, token.borderRadiusSM);
-
-    const QFont f = AntStyleBase::withPixelSize(painter->font(), fontSize, QFont::Normal);
-    painter->setFont(f);
-    painter->setPen(tagText);
-    const QRectF textRect = rect.adjusted(6, 0, closable ? -18 : -6, 0);
-    painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, text);
-
-    if (closable)
-    {
-        const QPointF center(rect.right() - 9, rect.center().y());
-        painter->setPen(QPen(disabled ? token.colorTextDisabled : token.colorTextTertiary,
-                             1.2,
-                             Qt::SolidLine,
-                             Qt::RoundCap));
-        painter->drawLine(center + QPointF(-3, -3), center + QPointF(3, 3));
-        painter->drawLine(center + QPointF(3, -3), center + QPointF(-3, 3));
-    }
+    painter->drawPixmap(rect, pixmap, pixmap.rect());
 }
 }
 
@@ -177,87 +100,67 @@ void AntSelectStyle::drawSelect(const QStyleOption* option, QPainter* painter, c
     const QRectF clearRect = select->clearButtonRect(metrics);
     const bool disabled = !option->state.testFlag(QStyle::State_Enabled);
     const bool focused = option->state.testFlag(QStyle::State_HasFocus) || select->isOpen();
-    const QColor borderColor = select->borderColor();
-    const QColor backgroundColor = select->backgroundColor();
+    const QColor borderColor = AntFieldStyle::animated(select->m_frameTransition, select->borderColor(),
+        [&](bool hover, bool focus) {
+            return AntFieldStyle::borderColor(select->status(), !disabled, hover, focus);
+        });
+    const QColor backgroundColor = AntFieldStyle::animated(select->m_frameTransition, select->backgroundColor(),
+        [&](bool hover, bool focus) {
+            return AntFieldStyle::backgroundColor(select->variant(), select->status(), !disabled, hover, focus);
+        });
     const bool multiMode = select->selectMode() != Ant::SelectMode::Single;
 
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
-    if (focused
-        && !disabled
-        && select->variant() != Ant::Variant::Borderless
-        && select->variant() != Ant::Variant::Underlined)
+    const auto variant = select->variant();
+    if (variant == Ant::Variant::Underlined)
     {
-        AntStyleBase::drawInputFocusGlow(painter, control, metrics.radius,
-            AntPalette::alpha(borderColor, 0.16), token.controlOutlineWidth);
-    }
-
-    if (select->variant() != Ant::Variant::Borderless
-        && select->variant() != Ant::Variant::Underlined)
-    {
-        const bool filled = select->variant() == Ant::Variant::Filled;
-        const QPen pen = filled && !focused ? Qt::NoPen : QPen(borderColor, token.lineWidth);
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(), pen,
-            backgroundColor, metrics.radius, metrics.radius);
+        painter->fillRect(control, backgroundColor);
+        painter->fillRect(QRectF(control.left(), control.bottom() - token.lineWidth,
+                                 control.width(), token.lineWidth), borderColor);
     }
     else
     {
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(), Qt::NoPen,
-            backgroundColor, metrics.radius, metrics.radius);
-        if (select->variant() == Ant::Variant::Underlined)
-        {
-            painter->setPen(QPen(borderColor, focused ? 2 : token.lineWidth));
-            painter->drawLine(QPointF(control.left(), control.bottom() - 0.5),
-                              QPointF(control.right(), control.bottom() - 0.5));
-        }
+        const bool outlined = variant == Ant::Variant::Outlined || (focused && !disabled)
+            || (variant == Ant::Variant::Filled && disabled);
+        const QPen pen = outlined ? QPen(borderColor, token.lineWidth) : QPen(Qt::NoPen);
+        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(), pen, backgroundColor,
+                                           metrics.radius, metrics.radius);
     }
 
-    if (multiMode && !select->selectedIndices().isEmpty())
+    painter->setFont(AntStyleBase::withPixelSize(select->font(), metrics.fontSize));
+    if (multiMode && !select->m_selectedIndices.isEmpty())
     {
-        // Draw tags in multi/tags mode
-        const int tagFontSize = metrics.fontSize - 2;
-        const int tagHeight = tagFontSize + token.paddingXXS * 2 + 4;
-        const int gap = token.paddingXXS;
-        const QRectF textArea = control.adjusted(metrics.paddingX, token.paddingXXS, -(metrics.arrowWidth + metrics.paddingX), -token.paddingXXS);
-
-        const QList<TagLayout> tags = layoutTags(select, textArea, tagFontSize, tagHeight, 6, 2, gap, select->maxTagCount());
-        for (const auto& tag : tags)
+        QList<AntSelect::TagLayout> tags;
+        select->layoutTags(select->width(), &tags);
+        const int pad = token.paddingXS + token.lineWidth;
+        for (const auto& tag : std::as_const(tags))
         {
-            drawTag(painter, tag.rect, tag.text, tagFontSize, disabled, tag.index >= 0);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(token.colorFillSecondary);
+            painter->drawRoundedRect(tag.rect, token.borderRadiusSM, token.borderRadiusSM);
+            painter->setPen(disabled ? token.colorTextDisabled : token.colorText);
+            painter->drawText(tag.rect.adjusted(pad, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, tag.label);
+            if (!tag.closeRect.isEmpty())
+                drawIcon(painter, Ant::IconType::Close, tag.closeRect, token.colorTextTertiary);
         }
     }
-    else if (multiMode && select->selectedIndices().isEmpty())
+    else if (!select->isSearching())
     {
-        // Placeholder text for empty multi-mode
-        const QFont font = AntStyleBase::withPixelSize(painter->font(), metrics.fontSize);
-        painter->setFont(font);
-        painter->setPen(disabled ? token.colorTextDisabled : token.colorTextPlaceholder);
+        const bool hasValue = !multiMode && select->currentIndex() >= 0;
+        const QString text = hasValue ? select->currentText() : select->placeholderText();
+        const bool dim = !hasValue || select->isOpen();
+        painter->setPen(disabled || dim ? AntFieldStyle::mutedText() : token.colorText);
         const QRectF textRect = control.adjusted(metrics.paddingX, 0, -(metrics.arrowWidth + metrics.paddingX), 0);
-        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, select->placeholderText());
-    }
-    else
-    {
-        // Single mode text
-        const bool hasValue = select->currentIndex() >= 0;
-        const QString displayText = hasValue ? select->currentText() : select->placeholderText();
-        QColor textColor = hasValue ? token.colorText : token.colorTextPlaceholder;
-        if (disabled)
-        {
-            textColor = token.colorTextDisabled;
-        }
-
-        const QFont font = AntStyleBase::withPixelSize(painter->font(), metrics.fontSize);
-        painter->setFont(font);
-        painter->setPen(textColor);
-        const QRectF textRect = control.adjusted(metrics.paddingX, 0, -(metrics.arrowWidth + metrics.paddingX), 0);
-        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, displayText);
+        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft,
+                          painter->fontMetrics().elidedText(text, Qt::ElideRight, qFloor(textRect.width())));
     }
 
     if (select->isLoading())
     {
         const QColor spinnerColor = disabled ? token.colorTextDisabled : token.colorTextTertiary;
-        AntSpinner::drawArc(painter, clearRect.adjusted(2, 2, -2, -2), spinnerColor,
+        AntSpinner::drawArc(painter, clearRect, spinnerColor,
                             select->loadingAngle());
     }
     else if (select->canClear())
@@ -276,10 +179,10 @@ void AntSelectStyle::drawSelect(const QStyleOption* option, QPainter* painter, c
         painter->translate(clearRect.center());
         painter->rotate(select->arrowRotation());
         painter->translate(-clearRect.center());
-        AntIconPainter::drawIcon(*painter,
-                                 Ant::IconType::Down,
-                                 clearRect.adjusted(5, 5, -5, -5),
-                                 disabled ? token.colorTextDisabled : token.colorTextTertiary);
+        drawIcon(painter, select->isEditable() && select->isOpen()
+                     ? Ant::IconType::Search : Ant::IconType::Down, clearRect,
+                 AntPalette::mix(disabled ? token.colorBgContainerDisabled : token.colorBgContainer,
+                                 antTheme->isDarkMode() ? Qt::white : Qt::black, 0.25));
         painter->restore();
     }
 

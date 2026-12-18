@@ -13,6 +13,7 @@
 #include <limits>
 
 #include "../styles/AntPaginationStyle.h"
+#include "core/AntLocale.h"
 #include "core/AntTheme.h"
 #include "core/AntThemeRefresh_p.h"
 
@@ -33,6 +34,10 @@ AntPagination::AntPagination(QWidget* parent)
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     ensureQuickJumperEdit();
+    connect(antLocale, &AntLocale::languageChanged, this, [this]() {
+        updatePaginationGeometry();
+        update();
+    });
     connect(antTheme, &AntTheme::themeAboutToChange, this, [this]() {
         AntThemeRefresh::cacheGeometryHints(this);
     });
@@ -397,17 +402,20 @@ QVector<AntPagination::PageItem> AntPagination::pageItems() const
 
     if (m_showSizeChanger)
     {
-        append(ItemKind::SizeChanger, 0, QStringLiteral("%1 / page").arg(m_pageSize), true, false, itemSize() * 3);
+        const QString suffix = antLocale->text(QStringLiteral("Pagination.itemsPerPage"));
+        append(ItemKind::SizeChanger, 0, QStringLiteral("%1 %2").arg(m_pageSize).arg(suffix), true, false, itemSize() * 3);
     }
     if (m_showQuickJumper)
     {
         QFont f = font();
         f.setPixelSize(fontSize());
-        const int goToWidth = QFontMetrics(f).horizontalAdvance(QStringLiteral("Go to")) + token.paddingXS;
-        const int pageWidth = QFontMetrics(f).horizontalAdvance(QStringLiteral("Page")) + token.paddingXS;
-        append(ItemKind::Text, 0, QStringLiteral("Go to"), false, false, goToWidth);
+        const auto goTo = antLocale->text(QStringLiteral("Pagination.jumpTo"));
+        const auto page = antLocale->text(QStringLiteral("Pagination.page"));
+        const int goToWidth = QFontMetrics(f).horizontalAdvance(goTo) + token.paddingXS;
+        const int pageWidth = QFontMetrics(f).horizontalAdvance(page) + token.paddingXS;
+        append(ItemKind::Text, 0, goTo, false, false, goToWidth);
         append(ItemKind::QuickJumper, pageCount(), QString(), true, false, itemSize() + token.paddingLG);
-        append(ItemKind::Text, 0, QStringLiteral("Page"), false, false, pageWidth);
+        append(ItemKind::Text, 0, page, false, false, pageWidth);
     }
     m_cachedPageItems = items;
     m_pageItemsCacheRevision = m_pageItemsRevision;

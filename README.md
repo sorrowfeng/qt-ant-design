@@ -31,7 +31,7 @@ The project focuses on:
 
 > Current implementation and visual-audit status are tracked in [docs/project-status.md](docs/project-status.md) and [docs/visual-audit.md](docs/visual-audit.md).
 
-> Current version: `0.1.2`. Versioning and release steps are tracked in [docs/versioning.md](docs/versioning.md), and release notes are in [CHANGELOG.md](CHANGELOG.md).
+> Current version: `0.1.3`. Versioning and release steps are tracked in [docs/versioning.md](docs/versioning.md), and release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 > Issues and PRs are welcome: visual mismatches, missing interactions, Qt integration problems, documentation gaps, component fixes, tests, examples, and docs improvements are all appreciated.
 
@@ -45,8 +45,8 @@ The project focuses on:
 
 - Built on Qt Widgets — lightweight, easy to embed, and consumable as either a static or shared library in existing projects
 - Built-in Design Token system with real-time light / dark theme switching
-- `91` public components ported so far (Ant Design v6 parity, including the new `BorderBeam` and `Listy` components, plus `19` Qt / desktop extension components)
-- `67` style-driven components are rendered through a `QProxyStyle` architecture
+- `91` public components, including `BorderBeam`, `Listy` and `19` Qt / desktop extensions. See the [Ant Design 6.7.4 review](docs/antd-6.7-review.md) for supported behavior and remaining gaps.
+- `68` style-driven components are rendered through a `QProxyStyle` architecture
 - The example app currently demos `91 / 91` public components, plus a standalone Ant Design homepage-style `Showcase`
 - `AntIcon` bundles `848` official SVG resources from `@ant-design/icons-svg@4.5.0`
 - Comparable standard components are tracked as visual-audit `Pass`; Qt-only desktop extensions are tracked as `Local Pass`
@@ -62,8 +62,8 @@ The project focuses on:
 - Online component/API reference: [www.sorrowfeng.top/qt-ant-design/components](http://www.sorrowfeng.top/qt-ant-design/components/)
 - Local Chinese component/API reference: run `python tools/generate_component_api_overview.py`, then open `build/docs/component-api-overview-cn.html`
 - Official icon inventory: [docs/ant-design-icons.md](docs/ant-design-icons.md)
-- Current Windows top-level CTest inventory: `155` entries when `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON` (`51` deep/system entries plus `104` per-widget smoke entries). The latest Qt6 Debug full run on `2026-07-16` passed `155 / 155` in `379.87s`; the final Qt5 P1/P2 targeted matrix passed `5 / 5`, and nine key targets linked to the MSVC ASan-instrumented library passed `9 / 9`. UBSan was unavailable locally, and the Windows/MSVC ASan run retains a documented runtime-interception blind spot.
-- The checked-in CI workflow currently defines Windows Qt 5.15.2 Debug static, Qt 6.7.3 Debug static, and Qt 6.7.3 Release shared jobs; Linux Qt 5.15.2 Debug static with ASan+UBSan plus Qt 5.15.2 Release shared; and a macOS Qt 6.7.3 Release shared library build. Non-sanitizer configurations install their output; sanitizer configurations build and test without installing. The Windows hosted runners exclude the aggregate `TestAntDataEntryB`, `TestAntDataDisplayB`, and `TestAntQtExtensions` GUI suites because they terminate without diagnostics in the non-interactive runner session. Linux sanitizer runs the first two suites in full and a headless-safe Form/lifetime slice of `TestAntQtExtensions`; the complete suites remain part of local Windows validation. These are configured CI jobs, not evidence that the remote matrix has completed successfully.
+- A top-level Windows configuration registers 56 system tests and 106 optional widget smoke tests (162 total). The 2026-12-18 macOS runs passed 161/161 on Qt 6.11.2 Debug, 55/55 system tests on Qt 5.15.2 Debug and 17/17 targeted Qt 6 tests with ASan and UBSan. See the [visual checks](docs/visual-audit.md#ant-design-674-checks-on-2026-12-18) for cross-version coverage.
+- CI defines Windows Qt 5.15.2 and 6.7.3 Debug static, Windows Qt 6.7.3 Release shared, Linux Qt 5.15.2 Debug static with ASan and UBSan, Linux Qt 5.15.2 Release shared and macOS Qt 6.7.3 Release shared builds. Non-sanitizer builds install their output. Windows hosted runners exclude three GUI suites that terminate in non-interactive sessions. Linux sanitizer runs DataEntryB, DataDisplayB and QtExtensions, plus a 2× transition check. Remote results depend on the actual workflow runs.
 
 ## Recent Code-Audit Remediation
 
@@ -235,7 +235,7 @@ int main(int argc, char* argv[])
 
 Total public components implemented: `91`
 
-`src/widgets` currently contains `112` `Ant*.h` headers: `91` public component headers, `19` Qt-style alias headers, the installed non-component window-frame helper `AntWindowFrame`, and the internal non-installed popup helper `AntSelectPopup`.
+The 114 `Ant*.h` files in `src/widgets` include 91 public component headers, 19 Qt-style aliases, the installed `AntWindowFrame` helper and three private headers (`AntSelectPopup.h`, `AntFeedbackOverlay_p.h` and `AntFeedbackBackdrop_p.h`).
 
 Ant Design standard components are counted by the top-level directories under [`ant-design/ant-design`](https://github.com/ant-design/ant-design)'s `components/` directory, with `row / col` rolled into `grid`, `back-top` rolled into `float-button`, and `qrcode` treated as a compatibility alias for `qr-code` — yielding a baseline of `70` standard components.
 

@@ -1,4 +1,5 @@
 #include "AntTimePicker.h"
+#include "styles/AntPickerStyle_p.h"
 
 #include <QFocusEvent>
 #include <QFrame>
@@ -15,6 +16,7 @@
 
 #include "../styles/AntTimePickerStyle.h"
 #include "core/AntPopupMotion.h"
+#include "styles/AntPopupShadow_p.h"
 #include "core/AntTheme.h"
 #include "styles/AntPalette.h"
 
@@ -24,7 +26,7 @@ constexpr int kTimePickerPopupShadowMargin = 32;
 constexpr int kTimePickerPopupTopMargin = 12;
 constexpr int kTimePickerPopupTriggerGap = 4;
 constexpr int kTimePickerPopupPanelWidth = 168;
-constexpr int kTimePickerPopupPanelHeight = 274;
+constexpr int kTimePickerPopupPanelHeight = 271;
 }
 
 class AntTimePickerPopup : public QFrame
@@ -56,8 +58,9 @@ protected:
         painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
         const QRectF panel = panelRect();
-        antTheme->drawEffectShadow(&painter, panel.toAlignedRect(), 12, token.borderRadiusLG, 0.55);
-        painter.setPen(QPen(token.colorBorderSecondary, token.lineWidth));
+        AntPopupShadow::draw(painter, rect().adjusted(0,
+            kTimePickerPopupTopMargin - kTimePickerPopupShadowMargin, 0, 0), kTimePickerPopupShadowMargin);
+        painter.setPen(Qt::NoPen);
         painter.setBrush(token.colorBgElevated);
         painter.drawRoundedRect(panel, token.borderRadiusLG, token.borderRadiusLG);
 
@@ -152,7 +155,9 @@ protected:
                 next.setHMS(next.hour(), next.minute(), value);
             }
             m_owner->setPanelTime(next);
-            m_owner->setSelectedTime(next);
+            if (!m_owner->m_rangeMode)
+                m_owner->m_previewing = true;
+            m_owner->update();
             event->accept();
             return;
         }
@@ -184,8 +189,18 @@ protected:
             next = next.addSecs(direction * m_owner->m_secondStep);
         }
         m_owner->setPanelTime(next);
-        m_owner->setSelectedTime(next);
+        if (!m_owner->m_rangeMode)
+            m_owner->m_previewing = true;
+        m_owner->update();
         event->accept();
+    }
+
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        event->ignore();
+        m_owner->keyPressEvent(event);
+        if (!event->isAccepted())
+            QFrame::keyPressEvent(event);
     }
 
     void hideEvent(QHideEvent* event) override
@@ -298,6 +313,8 @@ private:
         for (int c = 0; c < 3; ++c)
         {
             const QRectF colRect = cache.columnRects.at(c);
+            if (c == m_owner->m_keyboardColumn)
+                painter.fillRect(colRect, token.colorFillQuaternary);
             if (c > 0)
             {
                 painter.setPen(QPen(token.colorSplit, token.lineWidth));
@@ -312,7 +329,7 @@ private:
                 if (selected)
                 {
                     painter.setPen(Qt::NoPen);
-                    painter.setBrush(AntPalette::alpha(token.colorPrimary, antTheme->isDarkMode() ? 0.26 : 0.12));
+                    painter.setBrush(token.colorPrimaryBg);
                     painter.drawRoundedRect(rowRect, token.borderRadiusSM, token.borderRadiusSM);
                 }
                 else if (hovered)
@@ -322,7 +339,7 @@ private:
                     painter.drawRoundedRect(rowRect, token.borderRadiusSM, token.borderRadiusSM);
                 }
 
-                painter.setPen(selected ? token.colorPrimary : token.colorText);
+                painter.setPen(token.colorText);
                 painter.drawText(rowRect, Qt::AlignCenter, QStringLiteral("%1").arg(valueForRow(c, r), 2, 10, QLatin1Char('0')));
             }
         }
@@ -337,20 +354,25 @@ private:
 
         QFont font = painter.font();
         font.setPixelSize(token.fontSize);
-        font.setWeight(QFont::DemiBold);
+        font.setWeight(QFont::Normal);
         painter.setFont(font);
 
         if (m_owner->m_showNow)
         {
             painter.setPen(token.colorPrimary);
-            painter.drawText(nowRect(), Qt::AlignCenter, QStringLiteral("Now"));
+            painter.drawText(nowRect(), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Now"));
         }
 
         painter.setPen(Qt::NoPen);
         painter.setBrush(token.colorPrimary);
-        painter.drawRoundedRect(okRect(), token.borderRadiusSM, token.borderRadiusSM);
+        // Preserve the larger pointer target around the compact confirmation.
+        const qreal buttonWidth = token.controlHeightSM + token.paddingSM;
+        const QRectF button(panel.right() - token.paddingSM - buttonWidth,
+                            okRect().center().y() - token.controlHeightSM / 2.0,
+                            buttonWidth, token.controlHeightSM);
+        painter.drawRoundedRect(button, token.borderRadiusSM, token.borderRadiusSM);
         painter.setPen(token.colorTextLightSolid);
-        painter.drawText(okRect(), Qt::AlignCenter, QStringLiteral("OK"));
+        painter.drawText(button, Qt::AlignCenter, QStringLiteral("OK"));
     }
 
     const PopupLayoutCache& layoutCache() const
@@ -372,16 +394,16 @@ private:
                                            m_layoutCache.panelRect.width(),
                                            8 * 28);
         m_layoutCache.footerRect = QRectF(m_layoutCache.panelRect.left(),
-                                          m_layoutCache.panelRect.bottom() - 48,
+                                          m_layoutCache.panelRect.bottom() - 43,
                                           m_layoutCache.panelRect.width(),
-                                          48);
+                                          43);
         m_layoutCache.nowRect = QRectF(m_layoutCache.footerRect.left() + 12,
-                                       m_layoutCache.footerRect.top() + 8,
+                                       m_layoutCache.footerRect.top() + 7,
                                        64,
                                        30);
         m_layoutCache.okRect = QRectF(m_layoutCache.footerRect.right() - 70,
-                                      m_layoutCache.footerRect.top() + 8,
-                                      56,
+                                      m_layoutCache.footerRect.top() + 7,
+                                      60,
                                       30);
         m_layoutCache.columnRects.clear();
         m_layoutCache.rowRects.clear();
@@ -403,7 +425,7 @@ private:
                 rows.append(QRectF(columnRect.left() + 4,
                                    columnRect.top() + row * 28,
                                    columnRect.width() - 8,
-                                   24));
+                                   28));
             }
             m_layoutCache.rowRects.append(rows);
         }
@@ -506,6 +528,13 @@ private:
 AntTimePicker::AntTimePicker(QWidget* parent)
     : QWidget(parent)
 {
+    AntFieldStyle::initialize(m_frameTransition, this, 200);
+    connect(antTheme, &AntTheme::themeChanged, this, &AntTimePicker::updateFrame);
+    connect(this, &AntTimePicker::sizeChanged, this, &AntTimePicker::updateFrame);
+    connect(this, &AntTimePicker::variantChanged, this, &AntTimePicker::updateFrame);
+    connect(this, &AntTimePicker::statusChanged, this, &AntTimePicker::updateFrame);
+    connect(this, &AntTimePicker::openChanged, this, &AntTimePicker::updateFrame);
+
     installAntStyle<AntTimePickerStyle>(this);
     setAttribute(Qt::WA_Hover, true);
     setAttribute(Qt::WA_TranslucentBackground, true);
@@ -527,11 +556,17 @@ AntTimePicker::~AntTimePicker()
     m_popup = nullptr;
 }
 
-QTime AntTimePicker::selectedTime() const { return m_selectedTime; }
+QTime AntTimePicker::selectedTime() const
+{
+    // Legacy readers see the clicked value while the panel is open. The
+    // committed value and change notifications wait for confirmation.
+    return m_previewing ? m_panelTime : m_selectedTime;
+}
 
 void AntTimePicker::setSelectedTime(const QTime& time)
 {
     const QTime nextTime = boundedTime(time);
+    m_previewing = false;
     if (m_selectedTime == nextTime)
     {
         return;
@@ -649,7 +684,7 @@ bool AntTimePicker::hasSelectedTime() const
     {
         return m_startTime.isValid() || m_endTime.isValid();
     }
-    return m_selectedTime.isValid();
+    return selectedTime().isValid();
 }
 
 void AntTimePicker::clear()
@@ -658,6 +693,7 @@ void AntTimePicker::clear()
     {
         return;
     }
+    m_previewing = false;
     const bool hadSelectedTime = m_selectedTime.isValid();
     m_selectedTime = QTime();
     if (m_rangeMode)
@@ -766,23 +802,23 @@ bool AntTimePicker::isOpen() const { return m_open; }
 
 void AntTimePicker::setOpen(bool open)
 {
-    if (m_open == open)
+    if (m_open == open || (open && !isEnabled()))
     {
         return;
     }
+    m_previewing = false;
     m_open = open;
     if (m_open)
     {
-        if (m_selectedTime.isValid())
-        {
-            m_panelTime = m_selectedTime;
-        }
+        const QTime initial = m_rangeMode ? m_startTime : m_selectedTime;
+        m_panelTime = boundedTime(initial.isValid() ? initial : QTime::currentTime());
+        m_keyboardColumn = -1;
         updatePopupGeometry();
-        AntPopupMotion::show(m_popup);
+        AntPopupMotion::show(m_popup, AntPickerStyle::popupPlacement(this, m_popup));
     }
     else if (m_popup->isVisible())
     {
-        AntPopupMotion::hide(m_popup);
+        AntPopupMotion::hide(m_popup, AntPickerStyle::popupPlacement(this, m_popup));
     }
     update();
     Q_EMIT openChanged(m_open);
@@ -867,7 +903,7 @@ QString AntTimePicker::timeString() const
         }
         return QStringLiteral("%1 - %2").arg(startText, endText);
     }
-    return m_selectedTime.isValid() ? m_selectedTime.toString(m_displayFormat) : QString();
+    return selectedTime().toString(m_displayFormat);
 }
 
 bool AntTimePicker::isHoveredState() const { return m_hovered; }
@@ -890,14 +926,14 @@ void AntTimePicker::paintEvent(QPaintEvent* event)
 void AntTimePicker::enterEvent(AntEnterEvent* event)
 {
     m_hovered = true;
-    update();
+    updateFrame();
     QWidget::enterEvent(event);
 }
 
 void AntTimePicker::leaveEvent(QEvent* event)
 {
     m_hovered = false;
-    update();
+    updateFrame();
     QWidget::leaveEvent(event);
 }
 
@@ -926,6 +962,34 @@ void AntTimePicker::keyPressEvent(QKeyEvent* event)
         QWidget::keyPressEvent(event);
         return;
     }
+    const int key = event->key();
+    if (key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Up || key == Qt::Key_Down)
+    {
+        event->accept();
+        if (!m_open)
+        {
+            setOpen(true);
+            return;
+        }
+        if (key == Qt::Key_Left || key == Qt::Key_Right)
+        {
+            const int current = qMax(0, m_keyboardColumn);
+            m_keyboardColumn = (current + (key == Qt::Key_Right ? 1 : 2)) % 3;
+        }
+        else
+        {
+            m_keyboardColumn = qMax(0, m_keyboardColumn);
+            const int direction = key == Qt::Key_Down ? 1 : -1;
+            int values[] = {m_panelTime.hour(), m_panelTime.minute(), m_panelTime.second()};
+            const int steps[] = {m_hourStep, m_minuteStep, m_secondStep};
+            const int period = m_keyboardColumn == 0 ? 24 : 60;
+            int& current = values[m_keyboardColumn];
+            current = (current + direction * steps[m_keyboardColumn] + period) % period;
+            setPanelTime(QTime(values[0], values[1], values[2]));
+        }
+        m_popup->update();
+        return;
+    }
     if (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
     {
         if (m_open)
@@ -950,7 +1014,7 @@ void AntTimePicker::keyPressEvent(QKeyEvent* event)
 
 void AntTimePicker::focusInEvent(QFocusEvent* event)
 {
-    update();
+    updateFrame();
     QWidget::focusInEvent(event);
 }
 
@@ -960,7 +1024,7 @@ void AntTimePicker::focusOutEvent(QFocusEvent* event)
     {
         setOpen(false);
     }
-    update();
+    updateFrame();
     QWidget::focusOutEvent(event);
 }
 
@@ -973,7 +1037,7 @@ void AntTimePicker::changeEvent(QEvent* event)
         {
             setOpen(false);
         }
-        update();
+        updateFrame();
     }
     QWidget::changeEvent(event);
 }
@@ -985,71 +1049,42 @@ AntTimePicker::Metrics AntTimePicker::metrics() const
     m.height = token.controlHeight;
     m.fontSize = token.fontSize;
     m.radius = token.borderRadius;
-    m.paddingX = token.paddingSM - token.lineWidth;
-    m.iconWidth = token.fontSize + token.paddingXS * 2;
+    m.paddingX = token.paddingSM;
+    m.iconWidth = token.fontSize + token.paddingXXS;
     if (m_size == Ant::Size::Large)
     {
         m.height = token.controlHeightLG;
         m.fontSize = token.fontSizeLG;
+        m.radius = token.borderRadiusLG;
     }
     else if (m_size == Ant::Size::Small)
     {
         m.height = token.controlHeightSM;
-        m.fontSize = token.fontSizeSM;
+        m.fontSize = token.fontSize;
         m.radius = token.borderRadiusSM;
         m.paddingX = token.paddingXS;
     }
+    if (m_variant == Ant::Variant::Underlined || m_variant == Ant::Variant::Borderless)
+        m.paddingX -= token.lineWidth;
     return m;
 }
 
 QRectF AntTimePicker::controlRect() const
 {
     const Metrics m = metrics();
-    return QRectF(1, (height() - m.height) / 2.0, width() - 2, m.height);
+    return QRectF(0, (height() - m.height) / 2.0, width(), m.height);
 }
 
 QRectF AntTimePicker::iconRect(const Metrics& metrics) const
 {
     const QRectF control = controlRect();
-    return QRectF(control.right() - metrics.iconWidth, control.top(), metrics.iconWidth, control.height());
-}
-
-QColor AntTimePicker::borderColor() const
-{
-    const auto& token = antTheme->tokens();
-    const bool focused = hasFocus() || m_open;
-    if (!isEnabled())
-    {
-        return token.colorBorderDisabled;
-    }
-    if (m_status == Ant::Status::Error)
-    {
-        return focused ? token.colorError : (m_hovered ? token.colorErrorHover : token.colorError);
-    }
-    if (m_status == Ant::Status::Warning)
-    {
-        return focused ? token.colorWarning : (m_hovered ? token.colorWarningHover : token.colorWarning);
-    }
-    if (focused)
-    {
-        return token.colorPrimary;
-    }
-    if (m_hovered)
-    {
-        return token.colorPrimaryHover;
-    }
-    return token.colorBorder;
-}
-
-QColor AntTimePicker::backgroundColor() const
-{
-    return AntStyleBase::variantBackgroundColor(
-        antTheme->tokens(), m_variant, isEnabled(), m_hovered, hasFocus() || m_open, true);
+    const qreal extent = antTheme->tokens().fontSize;
+    return QRectF(control.right() - metrics.paddingX - extent, control.center().y() - extent / 2, extent, extent);
 }
 
 bool AntTimePicker::canClear() const
 {
-    return isEnabled() && m_allowClear && m_hovered && m_selectedTime.isValid();
+    return isEnabled() && m_allowClear && m_hovered && hasSelectedTime();
 }
 
 void AntTimePicker::updatePopupGeometry()
@@ -1058,8 +1093,8 @@ void AntTimePicker::updatePopupGeometry()
     {
         return;
     }
-    const QPoint target = mapToGlobal(QPoint(-kTimePickerPopupShadowMargin,
-                                             height() + kTimePickerPopupTriggerGap - kTimePickerPopupTopMargin));
+    const QPoint target = AntPickerStyle::popupPosition(this, m_popup->size(),
+        kTimePickerPopupShadowMargin, kTimePickerPopupTriggerGap, kTimePickerPopupTopMargin);
     if (m_hasPopupGeometryTarget && m_lastPopupGeometryTarget == target)
     {
         ++m_popupGeometrySkipCount;
@@ -1205,4 +1240,11 @@ void AntTimePicker::syncTimePickerPerfCounters() const
     auto* self = const_cast<AntTimePicker*>(this);
     self->setProperty("antTimePickerPopupGeometryApplyCount", m_popupGeometryApplyCount);
     self->setProperty("antTimePickerPopupGeometrySkipCount", m_popupGeometrySkipCount);
+}
+
+void AntTimePicker::updateFrame()
+{
+    AntPickerStyle::sync(this, m_frameTransition, m_focusRing, m_size, m_status, m_variant,
+                         m_hovered, hasFocus() || m_open);
+    update();
 }

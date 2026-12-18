@@ -12,6 +12,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
+#include <QScopedValueRollback>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
@@ -272,6 +273,7 @@ void AntMenu::setMode(Ant::MenuMode mode)
     }
     m_mode = mode;
     m_hoveredIndex = -1;
+    m_keyboardIndex = -1;
     hideSubMenuPopup();
     updateMenuGeometry();
     update();
@@ -341,6 +343,8 @@ void AntMenu::setSelectedKey(const QString& key)
     }
     const QString previousKey = m_selectedKey;
     m_selectedKey = key;
+    if (m_keyboardIndex >= 0 && m_items.at(m_keyboardIndex).key != key)
+        setKeyboardIndex(-1);
     updateSelectionRegion(previousKey, m_selectedKey);
     Q_EMIT selectedKeyChanged(m_selectedKey);
 }
@@ -442,7 +446,7 @@ bool AntMenu::eventFilter(QObject* watched, QEvent* event)
 void AntMenu::actionEvent(QActionEvent* event)
 {
     QWidget::actionEvent(event);
-    if (!event || !event->action())
+    if (m_replacingItems || !event || !event->action())
     {
         return;
     }
@@ -459,6 +463,7 @@ void AntMenu::actionEvent(QActionEvent* event)
     {
         updateActionItem(event->action());
     }
+    Q_EMIT actionItemsChanged();
 }
 
 void AntMenu::addItem(const QString& key,
@@ -580,6 +585,11 @@ void AntMenu::addDivider()
 
 void AntMenu::clearItems()
 {
+    setItems({});
+}
+
+void AntMenu::setItems(const QVector<AntMenuItem>& items)
+{
     hideSubMenuPopup();
     for (auto* animation : std::as_const(m_subMenuAnimations))
     {
@@ -591,12 +601,52 @@ void AntMenu::clearItems()
     }
     m_subMenuAnimations.clear();
     m_subMenuProgress.clear();
-    m_items.clear();
-    m_selectedKey.clear();
+    {
+        // QWidget emits synchronous action events. Replace the associated actions
+        // without inserting a second row or invalidating geometry for each event.
+        QScopedValueRollback<bool> replacing(m_replacingItems, true);
+        const auto previousActions = actions();
+        for (auto* action : previousActions)
+            removeAction(action);
+        m_actionOverrides.clear();
+        m_items.clear();
+        m_items.reserve(items.size());
+        for (auto item : items)
+        {
+            if (!item.parentKey.isEmpty())
+                item.level = qMax(1, item.level);
+            if (auto* action = item.action.data())
+            {
+                if (m_actionOverrides.contains(action))
+                    continue;
+                m_actionOverrides.insert(action, item);
+                addAction(action);
+                item = itemFromAction(action);
+            }
+            m_items.append(item);
+        }
+    }
+
+    const QString previousKey = m_selectedKey;
+    const QStringList previousOpen = m_openKeys;
+    const int selected = indexForKey(m_selectedKey);
+    if (selected < 0 || m_items.at(selected).disabled || m_items.at(selected).divider)
+        m_selectedKey.clear();
     m_openKeys.clear();
-    m_hoveredIndex = -1;
+    for (const auto& key : previousOpen)
+    {
+        const int index = indexForKey(key);
+        if (index >= 0 && m_items.at(index).subMenu && !m_items.at(index).disabled)
+            m_openKeys.append(key);
+    }
+    m_hoveredIndex = m_keyboardIndex = m_pressedIndex = -1;
     updateMenuGeometry();
     update();
+    QPointer<AntMenu> guard(this);
+    if (previousKey != m_selectedKey)
+        Q_EMIT selectedKeyChanged(m_selectedKey);
+    if (guard && previousOpen != m_openKeys)
+        Q_EMIT openKeysChanged(m_openKeys);
 }
 
 int AntMenu::itemCount() const
@@ -681,7 +731,8 @@ void AntMenu::paintEvent(QPaintEvent* event)
             continue;
         }
         const bool selected = isItemSelected(item);
-        const bool hovered = itemIdx == m_hoveredIndex || (item.subMenu && item.key == m_popupParentKey);
+        const bool hovered = itemIdx == (m_keyboardIndex >= 0 ? m_keyboardIndex : m_hoveredIndex)
+            || (item.subMenu && item.key == m_popupParentKey);
         const bool pressed = itemIdx == m_pressedIndex;
         drawItem(painter, item, r, selected, hovered, pressed);
     }
@@ -689,6 +740,7 @@ void AntMenu::paintEvent(QPaintEvent* event)
 
 void AntMenu::mouseMoveEvent(QMouseEvent* event)
 {
+    setKeyboardIndex(-1);
     const int index = itemAt(event->pos());
     if (m_hoveredIndex != index)
     {
@@ -709,6 +761,7 @@ void AntMenu::mouseMoveEvent(QMouseEvent* event)
 
 void AntMenu::mousePressEvent(QMouseEvent* event)
 {
+    setKeyboardIndex(-1);
     if (event->button() == Qt::LeftButton)
     {
         const int index = itemAt(event->pos());
@@ -753,28 +806,33 @@ void AntMenu::leaveEvent(QEvent* event)
 
 void AntMenu::keyPressEvent(QKeyEvent* event)
 {
-    const int current = selectedVisibleIndex();
-    if (event->key() == Qt::Key_Down || event->key() == Qt::Key_Right)
+    const int key = event->key();
+    const bool forward = key == Qt::Key_Down || key == Qt::Key_Right;
+    if (forward || key == Qt::Key_Up || key == Qt::Key_Left)
     {
-        const int next = nextSelectableVisibleIndex(current, 1);
+        const int next = nextSelectableVisibleIndex(navigationStartRow(), forward ? 1 : -1);
         if (next >= 0)
         {
-            activateItem(next);
+            setKeyboardIndex(next);
             event->accept();
             return;
         }
     }
-    if (event->key() == Qt::Key_Up || event->key() == Qt::Key_Left)
+    if ((key == Qt::Key_Return || key == Qt::Key_Enter)
+        && m_keyboardIndex >= 0 && itemRect(m_keyboardIndex).isValid())
     {
-        const int next = nextSelectableVisibleIndex(current, -1);
-        if (next >= 0)
-        {
-            activateItem(next);
-            event->accept();
-            return;
-        }
+        event->accept();
+        if (!event->isAutoRepeat())
+            activateItem(m_keyboardIndex);
+        return;
     }
     QWidget::keyPressEvent(event);
+}
+
+void AntMenu::focusOutEvent(QFocusEvent* event)
+{
+    setKeyboardIndex(-1);
+    QWidget::focusOutEvent(event);
 }
 
 void AntMenu::changeEvent(QEvent* event)
@@ -878,12 +936,23 @@ int AntMenu::itemAt(const QPoint& pos) const
     return -1;
 }
 
-int AntMenu::selectedVisibleIndex() const
+void AntMenu::setKeyboardIndex(int index)
+{
+    if (m_keyboardIndex == index)
+        return;
+    const int previous = m_keyboardIndex >= 0 ? m_keyboardIndex : m_hoveredIndex;
+    m_keyboardIndex = index;
+    updateItemStateRegion(previous, index >= 0 ? index : m_hoveredIndex);
+}
+
+int AntMenu::navigationStartRow() const
 {
     const auto items = visibleItems();
     for (int i = 0; i < items.count(); ++i)
     {
-        if (m_items.at(items.at(i).index).key == m_selectedKey)
+        const int index = items.at(i).index;
+        if (m_keyboardIndex >= 0 ? index == m_keyboardIndex
+                                 : !m_selectedKey.isEmpty() && m_items.at(index).key == m_selectedKey)
         {
             return i;
         }
@@ -1107,6 +1176,8 @@ void AntMenu::insertActionItem(QAction* action, QAction* before)
         }
     }
     m_items.insert(insertIndex, item);
+    if (m_keyboardIndex >= insertIndex)
+        ++m_keyboardIndex;
     updateMenuGeometry();
     update();
 }
@@ -1117,6 +1188,7 @@ void AntMenu::removeActionItem(QAction* action)
     {
         return;
     }
+    m_actionOverrides.remove(action);
     for (int i = m_items.size() - 1; i >= 0; --i)
     {
         if (m_items.at(i).action == action)
@@ -1127,6 +1199,10 @@ void AntMenu::removeActionItem(QAction* action)
                 setSelectedKey(QString());
             }
             m_items.removeAt(i);
+            if (m_keyboardIndex == i)
+                m_keyboardIndex = -1;
+            else if (m_keyboardIndex > i)
+                --m_keyboardIndex;
             m_openKeys.removeAll(key);
             m_subMenuProgress.remove(key);
         }
@@ -1205,11 +1281,15 @@ AntMenuItem AntMenu::itemFromAction(QAction* action) const
     {
         return item;
     }
-    item.key = keyForAction(action);
-    item.label = normalizedActionText(action->text());
-    item.extra = action->shortcut().toString(QKeySequence::NativeText);
-    item.disabled = !action->isEnabled();
-    item.divider = action->isSeparator();
+    item = m_actionOverrides.value(action);
+    if (item.key.isEmpty())
+        item.key = keyForAction(action);
+    if (item.label.isEmpty())
+        item.label = normalizedActionText(action->text());
+    if (item.extra.isEmpty())
+        item.extra = action->shortcut().toString(QKeySequence::NativeText);
+    item.disabled = item.disabled || !action->isEnabled();
+    item.divider = item.divider || action->isSeparator();
     item.action = action;
     return item;
 }
@@ -1421,8 +1501,13 @@ void AntMenu::activateItem(int itemIndex)
     {
         return;
     }
-    const AntMenuItem& item = m_items.at(itemIndex);
-    const QPointer<QAction> action = item.action;
+    // A click handler can synchronously replace the entire item array.
+    const AntMenuItem item = m_items.at(itemIndex);
+    QPointer<AntMenu> guard(this);
+    const auto stillCurrent = [&]() {
+        return guard && itemIndex < m_items.size() && m_items.at(itemIndex).key == item.key &&
+               m_items.at(itemIndex).action == item.action && !m_items.at(itemIndex).disabled;
+    };
     if (item.disabled || item.divider)
     {
         return;
@@ -1438,20 +1523,20 @@ void AntMenu::activateItem(int itemIndex)
         {
             toggleOpen(item.key);
         }
-        Q_EMIT itemClicked(item.key);
+        if (stillCurrent())
+            Q_EMIT itemClicked(item.key);
         return;
     }
 
     Q_EMIT itemClicked(item.key);
-    if (m_selectable)
+    if (stillCurrent() && m_selectable)
     {
         setSelectedKey(item.key);
-        Q_EMIT itemSelected(item.key);
+        if (stillCurrent())
+            Q_EMIT itemSelected(item.key);
     }
-    if (action)
-    {
-        action->trigger();
-    }
+    if (stillCurrent() && item.action)
+        item.action->trigger();
 }
 
 int AntMenu::itemHeight() const

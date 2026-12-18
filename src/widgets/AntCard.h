@@ -3,6 +3,7 @@
 #include "core/QtAntDesignExport.h"
 
 #include <QFrame>
+#include <QPointer>
 #include <QRect>
 #include <QRectF>
 #include <QVector>
@@ -18,12 +19,14 @@ class QPaintEvent;
 class QShowEvent;
 class QVBoxLayout;
 class AntCardStyle;
+class AntTypography;
 
 class QT_ANT_DESIGN_EXPORT AntCard : public QFrame
 {
     Q_OBJECT
     Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY titleChanged)
     Q_PROPERTY(QString extra READ extra WRITE setExtra NOTIFY extraChanged)
+    Q_PROPERTY(bool extraClickable READ isExtraClickable WRITE setExtraClickable NOTIFY extraClickableChanged)
     Q_PROPERTY(bool bordered READ isBordered WRITE setBordered NOTIFY borderedChanged)
     Q_PROPERTY(Ant::Variant variant READ variant WRITE setVariant NOTIFY variantChanged)
     Q_PROPERTY(bool hoverable READ isHoverable WRITE setHoverable NOTIFY hoverableChanged)
@@ -38,6 +41,8 @@ public:
     void setTitle(const QString& title);
     QString extra() const;
     void setExtra(const QString& extra);
+    bool isExtraClickable() const;
+    void setExtraClickable(bool clickable);
     bool isBordered() const;
     void setBordered(bool bordered);
     // 对应上游 v6 的 variant 语义：Outlined（带边框）/ Borderless（无边框）。
@@ -70,6 +75,8 @@ public:
 Q_SIGNALS:
     void titleChanged(const QString& title);
     void extraChanged(const QString& extra);
+    void extraClickableChanged(bool clickable);
+    void extraClicked();
     void borderedChanged(bool bordered);
     void variantChanged(Ant::Variant variant);
     void hoverableChanged(bool hoverable);
@@ -123,7 +130,8 @@ private:
     QWidget* m_header = nullptr;
     QLabel* m_titleLabel = nullptr;
     QLabel* m_extraLabel = nullptr;
-    QWidget* m_cover = nullptr;
+    AntTypography* m_extraLink = nullptr;
+    QPointer<QWidget> m_cover;
     QWidget* m_meta = nullptr;
     QHBoxLayout* m_metaLayout = nullptr;
     QWidget* m_metaAvatarContainer = nullptr;
@@ -138,6 +146,7 @@ private:
 
     QString m_title;
     QString m_extra;
+    bool m_extraClickable = false;
     bool m_bordered = true;
     bool m_hoverable = false;
     bool m_loading = false;

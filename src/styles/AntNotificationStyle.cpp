@@ -6,7 +6,7 @@
 #include <QStyleOption>
 #include <QTextOption>
 
-#include "styles/AntIconPainter.h"
+#include "widgets/AntFeedbackOverlay_p.h"
 #include "widgets/AntNotification.h"
 
 namespace
@@ -29,12 +29,7 @@ void drawTypeIcon(QPainter& painter, const QRectF& rect, Ant::MessageType type, 
     default:
         break;
     }
-    AntIconPainter::drawIcon(painter,
-                             iconType,
-                             rect,
-                             accentColor,
-                             Ant::IconTheme::Filled,
-                             antTheme->tokens().colorTextLightSolid);
+    AntFeedbackOverlay::drawIcon(painter, iconType, rect, accentColor, Ant::IconTheme::Filled);
 }
 } // namespace
 
@@ -114,7 +109,7 @@ void AntNotificationStyle::drawNotification(const QStyleOption* option, QPainter
 
     // Card background
     AntStyleBase::drawCrispRoundedRect(painter, card.toRect(),
-        QPen(token.colorBorderSecondary, token.lineWidth),
+        Qt::NoPen,
         token.colorBgElevated,
         layout.radius,
         layout.radius);
@@ -138,29 +133,28 @@ void AntNotificationStyle::drawNotification(const QStyleOption* option, QPainter
         AntStyleBase::drawCrispRoundedRect(painter, closeRect.toRect(),
             Qt::NoPen, closeHovered ? token.colorFillTertiary : Qt::transparent,
             token.borderRadiusSM, token.borderRadiusSM);
-        painter->setPen(QPen(closeHovered ? token.colorTextSecondary : token.colorTextTertiary,
-                             1.6, Qt::SolidLine, Qt::RoundCap));
-        const QPointF c = closeRect.center();
-        painter->drawLine(QPointF(c.x() - 4, c.y() - 4), QPointF(c.x() + 4, c.y() + 4));
-        painter->drawLine(QPointF(c.x() + 4, c.y() - 4), QPointF(c.x() - 4, c.y() + 4));
+        QRectF icon(0, 0, token.fontSize, token.fontSize);
+        icon.moveCenter(closeRect.center());
+        AntFeedbackOverlay::drawIcon(*painter, Ant::IconType::Close, icon,
+                                 closeHovered ? token.colorText : token.colorTextTertiary);
     }
 
     // Title
     if (!notification->title().isEmpty())
     {
-        const QFont titleFont = AntStyleBase::withPixelSize(painter->font(), token.fontSizeLG, QFont::DemiBold);
+        const QFont titleFont = AntStyleBase::withPixelSize(painter->font(), token.fontSizeLG, QFont::Normal);
         painter->setFont(titleFont);
         painter->setPen(token.colorText);
-        painter->drawText(layout.titleRect, Qt::AlignLeft | Qt::AlignVCenter, notification->title());
+        painter->drawText(layout.titleRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap | Qt::TextWrapAnywhere, notification->title());
     }
 
     // Description
     const QFont descFont = AntStyleBase::withPixelSize(painter->font(), token.fontSize, QFont::Normal);
     painter->setFont(descFont);
-    painter->setPen(token.colorTextSecondary);
+    painter->setPen(token.colorText);
     QTextOption textOption;
-    textOption.setWrapMode(QTextOption::WordWrap);
-    textOption.setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    textOption.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    textOption.setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     painter->drawText(layout.descriptionRect, notification->description(), textOption);
 
     // Progress bar
@@ -172,7 +166,11 @@ void AntNotificationStyle::drawNotification(const QStyleOption* option, QPainter
         painter->setPen(Qt::NoPen);
         painter->setBrush(token.colorFillQuaternary);
         painter->drawRect(track);
-        painter->setBrush(accent);
+        QLinearGradient progress(track.topLeft(), track.topRight());
+        progress.setColorAt(0, token.colorPrimaryHover);
+        progress.setColorAt(1, token.colorPrimary);
+        painter->setBrush(notification->progressMode() == AntNotification::ProgressMode::Manual
+                          ? QBrush(accent) : QBrush(progress));
         painter->drawRect(QRectF(track.left(), track.top(), track.width() * notification->progressRatio(), track.height()));
     }
 

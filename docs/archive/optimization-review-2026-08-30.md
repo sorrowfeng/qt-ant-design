@@ -167,3 +167,12 @@
 > 说明：原估"删 500+ 行"经实测为净减约 300+ 行（两份 objectCases 收敛为一份权威清单 + ObjectTree 硬编码收敛为表驱动，但权威清单本身约 150 行）。两处经分析判定为报告误判/低收益而跳过：① 二、9 的 4 个头文件前向声明改造（AntInput.h 的 `Q_PROPERTY(QLineEdit::EchoMode...)` 需完整类型，前向声明不成立）；② 二、10 的 AntCard.cpp:52 是 QVBoxLayout 嵌套子布局的 Qt 标准写法（QLayout 非 QWidget，addLayout 接管），非窗口期问题。
 
 
+
+## 后续修复与回归检查（2026-08-30）
+
+以下记录补充当日评审后的改动，供排查同类问题时参考。
+
+- 表格列裁切（`4429b9a`、`8db428d`）。在窄窗口检查最后一列能否通过横向滚动完整查看，并核对 `TestAntRenderSmoke` 中的尺寸策略断言。
+- Qt 5 兼容性（`8db428d`、`40424de`）。列表批量删除需兼容 Qt 5.15。使用 `QSignalSpy` 检查含 `QAction*` 的信号时，确认已注册该元类型。
+- 属性与动画测试（`8db428d`）。为新增的 `Ant::MaskConfig` 属性提供测试值。验证图标旋转前先显示控件，隐藏时定时器会暂停。
+- Ant Design 6 对齐的评审背景见 [差距分析](../antd6-gap-review.md)。当日补充了 Modal 和 Drawer 遮罩配置、Steps 类型和标签位置、Form 校验。遮罩的模糊效果采用半透明叠层近似实现。

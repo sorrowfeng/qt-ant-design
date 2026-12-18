@@ -1,4 +1,5 @@
 #include "AntTimePickerStyle.h"
+#include "AntPickerStyle_p.h"
 
 #include <QEvent>
 #include <QPainter>
@@ -58,95 +59,6 @@ bool AntTimePickerStyle::drawWidget(QWidget* widget, QPaintEvent* event)
     return true;
 }
 
-namespace
-{
-struct TimePickerMetrics
-{
-    int height = 32;
-    int fontSize = 14;
-    int radius = 6;
-    int paddingX = 11;
-    int iconWidth = 30;
-};
-
-TimePickerMetrics timePickerMetrics(const AntTimePicker* picker)
-{
-    const auto& token = antTheme->tokens();
-    TimePickerMetrics m;
-    m.height = token.controlHeight;
-    m.fontSize = token.fontSize;
-    m.radius = token.borderRadius;
-    m.paddingX = token.paddingSM - token.lineWidth;
-    m.iconWidth = token.fontSize + token.paddingXS * 2;
-    if (picker->pickerSize() == Ant::Size::Large)
-    {
-        m.height = token.controlHeightLG;
-        m.fontSize = token.fontSizeLG;
-    }
-    else if (picker->pickerSize() == Ant::Size::Small)
-    {
-        m.height = token.controlHeightSM;
-        m.fontSize = token.fontSizeSM;
-        m.radius = token.borderRadiusSM;
-        m.paddingX = token.paddingXS;
-    }
-    return m;
-}
-
-QRectF timePickerControlRect(const AntTimePicker* picker)
-{
-    const TimePickerMetrics m = timePickerMetrics(picker);
-    return QRectF(1, (picker->height() - m.height) / 2.0, picker->width() - 2, m.height);
-}
-
-QRectF timePickerIconRect(const AntTimePicker* picker)
-{
-    const TimePickerMetrics m = timePickerMetrics(picker);
-    const QRectF control = timePickerControlRect(picker);
-    return QRectF(control.right() - m.iconWidth, control.top(), m.iconWidth, control.height());
-}
-
-QColor timePickerBorderColor(const AntTimePicker* picker)
-{
-    const auto& token = antTheme->tokens();
-    const bool focused = picker->hasFocus() || picker->isOpen();
-    if (!picker->isEnabled())
-    {
-        return token.colorBorderDisabled;
-    }
-    if (picker->status() == Ant::Status::Error)
-    {
-        return focused ? token.colorError : (picker->isHoveredState() ? token.colorErrorHover
-                                                                       : token.colorError);
-    }
-    if (picker->status() == Ant::Status::Warning)
-    {
-        return focused ? token.colorWarning : (picker->isHoveredState() ? token.colorWarningHover
-                                                                        : token.colorWarning);
-    }
-    if (focused)
-    {
-        return token.colorPrimary;
-    }
-    if (picker->isHoveredState())
-    {
-        return token.colorPrimaryHover;
-    }
-    return token.colorBorder;
-}
-
-QColor timePickerBackgroundColor(const AntTimePicker* picker)
-{
-    return AntStyleBase::variantBackgroundColor(antTheme->tokens(), picker->variant(),
-        picker->isEnabled(), picker->isHoveredState(), picker->hasFocus() || picker->isOpen(), true);
-}
-
-bool timePickerCanClear(const AntTimePicker* picker)
-{
-    return picker->isEnabled() && picker->allowClear() && picker->isHoveredState() && picker->hasSelectedTime();
-}
-} // namespace
-
 void AntTimePickerStyle::drawTimePicker(const QStyleOption* option, QPainter* painter, const QWidget* widget) const
 {
     const auto* picker = qobject_cast<const AntTimePicker*>(widget);
@@ -156,45 +68,15 @@ void AntTimePickerStyle::drawTimePicker(const QStyleOption* option, QPainter* pa
     }
 
     const auto& token = antTheme->tokens();
-    const TimePickerMetrics m = timePickerMetrics(picker);
-    const QRectF control = timePickerControlRect(picker);
+    const auto m = picker->metrics();
+    const QRectF control = picker->controlRect();
     const bool focused = picker->hasFocus() || picker->isOpen();
 
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-
-    // Focus ring
-    if (focused && picker->isEnabled() &&
-        picker->variant() != Ant::Variant::Borderless &&
-        picker->variant() != Ant::Variant::Underlined)
-    {
-        AntStyleBase::drawInputFocusGlow(painter, control, m.radius,
-            AntPalette::alpha(timePickerBorderColor(picker), 0.16), token.controlOutlineWidth);
-    }
-
-    // Border and background
-    if (picker->variant() != Ant::Variant::Borderless &&
-        picker->variant() != Ant::Variant::Underlined)
-    {
-        const bool filled = picker->variant() == Ant::Variant::Filled;
-        const QPen framePen = filled && !focused
-            ? Qt::NoPen
-            : QPen(timePickerBorderColor(picker), token.lineWidth);
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(),
-            framePen,
-            timePickerBackgroundColor(picker), m.radius, m.radius);
-    }
-    else
-    {
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(), Qt::NoPen,
-            timePickerBackgroundColor(picker), m.radius, m.radius);
-        if (picker->variant() == Ant::Variant::Underlined)
-        {
-            painter->setPen(QPen(timePickerBorderColor(picker), focused ? 2 : token.lineWidth));
-            painter->drawLine(QPointF(control.left(), control.bottom() - 0.5),
-                             QPointF(control.right(), control.bottom() - 0.5));
-        }
-    }
+    AntPickerStyle::draw(painter, control, picker->m_frameTransition, picker->size(),
+        picker->status(), picker->variant(), picker->isEnabled(), picker->isHoveredState(), focused,
+        AntPickerStyle::Family::Input);
 
     // Text
     const QFont f = AntStyleBase::withPixelSize(painter->font(), m.fontSize);
@@ -214,12 +96,12 @@ void AntTimePickerStyle::drawTimePicker(const QStyleOption* option, QPainter* pa
         const QString endText = picker->endTime().isValid()
             ? picker->endTime().toString(picker->displayFormat())
             : QStringLiteral("End time");
-        QColor startColor = picker->startTime().isValid() ? token.colorText : token.colorTextPlaceholder;
-        QColor endColor = picker->endTime().isValid() ? token.colorText : token.colorTextPlaceholder;
+        QColor startColor = picker->startTime().isValid() ? token.colorText : AntFieldStyle::mutedText();
+        QColor endColor = picker->endTime().isValid() ? token.colorText : AntFieldStyle::mutedText();
         if (!picker->isEnabled())
         {
-            startColor = token.colorTextDisabled;
-            endColor = token.colorTextDisabled;
+            startColor = AntFieldStyle::mutedText();
+            endColor = AntFieldStyle::mutedText();
         }
 
         painter->setPen(startColor);
@@ -236,47 +118,25 @@ void AntTimePickerStyle::drawTimePicker(const QStyleOption* option, QPainter* pa
     else
     {
         const QString text = picker->hasSelectedTime() ? picker->timeString() : picker->placeholderText();
-        QColor textColor = picker->hasSelectedTime() ? token.colorText : token.colorTextPlaceholder;
+        QColor textColor = picker->hasSelectedTime() ? token.colorText : AntFieldStyle::mutedText();
         if (!picker->isEnabled())
         {
-            textColor = token.colorTextDisabled;
+            textColor = AntFieldStyle::mutedText();
         }
         painter->setPen(textColor);
         painter->drawText(control.adjusted(m.paddingX, 0, -(m.iconWidth + m.paddingX), 0),
                          Qt::AlignVCenter | Qt::AlignLeft, text);
     }
 
-    // Icon area
-    const QRectF icon = timePickerIconRect(picker);
-    if (timePickerCanClear(picker))
-    {
-        const QPointF center = icon.center();
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(token.colorTextTertiary);
-        painter->drawEllipse(center, 5, 5);
-        painter->setPen(QPen(token.colorBgContainer, 1.3, Qt::SolidLine, Qt::RoundCap));
-        painter->drawLine(center + QPointF(-2.2, -2.2), center + QPointF(2.2, 2.2));
-        painter->drawLine(center + QPointF(2.2, -2.2), center + QPointF(-2.2, 2.2));
-    }
+    const QRectF icon = picker->iconRect(m);
+    if (picker->canClear())
+        AntPickerStyle::icon(*painter, Ant::IconType::CloseCircle, icon, AntFieldStyle::mutedText());
     else
     {
-        QColor iconColor = token.colorTextDisabled;
-        if (picker->isEnabled() && picker->status() == Ant::Status::Error)
-        {
-            iconColor = token.colorError;
-        }
-        else if (picker->isEnabled() && picker->status() == Ant::Status::Warning)
-        {
-            iconColor = token.colorWarning;
-        }
-        const qreal iconSize = picker->pickerSize() == Ant::Size::Small ? 12.0 : 14.0;
-        painter->setPen(QPen(iconColor, 1.2, Qt::SolidLine, Qt::RoundCap));
-        painter->setBrush(Qt::NoBrush);
-        const QPointF center = icon.center();
-        painter->drawEllipse(center, iconSize / 2.0, iconSize / 2.0);
-        painter->drawLine(center, center + QPointF(0, -iconSize * 0.32));
-        painter->drawLine(center, center + QPointF(iconSize * 0.32, iconSize * 0.18));
+        const auto status = picker->isEnabled() ? picker->status() : Ant::Status::Normal;
+        const QColor color = status == Ant::Status::Error ? token.colorError
+            : status == Ant::Status::Warning ? token.colorWarning : AntFieldStyle::mutedText();
+        AntPickerStyle::icon(*painter, Ant::IconType::ClockCircle, icon, color);
     }
-
     painter->restore();
 }

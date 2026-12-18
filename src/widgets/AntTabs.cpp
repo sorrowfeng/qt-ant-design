@@ -1,6 +1,10 @@
 #include "AntTabs.h"
+#include "AntDropdown.h"
 
 #include <QEvent>
+#include <QFocusEvent>
+#include <QPointer>
+#include <QWheelEvent>
 #include <QEasingCurve>
 #include <QKeyEvent>
 #include <QLayout>
@@ -17,6 +21,9 @@
 
 #include "../styles/AntTabsStyle.h"
 #include "core/AntTheme.h"
+#include "core/AntCompat.h"
+#include "core/AntStyleBase.h"
+#include "styles/AntIconSvgRenderer.h"
 
 namespace
 {
@@ -89,7 +96,7 @@ AntTabs::AntTabs(QWidget* parent)
     m_stack->setAutoFillBackground(false);
 
     m_indicatorAnimation = new QPropertyAnimation(this, "indicatorRect", this);
-    m_indicatorAnimation->setDuration(220);
+    m_indicatorAnimation->setDuration(300);
     m_indicatorAnimation->setEasingCurve(QEasingCurve::OutCubic);
     connect(antTheme, &AntTheme::themeChanged, this, [this]() {
         invalidateTabLayoutCache();
@@ -197,6 +204,7 @@ void AntTabs::setHideAdd(bool hide)
     }
     m_hideAdd = hide;
     invalidateTabLayoutCache();
+    syncIndicatorRect();
     update();
     Q_EMIT hideAddChanged(m_hideAdd);
 }
@@ -300,16 +308,22 @@ void AntTabs::removeTab(const QString& key)
         return;
     }
 
+    const bool removedActive = m_activeKey == key;
     QWidget* page = m_tabs.at(index).page;
     m_stack->removeWidget(page);
     if (page)
     {
         page->deleteLater();
     }
+    m_hoveredIndex = -1;
+    m_hoveredCloseIndex = -1;
+    m_addHovered = false;
     m_tabs.removeAt(index);
+    if (m_focusedKey == key)
+        m_focusedKey.clear();
     invalidateTabLayoutCache();
 
-    if (m_activeKey == key)
+    if (removedActive)
     {
         m_activeKey.clear();
         const int tabCount = static_cast<int>(m_tabs.size());
@@ -336,10 +350,27 @@ void AntTabs::removeTab(const QString& key)
     updateStackGeometry();
     syncIndicatorRect();
     update();
+    if (removedActive && m_activeKey.isEmpty())
+    {
+        Q_EMIT activeKeyChanged(m_activeKey);
+        Q_EMIT currentChanged(-1);
+    }
 }
 
 void AntTabs::clearTabs()
 {
+    const bool hadActive = !m_activeKey.isEmpty();
+    m_focusedKey.clear();
+    m_pressedKey.clear();
+    m_scrollOffset = 0;
+    if (m_overflow)
+    {
+        m_overflow->setOpen(false);
+        m_more->hide();
+    }
+    m_hoveredIndex = -1;
+    m_hoveredCloseIndex = -1;
+    m_addHovered = false;
     while (!m_tabs.isEmpty())
     {
         QWidget* page = m_tabs.takeLast().page;
@@ -356,7 +387,11 @@ void AntTabs::clearTabs()
     invalidateTabLayoutCache();
     updateStackGeometry();
     update();
-    Q_EMIT activeKeyChanged(m_activeKey);
+    if (hadActive)
+    {
+        Q_EMIT activeKeyChanged(m_activeKey);
+        Q_EMIT currentChanged(-1);
+    }
 }
 
 void AntTabs::setTabText(const QString& key, const QString& label)
@@ -382,6 +417,8 @@ void AntTabs::setTabEnabled(const QString& key, bool enabled)
 
     const bool wasActive = m_activeKey == key;
     m_tabs[index].disabled = !enabled;
+    if (!enabled && m_focusedKey == key)
+        m_focusedKey.clear();
     bool stateUpdatedByActiveChange = false;
 
     if (!enabled && wasActive)
@@ -423,43 +460,105 @@ void AntTabs::paintEvent(QPaintEvent* event)
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
     const auto& token = antTheme->tokens();
-    painter.fillRect(rect(), token.colorBgContainer);
 
     const QRect bar = tabBarRect();
-    painter.save();
-    painter.setPen(QPen(token.colorSplit, token.lineWidth));
     if (isHorizontal())
     {
         const int y = m_tabPlacement == Ant::TabsPlacement::Top ? bar.bottom() : bar.top();
-        painter.drawLine(QPoint(bar.left(), y), QPoint(bar.right(), y));
+        painter.fillRect(QRect(bar.left(), y, bar.width(), token.lineWidth), token.colorBorderSecondary);
     }
     else
     {
         const int x = m_tabPlacement == Ant::TabsPlacement::Left ? bar.right() : bar.left();
-        painter.drawLine(QPoint(x, bar.top()), QPoint(x, bar.bottom()));
+        painter.fillRect(QRect(x, bar.top(), token.lineWidth, bar.height()), token.colorBorderSecondary);
     }
-    painter.restore();
 
-    painter.save();
-    painter.setClipRect(bar.adjusted(-2, -2, 2, 2));
     const auto layouts = tabLayouts();
     const int active = activeIndex();
+    painter.save();
+    painter.setClipRect(m_tabViewport);
     for (int i = 0; i < m_tabs.size(); ++i)
     {
-        drawTab(painter, m_tabs.at(i), layouts.at(i), i == active, i == m_hoveredIndex);
+        const auto& layout = layouts.at(i);
+        if (!layout.tabRect.intersects(m_tabViewport))
+            continue;
+        const auto& item = m_tabs.at(i);
+        drawTab(painter, item, layout, i == active, i == m_hoveredIndex);
+        if (item.key == m_focusedKey && !item.disabled)
+        {
+            const int margin = AntStyleBase::focusPaddingFor();
+            QRect focus = layout.tabRect.adjusted(margin, margin, -margin, -margin);
+            if (m_tabsType == Ant::TabsType::Line)
+                focus.setHeight(qMin(focus.height(), qRound(tabFontSize() * token.lineHeight)));
+            focus.moveCenter(layout.tabRect.center());
+            AntStyleBase::drawButtonFocusOutline(&painter, focus, token.borderRadiusXS);
+        }
     }
     if (m_tabsType == Ant::TabsType::Line && !m_indicatorRect.isNull())
-    {
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(token.colorPrimary);
-        painter.drawRoundedRect(m_indicatorRect, 1.0, 1.0);
-    }
-    const QRect addRect = addButtonRect();
-    if (!addRect.isNull())
-    {
-        drawAddButton(painter, addRect);
-    }
+        painter.fillRect(m_indicatorRect, token.colorPrimary);
     painter.restore();
+
+    if (!m_cachedAddButtonRect.isNull())
+        drawAddButton(painter, m_cachedAddButtonRect);
+    if (!m_moreRect.isEmpty())
+    {
+        QRect icon(0, 0, token.fontSize, token.fontSize);
+        icon.moveCenter(m_moreRect.center());
+        if (!AntIconSvgRenderer::drawIcon(painter, QStringLiteral("EllipsisOutlined"), icon, token.colorText))
+        {
+            painter.setPen(token.colorText);
+            painter.drawText(m_moreRect, Qt::AlignCenter, QStringLiteral("…"));
+        }
+    }
+}
+
+void AntTabs::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    syncIndicatorRect();
+}
+
+void AntTabs::focusInEvent(QFocusEvent* event)
+{
+    QWidget::focusInEvent(event);
+    if (event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason)
+    {
+        m_focusedKey = m_activeKey;
+        syncIndicatorRect();
+        update(tabBarRect());
+    }
+}
+
+void AntTabs::focusOutEvent(QFocusEvent* event)
+{
+    m_focusedKey.clear();
+    m_pressedKey.clear();
+    m_addPressed = false;
+    update(tabBarRect());
+    QWidget::focusOutEvent(event);
+}
+
+void AntTabs::wheelEvent(QWheelEvent* event)
+{
+    (void)tabLayouts();
+    if (!m_maxScroll || !tabBarRect().contains(antEventPositionPoint(event)))
+        return QWidget::wheelEvent(event);
+    const bool pixels = !event->pixelDelta().isNull();
+    const QPoint delta = pixels ? event->pixelDelta() : event->angleDelta();
+    int distance = qAbs(delta.x()) > qAbs(delta.y()) ? delta.x() : delta.y();
+    if (!pixels)
+        distance = qRound(distance * tabBarExtent() / 120.0);
+    const int next = qBound(0, m_scrollOffset - distance, m_maxScroll);
+    if (next == m_scrollOffset)
+        return QWidget::wheelEvent(event);
+    event->accept();
+    m_scrollOffset = next;
+    m_hoveredIndex = m_hoveredCloseIndex = -1;
+    invalidateTabLayoutCache();
+    m_indicatorAnimation->stop();
+    setIndicatorRect(targetIndicatorRect(activeIndex()));
+    syncOverflow();
+    update(tabBarRect());
 }
 
 void AntTabs::resizeEvent(QResizeEvent* event)
@@ -496,6 +595,8 @@ void AntTabs::mouseMoveEvent(QMouseEvent* event)
     const int hovered = tabAt(event->pos());
     const int closeHovered = closeAt(event->pos());
     const bool addHovered = addButtonRect().contains(event->pos());
+    setCursor(hovered >= 0 && m_tabs.at(hovered).disabled ? Qt::ForbiddenCursor
+              : (hovered >= 0 || addHovered) ? Qt::PointingHandCursor : Qt::ArrowCursor);
     if (m_hoveredIndex != hovered || m_hoveredCloseIndex != closeHovered || m_addHovered != addHovered)
     {
         const int previousHovered = m_hoveredIndex;
@@ -513,37 +614,99 @@ void AntTabs::mouseMoveEvent(QMouseEvent* event)
     QWidget::mouseMoveEvent(event);
 }
 
+void AntTabs::activateTab(int index)
+{
+    if (index < 0 || index >= m_tabs.size() || m_tabs.at(index).disabled)
+        return;
+    const QString key = m_tabs.at(index).key;
+    QPointer<AntTabs> guard(this);
+    Q_EMIT tabClicked(key);
+    if (guard)
+        setActiveKey(key);
+}
+
+void AntTabs::closeTab(int index)
+{
+    if (m_tabsType != Ant::TabsType::EditableCard || index < 0 || index >= m_tabs.size() ||
+        m_tabs.at(index).disabled || !m_tabs.at(index).closable)
+        return;
+    const QString key = m_tabs.at(index).key;
+    const bool keyboard = m_focusedKey == key;
+    QPointer<AntTabs> guard(this);
+    Q_EMIT tabCloseRequested(key);
+    if (!guard)
+        return;
+    removeTab(key);
+    if (guard && keyboard)
+    {
+        int next = index;
+        while (next < m_tabs.size() && m_tabs.at(next).disabled)
+            ++next;
+        if (next >= m_tabs.size())
+        {
+            next = static_cast<int>(m_tabs.size()) - 1;
+            while (next >= 0 && m_tabs.at(next).disabled)
+                --next;
+        }
+        if (next >= 0)
+            m_focusedKey = m_tabs.at(next).key;
+        syncIndicatorRect();
+        update(tabBarRect());
+    }
+}
+
 void AntTabs::mousePressEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton)
+    const int index = tabAt(event->pos());
+    if (event->button() == Qt::MiddleButton && index >= 0)
     {
-        if (addButtonRect().contains(event->pos()))
+        event->accept();
+        closeTab(index);
+        return;
+    }
+    if (event->button() == Qt::LeftButton && tabBarRect().contains(event->pos()))
+    {
+        event->accept();
+        m_focusedKey.clear();
+        update(tabBarRect());
+        m_pressedKey.clear();
+        m_addPressed = addButtonRect().contains(event->pos());
+        if (m_moreRect.contains(event->pos()) && m_overflow)
         {
-            Q_EMIT tabAddRequested();
-            event->accept();
+            m_overflow->setOpen(true);
             return;
         }
-
-        const int closeIndex = closeAt(event->pos());
-        if (closeIndex >= 0)
-        {
-            const QString key = m_tabs.at(closeIndex).key;
-            Q_EMIT tabCloseRequested(key);
-            removeTab(key);
-            event->accept();
-            return;
-        }
-
-        const int index = tabAt(event->pos());
         if (index >= 0 && !m_tabs.at(index).disabled)
         {
-            Q_EMIT tabClicked(m_tabs.at(index).key);
-            setActiveIndex(index);
-            event->accept();
-            return;
+            m_pressedKey = m_tabs.at(index).key;
+            m_closePressed = closeAt(event->pos()) == index;
         }
+        return;
     }
     QWidget::mousePressEvent(event);
+}
+
+void AntTabs::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (event->button() != Qt::LeftButton)
+        return QWidget::mouseReleaseEvent(event);
+    event->accept();
+    const bool add = m_addPressed;
+    m_addPressed = false;
+    const QString pressed = m_pressedKey;
+    m_pressedKey.clear();
+    if (add && addButtonRect().contains(event->pos()))
+    {
+        Q_EMIT tabAddRequested();
+        return;
+    }
+    const int index = tabAt(event->pos());
+    if (index < 0 || pressed != m_tabs.at(index).key || m_closePressed != (closeAt(event->pos()) == index))
+        return;
+    if (m_closePressed)
+        closeTab(index);
+    else
+        activateTab(index);
 }
 
 void AntTabs::leaveEvent(QEvent* event)
@@ -561,28 +724,49 @@ void AntTabs::leaveEvent(QEvent* event)
 void AntTabs::keyPressEvent(QKeyEvent* event)
 {
     if (m_tabs.isEmpty())
+        return QWidget::keyPressEvent(event);
+
+    const int key = event->key();
+    int index = indexOfKey(m_focusedKey.isEmpty() ? m_activeKey : m_focusedKey);
+    if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space)
     {
-        QWidget::keyPressEvent(event);
+        event->accept();
+        if (!event->isAutoRepeat())
+            activateTab(index);
         return;
     }
-
-    const bool nextKey = event->key() == Qt::Key_Right || event->key() == Qt::Key_Down;
-    const bool prevKey = event->key() == Qt::Key_Left || event->key() == Qt::Key_Up;
-    if (nextKey || prevKey)
+    if ((key == Qt::Key_Backspace || key == Qt::Key_Delete) && m_tabsType == Ant::TabsType::EditableCard)
     {
-        int index = activeIndex();
-        for (int step = 0; step < m_tabs.size(); ++step)
+        event->accept();
+        if (!event->isAutoRepeat())
+            closeTab(index);
+        return;
+    }
+    const bool home = key == Qt::Key_Home;
+    const bool end = key == Qt::Key_End;
+    const bool next = isHorizontal() ? key == Qt::Key_Right : key == Qt::Key_Down;
+    const bool prev = isHorizontal() ? key == Qt::Key_Left : key == Qt::Key_Up;
+    if (!home && !end && !next && !prev)
+        return QWidget::keyPressEvent(event);
+
+    event->accept();
+    int offset = next || home ? 1 : -1;
+    if (home || end)
+        index = home ? -1 : 0;
+    else if (isHorizontal() && isRightToLeft())
+        offset *= -1;
+    const int count = static_cast<int>(m_tabs.size());
+    for (int step = 0; step < count; ++step)
+    {
+        index = (index + offset + count) % count;
+        if (!m_tabs.at(index).disabled)
         {
-            index = (index + (nextKey ? 1 : -1) + m_tabs.size()) % m_tabs.size();
-            if (!m_tabs.at(index).disabled)
-            {
-                setActiveIndex(index);
-                event->accept();
-                return;
-            }
+            m_focusedKey = m_tabs.at(index).key;
+            syncIndicatorRect();
+            update(tabBarRect());
+            return;
         }
     }
-    QWidget::keyPressEvent(event);
 }
 
 int AntTabs::indexOfKey(const QString& key) const
@@ -650,17 +834,18 @@ QRect AntTabs::tabBarRect() const
 QRect AntTabs::pageRect() const
 {
     const int extent = tabBarExtent();
+    const auto& token = antTheme->tokens();
     switch (m_tabPlacement)
     {
     case Ant::TabsPlacement::Bottom:
-        return rect().adjusted(0, 0, 0, -extent);
+        return rect().adjusted(0, 0, 0, -extent - token.margin);
     case Ant::TabsPlacement::Left:
-        return rect().adjusted(extent + 70, 0, 0, 0);
+        return rect().adjusted(extent + 70 + token.paddingLG, 0, 0, 0);
     case Ant::TabsPlacement::Right:
-        return rect().adjusted(0, 0, -extent - 70, 0);
+        return rect().adjusted(0, 0, -extent - 70 - token.paddingLG, 0);
     case Ant::TabsPlacement::Top:
     default:
-        return rect().adjusted(0, extent, 0, 0);
+        return rect().adjusted(0, extent + token.margin, 0, 0);
     }
 }
 
@@ -690,14 +875,6 @@ QVector<AntTabs::TabLayoutItem> AntTabs::tabLayouts() const
         }
         else
         {
-            if (m_tabPlacement == Ant::TabsPlacement::Bottom)
-            {
-                paintedTab.adjust(0, 0, 0, -4);
-            }
-            else
-            {
-                paintedTab.adjust(0, 4, 0, 0);
-            }
             layout.cardPath = cardTabPath(QRectF(paintedTab).adjusted(0.5, 0.5, -0.5, 0.0),
                                           m_tabPlacement,
                                           token.borderRadiusLG);
@@ -747,7 +924,7 @@ QVector<AntTabs::TabLayoutItem> AntTabs::tabLayouts() const
     else
     {
         int y = bar.top();
-        const int gap = m_tabsType == Ant::TabsType::Line ? token.marginXS : 2;
+        const int gap = m_tabsType == Ant::TabsType::Line ? token.margin : 2;
         const int tabWidth = bar.width();
         for (const auto& item : m_tabs)
         {
@@ -773,6 +950,59 @@ QVector<AntTabs::TabLayoutItem> AntTabs::tabLayouts() const
         }
     }
 
+    // Keep the add button and the hidden-tab menu pinned while tabs scroll.
+    const bool horizontal = isHorizontal();
+    const bool rtl = horizontal && isRightToLeft();
+    const auto extent = [horizontal](const QRect& r) { return horizontal ? r.width() : r.height(); };
+    const QRect last = layouts.isEmpty() ? QRect() : layouts.last().tabRect;
+    const int total = horizontal ? last.right() + 1 : last.bottom() + 1;
+    m_moreRect = {};
+    m_tabViewport = bar;
+    m_maxScroll = 0;
+    if (total > extent(bar) || (!addRect.isEmpty() && !bar.contains(addRect)))
+    {
+        const int add = addRect.isEmpty() ? 0 : extent(addRect);
+        const int more = qMin(token.controlHeight, qMax(0, extent(bar) - add));
+        if (horizontal)
+        {
+            if (add)
+                addRect.moveRight(bar.right());
+            m_moreRect = QRect(bar.right() + 1 - add - more, bar.top(), more, bar.height());
+            m_tabViewport.setRight(m_moreRect.left() - 1);
+        }
+        else
+        {
+            if (add)
+                addRect.moveBottom(bar.bottom());
+            m_moreRect = QRect(bar.left(), bar.bottom() + 1 - add - more, bar.width(), more);
+            m_tabViewport.setBottom(m_moreRect.top() - 1);
+        }
+        m_maxScroll = qMax(0, total - extent(m_tabViewport));
+    }
+    m_scrollOffset = qBound(0, m_scrollOffset, m_maxScroll);
+    if (rtl)
+    {
+        m_moreRect = QStyle::visualRect(layoutDirection(), bar, m_moreRect);
+        m_tabViewport = QStyle::visualRect(layoutDirection(), bar, m_tabViewport);
+        addRect = QStyle::visualRect(layoutDirection(), bar, addRect);
+    }
+    if (m_scrollOffset || rtl)
+    {
+        const QPoint delta = horizontal ? QPoint(-m_scrollOffset, 0) : QPoint(0, -m_scrollOffset);
+        for (auto& layout : layouts)
+        {
+            auto move = [&](const QRect& r) {
+                return r.isEmpty() ? QRect() : QStyle::visualRect(horizontal ? layoutDirection() : Qt::LeftToRight,
+                                                                  bar, r.translated(delta));
+            };
+            const QRect target = move(layout.tabRect);
+            layout.cardPath.translate(target.topLeft() - layout.tabRect.topLeft());
+            layout.tabRect = target;
+            layout.textRect = move(layout.textRect);
+            layout.iconRect = move(layout.iconRect);
+            layout.closeRect = move(layout.closeRect);
+        }
+    }
     m_cachedTabLayouts = layouts;
     m_cachedAddButtonRect = addRect;
     m_tabLayoutCacheRevision = m_tabLayoutRevision;
@@ -798,6 +1028,8 @@ QRect AntTabs::closeRect(const QRect& tabRect) const
 int AntTabs::tabAt(const QPoint& pos) const
 {
     const auto layouts = tabLayouts();
+    if (!m_tabViewport.contains(pos))
+        return -1;
     for (int i = 0; i < layouts.size(); ++i)
     {
         if (layouts.at(i).tabRect.contains(pos))
@@ -815,9 +1047,11 @@ int AntTabs::closeAt(const QPoint& pos) const
         return -1;
     }
     const auto layouts = tabLayouts();
+    if (!m_tabViewport.contains(pos))
+        return -1;
     for (int i = 0; i < layouts.size(); ++i)
     {
-        if (m_tabs.at(i).closable && layouts.at(i).closeRect.contains(pos))
+        if (!m_tabs.at(i).disabled && m_tabs.at(i).closable && layouts.at(i).closeRect.contains(pos))
         {
             return i;
         }
@@ -849,12 +1083,12 @@ int AntTabs::tabBarExtent() const
     switch (m_size)
     {
     case Ant::Size::Large:
-        return 56;
+        return qRound(token.fontSizeLG * 1.5) + token.padding * 2;
     case Ant::Size::Small:
-        return 38;
+        return qRound(token.fontSize * token.lineHeight) + token.paddingXS * 2;
     case Ant::Size::Middle:
     default:
-        return 46;
+        return qRound(token.fontSize * token.lineHeight) + token.paddingSM * 2;
     }
 }
 
@@ -917,7 +1151,7 @@ QColor AntTabs::tabTextColor(const AntTabItem& item, bool active, bool hovered) 
     {
         return token.colorPrimaryHover;
     }
-    return token.colorTextSecondary;
+    return token.colorText;
 }
 
 QColor AntTabs::tabBackgroundColor(bool active, bool hovered) const
@@ -933,7 +1167,7 @@ QColor AntTabs::tabBackgroundColor(bool active, bool hovered) const
     {
         return token.colorBgContainer;
     }
-    return hovered ? token.colorFillQuaternary : token.colorFillTertiary;
+    return token.colorFillQuaternary;
 }
 
 QRectF AntTabs::targetIndicatorRect(int index) const
@@ -1045,8 +1279,74 @@ void AntTabs::updateTabStateRegion(int oldIndex, int newIndex)
     update(dirty);
 }
 
+void AntTabs::ensureVisible(int index)
+{
+    const auto layouts = tabLayouts();
+    if (!m_maxScroll || index < 0 || index >= layouts.size())
+        return;
+    const auto& tab = layouts.at(index).tabRect;
+    const bool horizontal = isHorizontal();
+    const bool rtl = horizontal && isRightToLeft();
+    const int offset = horizontal ? (rtl ? m_tabViewport.right() - tab.right() : tab.left() - m_tabViewport.left())
+                                  : tab.top() - m_tabViewport.top();
+    const int length = horizontal ? tab.width() : tab.height();
+    const int span = horizontal ? m_tabViewport.width() : m_tabViewport.height();
+    const int adjustment = offset < 0 || length > span ? offset : qMax(0, offset + length - span);
+    const int next = qBound(0, m_scrollOffset + adjustment, m_maxScroll);
+    if (next != m_scrollOffset)
+    {
+        m_scrollOffset = next;
+        m_hoveredIndex = m_hoveredCloseIndex = -1;
+        invalidateTabLayoutCache();
+        update(tabBarRect());
+    }
+}
+
+void AntTabs::syncOverflow()
+{
+    if (!isVisible())
+        return;
+    const auto layouts = tabLayouts();
+    if (m_moreRect.isEmpty())
+    {
+        if (m_overflow)
+        {
+            m_overflow->setOpen(false);
+            m_more->hide();
+        }
+        return;
+    }
+    if (!m_more)
+    {
+        m_more = new QWidget(this);
+        m_more->setObjectName(QStringLiteral("ant-tabs-more"));
+        m_more->setCursor(Qt::PointingHandCursor);
+        m_overflow = new AntDropdown(this);
+        m_overflow->hide();
+        m_overflow->setTarget(m_more);
+        m_overflow->setPlacement(Ant::Placement::BottomRight);
+        connect(m_overflow, &AntDropdown::itemTriggered, this, [this](const QString& key) {
+            activateTab(indexOfKey(key));
+        }, Qt::QueuedConnection);
+    }
+    m_more->setGeometry(m_moreRect);
+    m_more->show();
+    m_more->raise();
+    m_overflow->clearItems();
+    for (int i = 0; i < layouts.size(); ++i)
+    {
+        if (!m_tabViewport.contains(layouts.at(i).tabRect))
+        {
+            const auto& item = m_tabs.at(i);
+            m_overflow->addItem(item.key, item.label, item.iconText, item.disabled);
+        }
+    }
+}
+
 void AntTabs::syncIndicatorRect()
 {
+    ensureVisible(m_focusedKey.isEmpty() ? activeIndex() : indexOfKey(m_focusedKey));
+    syncOverflow();
     const QRectF target = targetIndicatorRect(activeIndex());
     m_indicatorAnimation->stop();
     m_indicatorReady = !target.isNull();
@@ -1082,8 +1382,13 @@ void AntTabs::setActiveIndex(int index)
         return;
     }
     const QString key = m_tabs.at(index).key;
+    if (!m_focusedKey.isEmpty())
+        m_focusedKey = key;
+    ensureVisible(index);
+    syncOverflow();
     if (m_activeKey == key)
     {
+        syncIndicatorRect();
         return;
     }
     const int previousIndex = activeIndex();
@@ -1092,15 +1397,17 @@ void AntTabs::setActiveIndex(int index)
     m_stack->setCurrentWidget(m_tabs.at(index).page);
     animateIndicator(previousIndicator, targetIndicatorRect(index));
     updateTabStateRegion(previousIndex, index);
-    Q_EMIT activeKeyChanged(m_activeKey);
-    Q_EMIT currentChanged(index);
+    QPointer<AntTabs> guard(this);
+    Q_EMIT activeKeyChanged(key);
+    if (guard && activeIndex() == index)
+        Q_EMIT currentChanged(index);
 }
 
 void AntTabs::updateStackGeometry()
 {
     if (m_stack)
     {
-        const QRect target = pageRect().adjusted(0, 8, 0, 0);
+        const QRect target = pageRect();
         if (m_stack->geometry() != target)
         {
             m_stack->setGeometry(target);
@@ -1130,24 +1437,34 @@ void AntTabs::drawTab(QPainter& painter, const AntTabItem& item, const TabLayout
 
     QFont textFont = painter.font();
     textFont.setPixelSize(tabFontSize());
-    textFont.setWeight(active && m_tabsType != Ant::TabsType::Line ? QFont::DemiBold : QFont::Normal);
+    textFont.setWeight(QFont::Normal);
     painter.setFont(textFont);
     painter.setPen(tabTextColor(item, active, hovered));
 
     QRect textRect = layout.textRect;
     if (!item.iconText.isEmpty())
     {
-        painter.drawText(layout.iconRect, Qt::AlignCenter, item.iconText.left(2));
+        QRect icon(0, 0, tabFontSize(), tabFontSize());
+        icon.moveCenter(layout.iconRect.center());
+        if (!AntIconSvgRenderer::drawIcon(painter, item.iconText, icon, painter.pen().color()))
+            painter.drawText(layout.iconRect, Qt::AlignCenter, item.iconText.left(2));
     }
     painter.drawText(textRect, Qt::AlignCenter | Qt::TextSingleLine, item.label);
 
-    if (m_tabsType == Ant::TabsType::EditableCard && item.closable)
+    if (m_tabsType == Ant::TabsType::EditableCard && item.closable && !item.disabled)
     {
         const QRect close = layout.closeRect;
         painter.setPen(Qt::NoPen);
-        painter.setBrush(m_hoveredCloseIndex >= 0 && m_tabs.at(m_hoveredCloseIndex).key == item.key ? token.colorFillTertiary : Qt::transparent);
+        const bool closeHovered = m_hoveredCloseIndex >= 0 && m_hoveredCloseIndex < m_tabs.size()
+            && m_tabs.at(m_hoveredCloseIndex).key == item.key;
+        painter.setBrush(closeHovered ? token.colorFillTertiary : Qt::transparent);
         painter.drawRoundedRect(close, token.borderRadiusSM, token.borderRadiusSM);
-        painter.setPen(QPen(item.disabled ? token.colorTextDisabled : token.colorTextTertiary, 1.4, Qt::SolidLine, Qt::RoundCap));
+        QRect icon(0, 0, token.fontSizeSM, token.fontSizeSM);
+        icon.moveCenter(close.center());
+        const QColor color = closeHovered ? token.colorText : token.colorTextTertiary;
+        if (AntIconSvgRenderer::drawIcon(painter, QStringLiteral("CloseOutlined"), icon, color))
+            return;
+        painter.setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap));
         const QPoint c = close.center();
         painter.drawLine(QPoint(c.x() - 4, c.y() - 4), QPoint(c.x() + 4, c.y() + 4));
         painter.drawLine(QPoint(c.x() + 4, c.y() - 4), QPoint(c.x() - 4, c.y() + 4));

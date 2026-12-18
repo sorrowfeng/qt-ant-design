@@ -2,6 +2,10 @@
 
 #include <QApplication>
 #include <QFrame>
+#include <QKeyEvent>
+#include <QWheelEvent>
+#include "styles/AntPopupShadow_p.h"
+#include "styles/AntPickerStyle_p.h"
 #include <QHideEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -31,6 +35,7 @@ struct ColumnState
     const QVector<AntCascaderOption>* options = nullptr;
     int highlightedIndex = -1;
     int selectedIndex = -1;
+    int offset = 0;
 };
 
 struct CascaderPopupMetrics
@@ -96,6 +101,7 @@ public:
                 }
             }
 
+            col.offset = qMax(0, col.selectedIndex - kMaxVisibleItems + 1);
             m_columns.push_back(col);
 
             if (depth < valPath.size() && col.selectedIndex >= 0)
@@ -143,33 +149,8 @@ public:
         const int popupHeight = std::max(kMinPopupPanelHeight, maxItemsInAnyCol * optionHeight + kPopupVPadding * 2)
             + kPopupShadowMargin * 2;
 
-        QPoint globalPos = m_owner->mapToGlobal(QPoint(-kPopupShadowMargin,
-                                                       m_owner->height() + 4 - kPopupShadowMargin));
-
-        QScreen* screen = QApplication::screenAt(globalPos);
-        if (!screen)
-        {
-            screen = QApplication::primaryScreen();
-        }
-        QRect screenGeom = screen->availableGeometry();
-
-        if (globalPos.x() + popupWidth > screenGeom.right())
-        {
-            globalPos.setX(screenGeom.right() - popupWidth - 4);
-        }
-        if (globalPos.x() < screenGeom.left())
-        {
-            globalPos.setX(screenGeom.left() + 4);
-        }
-        if (globalPos.y() + popupHeight > screenGeom.bottom())
-        {
-            globalPos.setY(m_owner->mapToGlobal(QPoint(0, -popupHeight + kPopupShadowMargin - 4)).y());
-        }
-        if (globalPos.y() < screenGeom.top())
-        {
-            globalPos.setY(screenGeom.top() + 4);
-        }
-
+        const QPoint globalPos = AntPickerStyle::popupPosition(m_owner, QSize(popupWidth, popupHeight),
+            kPopupShadowMargin, kPopupVPadding);
         const QRect target(globalPos.x(), globalPos.y(), popupWidth, popupHeight);
         if (geometry() == target)
         {
@@ -180,6 +161,8 @@ public:
 
         ++m_owner->m_popupGeometryApplyCount;
         m_owner->syncCascaderPerfCounters();
+        if (isVisible() && !AntPopupMotion::isClosing(this))
+            AntPopupMotion::stop(this);
         setGeometry(target);
     }
 
@@ -221,9 +204,109 @@ public:
         m_columnCacheValid = false;
         m_metricsCacheValid = false;
         m_builtValue.clear();
+        m_columns.clear();
+    }
+
+    bool navigate(int key)
+    {
+        if (key == Qt::Key_Escape)
+        {
+            m_owner->setOpen(false);
+            return true;
+        }
+        if (m_columns.isEmpty())
+            return false;
+        int column = m_hoveredColumn >= 0 && m_hoveredColumn < m_columns.size()
+            ? m_hoveredColumn : static_cast<int>(m_columns.size()) - 1;
+        if (key == Qt::Key_Left)
+        {
+            if (column > 0)
+            {
+                m_columns.resize(column);
+                m_columnCacheValid = false;
+                --column;
+                setHoveredCell(column, m_columns.at(column).selectedIndex);
+                updateSizeAndPosition();
+                update();
+            }
+            return true;
+        }
+        const auto& col = m_columns.at(column);
+        int row = col.highlightedIndex >= 0 ? col.highlightedIndex : col.selectedIndex;
+        if (key == Qt::Key_Right || key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space)
+        {
+            if (row < 0 || row >= col.options->size())
+                return navigate(Qt::Key_Down);
+            const auto& item = col.options->at(row);
+            if (item.disabled)
+                return true;
+            const bool leaf = item.children.isEmpty();
+            if (leaf && key == Qt::Key_Right)
+                return true;
+            handleColumnClick(column, row, false);
+            if (!leaf)
+            {
+                setHoveredCell(-1, -1);
+                navigate(Qt::Key_Down);
+            }
+            return true;
+        }
+        if (key != Qt::Key_Up && key != Qt::Key_Down && key != Qt::Key_Home && key != Qt::Key_End)
+            return false;
+        const int count = static_cast<int>(col.options->size());
+        const bool up = key == Qt::Key_Up || key == Qt::Key_End;
+        if (key == Qt::Key_Home || key == Qt::Key_End || row < 0)
+            row = up ? 0 : -1;
+        for (int n = 0; n < count; ++n)
+        {
+            row = (row + (up ? -1 : 1) + count) % count;
+            if (!col.options->at(row).disabled)
+            {
+                auto& offset = m_columns[column].offset;
+                const int next = qBound(qMax(0, row - kMaxVisibleItems + 1), offset, row);
+                if (offset != next)
+                {
+                    offset = next;
+                    update();
+                }
+                setHoveredCell(column, row);
+                break;
+            }
+        }
+        return true;
     }
 
 protected:
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if (navigate(event->key()))
+            event->accept();
+        else
+            QFrame::keyPressEvent(event);
+    }
+
+    void wheelEvent(QWheelEvent* event) override
+    {
+        const auto metrics = popupMetrics();
+        const auto point = antEventPosition(event).toPoint();
+        const int column = (point.x() - metrics.contentRect.left()) / kColumnWidth;
+        if (metrics.contentRect.contains(point) && column >= 0 && column < m_columns.size())
+        {
+            auto& col = m_columns[column];
+            const int maxOffset = qMax(0, static_cast<int>(col.options->size()) - kMaxVisibleItems);
+            const int delta = event->pixelDelta().isNull() ? event->angleDelta().y() : event->pixelDelta().y();
+            if (maxOffset && delta)
+            {
+                col.offset = qBound(0, col.offset + (delta < 0 ? 1 : -1), maxOffset);
+                setHoveredCell(-1, -1);
+                update();
+                event->accept();
+                return;
+            }
+        }
+        QFrame::wheelEvent(event);
+    }
+
     void paintEvent(QPaintEvent* event) override
     {
         Q_UNUSED(event)
@@ -234,9 +317,9 @@ protected:
 
         const CascaderPopupMetrics metrics = popupMetrics();
         QRect panelRect = metrics.panelRect;
-        antTheme->drawEffectShadow(&painter, panelRect, 10, token.borderRadiusLG, 0.55);
+        AntPopupShadow::draw(painter, rect(), kPopupShadowMargin);
 
-        painter.setPen(QPen(token.colorBorderSecondary, token.lineWidth));
+        painter.setPen(Qt::NoPen);
         painter.setBrush(token.colorBgElevated);
         painter.drawRoundedRect(panelRect, token.borderRadiusLG, token.borderRadiusLG);
 
@@ -260,10 +343,10 @@ protected:
                                  QPointF(colX - 0.5, contentRect.bottom()));
             }
 
-            for (int rowIdx = 0; rowIdx < col.options->size(); ++rowIdx)
+            for (int rowIdx = col.offset; rowIdx < col.options->size() && rowIdx < col.offset + kMaxVisibleItems; ++rowIdx)
             {
                 const AntCascaderOption& opt = col.options->at(rowIdx);
-                QRect itemRect(colX, contentRect.top() + rowIdx * metrics.optionHeight, kColumnWidth, metrics.optionHeight);
+                QRect itemRect(colX, contentRect.top() + (rowIdx - col.offset) * metrics.optionHeight, kColumnWidth, metrics.optionHeight);
 
                 bool isSelected = col.selectedIndex == rowIdx;
                 bool isHighlighted = col.highlightedIndex == rowIdx;
@@ -274,14 +357,13 @@ protected:
                 if (isSelected)
                 {
                     painter.setPen(Qt::NoPen);
-                    painter.setBrush(AntPalette::alpha(token.colorPrimary,
-                                                       antTheme->themeMode() == Ant::ThemeMode::Dark ? 0.24 : 0.12));
+                    painter.setBrush(token.colorPrimaryBg);
                     painter.drawRoundedRect(bgRect, token.borderRadiusSM, token.borderRadiusSM);
                 }
                 else if (isHighlighted && !isDisabled)
                 {
                     painter.setPen(Qt::NoPen);
-                    painter.setBrush(token.colorFillQuaternary);
+                    painter.setBrush(token.colorFillTertiary);
                     painter.drawRoundedRect(bgRect, token.borderRadiusSM, token.borderRadiusSM);
                 }
 
@@ -344,6 +426,7 @@ protected:
         }
 
         const ColumnState& col = m_columns.at(colIdx);
+        rowIdx += col.offset;
         if (!col.options || rowIdx < 0 || rowIdx >= col.options->size())
         {
             setHoveredCell(-1, -1);
@@ -387,6 +470,7 @@ protected:
         }
 
         const ColumnState& col = m_columns.at(colIdx);
+        rowIdx += col.offset;
         if (!col.options || rowIdx < 0 || rowIdx >= col.options->size())
         {
             return;
@@ -474,7 +558,7 @@ private:
         }
         const CascaderPopupMetrics metrics = popupMetrics();
         return QRect(metrics.contentRect.left() + colIdx * kColumnWidth,
-                     metrics.contentRect.top() + rowIdx * metrics.optionHeight,
+                     metrics.contentRect.top() + (rowIdx - col.offset) * metrics.optionHeight,
                      kColumnWidth,
                      metrics.optionHeight);
     }
@@ -493,7 +577,7 @@ private:
                      metrics.contentRect.height()).adjusted(-2, -2, 2, 2).intersected(rect());
     }
 
-    void handleColumnClick(int colIdx, int rowIdx)
+    void handleColumnClick(int colIdx, int rowIdx, bool commitParent = true)
     {
         if (colIdx < 0 || colIdx >= m_columns.size())
         {
@@ -521,8 +605,10 @@ private:
 
         if (opt.isLeaf || opt.children.isEmpty())
         {
-            m_owner->setValue(newPath);
-            m_owner->setOpen(false);
+            QPointer<AntCascader> owner(m_owner);
+            owner->setValue(newPath);
+            if (owner)
+                owner->setOpen(false);
         }
         else
         {
@@ -538,10 +624,7 @@ private:
             newCol.selectedIndex = -1;
             m_columns.push_back(newCol);
 
-            m_owner->m_value = newPath;
             m_columnCacheValid = false;
-            m_builtValue = m_owner->m_value;
-            emit m_owner->valueChanged(m_owner->m_value);
 
             updateSizeAndPosition();
             const QRect newTailDirty = columnsDirtyRect(colIdx);
@@ -558,6 +641,8 @@ private:
                 m_owner->syncCascaderPerfCounters();
                 update();
             }
+            if (commitParent)
+                m_owner->setValue(newPath);
         }
     }
 
@@ -585,7 +670,7 @@ private:
             return;
         }
 
-        handleColumnClick(colIdx, rowIdx);
+        handleColumnClick(colIdx, rowIdx, false);
     }
 
     AntCascader* m_owner = nullptr;

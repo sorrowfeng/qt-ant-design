@@ -1,15 +1,17 @@
 #include "AntButton.h"
 
+#include <QCursor>
 #include <QEvent>
 #include <QFocusEvent>
 #include <QHideEvent>
 #include <QMouseEvent>
-#include <QPointer>
+#include <QKeyEvent>
 #include <QShowEvent>
 #include <QStyleOptionButton>
 
 #include "../styles/AntButtonStyle.h"
 #include "core/AntThemeRefresh_p.h"
+#include "core/AntFocusRing_p.h"
 #include "core/AntTheme.h"
 #include "core/AntWave.h"
 
@@ -19,6 +21,8 @@ AntButton::AntButton(QWidget* parent)
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_Hover, true);
+    // macOS 原生焦点框会画在按钮文字外圈，与 Ant 只在键盘导航时显示的自绘焦点环冲突。
+    setAttribute(Qt::WA_MacShowFocusRect, false);
 
     auto* buttonStyle = new AntButtonStyle(style());
     buttonStyle->setParent(this);
@@ -31,6 +35,25 @@ AntButton::AntButton(QWidget* parent)
         updateGeometryFromState(false);
         AntThemeRefresh::updateGeometryIfSizeHintChanged(this);
         update();
+    });
+    // Button 的 motionDurationMid / motionEaseInOut。两个分量分别是 hover 与 active 的权重。
+    QEasingCurve easing(QEasingCurve::BezierSpline);
+    easing.addCubicBezierSegment(QPointF(0.645, 0.045), QPointF(0.355, 1), QPointF(1, 1));
+    m_transition.setEasingCurve(easing);
+    m_transition.setDuration(200);
+    m_transition.setStartValue(QPointF());
+    m_transition.setEndValue(QPointF());
+    connect(&m_transition, &QVariantAnimation::valueChanged, this, [this]() { update(); });
+    connect(this, &QPushButton::pressed, this, &AntButton::animateState);
+    connect(this, &QPushButton::released, this, &AntButton::animateState);
+    connect(this, &QPushButton::clicked, this, [this]() {
+        if (m_loading || m_buttonType == Ant::ButtonType::Text || m_buttonType == Ant::ButtonType::Link)
+            return;
+        QTimer::singleShot(0, this, [this]() {
+            if (!isVisible() || !isEnabled() || m_loading)
+                return;
+            AntWave::triggerRect(this, rect(), waveColor(), cornerRadius(metrics()));
+        });
     });
     m_spinner.setInterval(16);
     m_spinner.setStep(6);
@@ -86,6 +109,18 @@ void AntButton::setButtonShape(Ant::ButtonShape shape)
     Q_EMIT buttonShapeChanged(m_buttonShape);
 }
 
+bool AntButton::autoInsertSpace() const { return m_autoInsertSpace; }
+
+void AntButton::setAutoInsertSpace(bool enabled)
+{
+    if (m_autoInsertSpace == enabled)
+        return;
+    m_autoInsertSpace = enabled;
+    updateGeometry();
+    update();
+    Q_EMIT autoInsertSpaceChanged(enabled);
+}
+
 bool AntButton::isLoading() const { return m_loading; }
 
 void AntButton::setLoading(bool loading)
@@ -93,6 +128,11 @@ void AntButton::setLoading(bool loading)
     if (m_loading == loading)
         return;
     m_loading = loading;
+    if (loading && isDown())
+    {
+        setDown(false);
+        animateState();
+    }
     updateCursorState();
     updateSpinnerTimer();
     updateGeometryFromState();
@@ -107,6 +147,7 @@ void AntButton::setDanger(bool danger)
     if (m_danger == danger)
         return;
     m_danger = danger;
+    updateFocusFrame();
     update();
     Q_EMIT dangerChanged(m_danger);
 }
@@ -118,6 +159,7 @@ void AntButton::setGhost(bool ghost)
     if (m_ghost == ghost)
         return;
     m_ghost = ghost;
+    updateFocusFrame();
     update();
     Q_EMIT ghostChanged(m_ghost);
 }
@@ -182,38 +224,96 @@ QSize AntButton::minimumSizeHint() const
     return sizeHint();
 }
 
+bool AntButton::event(QEvent* event)
+{
+    if (m_loading && event->type() == QEvent::Shortcut)
+    {
+        event->accept();
+        return true;
+    }
+    return QPushButton::event(event);
+}
+
+void AntButton::animateState()
+{
+    const QPointF target = isDown() ? QPointF(0, 1) : QPointF(m_hovered ? 1 : 0, 0);
+    const QPointF current = m_transition.currentValue().toPointF();
+    m_transition.stop();
+    m_transition.setStartValue(current);
+    m_transition.setEndValue(target);
+    if (current != target && isVisible() && isEnabled())
+        m_transition.start();
+    else
+        m_transition.setCurrentTime(m_transition.duration());
+}
+
+void AntButton::setHovered(bool hovered)
+{
+    if (m_hovered == hovered)
+        return;
+    m_hovered = hovered;
+    animateState();
+    update();
+}
+
 void AntButton::enterEvent(AntEnterEvent* event)
 {
-    m_hovered = true;
-    update();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    setHovered(hitButton(event->position().toPoint()));
+#else
+    setHovered(hitButton(mapFromGlobal(QCursor::pos())));
+#endif
     QPushButton::enterEvent(event);
 }
 
 void AntButton::leaveEvent(QEvent* event)
 {
-    m_hovered = false;
-    m_pressed = false;
-    update();
+    setHovered(false);
     QPushButton::leaveEvent(event);
+}
+
+void AntButton::mouseMoveEvent(QMouseEvent* event)
+{
+    setHovered(hitButton(event->pos()));
+    if (m_loading && event->buttons().testFlag(Qt::LeftButton))
+    {
+        event->accept();
+        return;
+    }
+    QPushButton::mouseMoveEvent(event);
 }
 
 void AntButton::mousePressEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton && isEnabled() && hitButton(event->pos()))
+    if (event->button() == Qt::LeftButton && hitButton(event->pos()))
     {
-        m_pressed = true;
         m_focusVisible = false;
+        updateFocusFrame();
         update();
+        if (m_loading)
+        {
+            event->accept();
+            return;
+        }
     }
     QPushButton::mousePressEvent(event);
 }
 
 void AntButton::keyPressEvent(QKeyEvent* event)
 {
-    if (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)
+    const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+    if (event->key() == Qt::Key_Space || enter)
     {
         m_focusVisible = true;
+        updateFocusFrame();
         update();
+        if (m_loading || enter)
+        {
+            event->accept();
+            if (!m_loading && !event->isAutoRepeat())
+                click();
+            return;
+        }
     }
     QPushButton::keyPressEvent(event);
 }
@@ -226,6 +326,7 @@ void AntButton::focusInEvent(QFocusEvent* event)
         || reason == Qt::ShortcutFocusReason;
     update();
     QPushButton::focusInEvent(event);
+    updateFocusFrame();
 }
 
 void AntButton::focusOutEvent(QFocusEvent* event)
@@ -233,38 +334,29 @@ void AntButton::focusOutEvent(QFocusEvent* event)
     m_focusVisible = false;
     update();
     QPushButton::focusOutEvent(event);
+    updateFocusFrame();
 }
 
 bool AntButton::hitButton(const QPoint& pos) const
 {
-    const int focusPadding = AntStyleBase::focusPaddingFor();
-    return rect().adjusted(focusPadding, focusPadding, -focusPadding, -focusPadding).contains(pos);
+    // Native styles can inset the clickable rect for platform button margins.
+    return rect().contains(pos);
 }
 
-void AntButton::mouseReleaseEvent(QMouseEvent* event)
+void AntButton::updateFocusFrame()
 {
-    const bool wasPressed = m_pressed;
-    m_pressed = false;
-    update();
-    const bool shouldWave = event->button() == Qt::LeftButton
-        && wasPressed && isEnabled() && !m_loading && hitButton(event->pos())
-        && m_buttonType != Ant::ButtonType::Text
-        && m_buttonType != Ant::ButtonType::Link;
-    QPointer<AntButton> guard(this);
-    QPushButton::mouseReleaseEvent(event);
-    if (shouldWave && guard)
+    if (!isVisible())
+        return;
+    const auto& token = antTheme->tokens();
+    QColor shadow = Qt::transparent;
+    if (!m_ghost && m_buttonType != Ant::ButtonType::Text && m_buttonType != Ant::ButtonType::Link)
     {
-        QTimer::singleShot(0, guard.data(), [guard]() {
-            if (!guard)
-            {
-                return;
-            }
-            const AntButton::Metrics m = guard->metrics();
-            const int focusPadding = AntStyleBase::focusPaddingFor();
-            const QRect bodyRect = guard->rect().adjusted(focusPadding, focusPadding, -focusPadding, -focusPadding);
-            AntWave::triggerRect(guard, bodyRect, guard->waveColor(), guard->cornerRadius(m));
-        });
+        shadow = m_danger ? token.colorErrorBg
+            : m_buttonType == Ant::ButtonType::Primary ? token.colorPrimaryBg : token.colorFillQuaternary;
+        if (m_loading)
+            shadow.setAlphaF(0.65);
     }
+    AntFocusRing::syncButton(m_focusRing, this, m_focusVisible, cornerRadius(metrics()), shadow);
 }
 
 void AntButton::changeEvent(QEvent* event)
@@ -273,6 +365,7 @@ void AntButton::changeEvent(QEvent* event)
     {
         if (event->type() == QEvent::EnabledChange)
         {
+            animateState();
             updateCursorState();
         }
         updateGeometryFromState();
@@ -284,6 +377,7 @@ void AntButton::changeEvent(QEvent* event)
 void AntButton::showEvent(QShowEvent* event)
 {
     QPushButton::showEvent(event);
+    updateFocusFrame();
     updateSpinnerTimer();
 }
 
@@ -304,23 +398,24 @@ AntButton::Metrics AntButton::metrics() const
         m.fontSize = token.fontSizeLG;
         m.paddingX = token.padding - token.lineWidth;
         m.radius = token.borderRadiusLG;
-        m.iconSize = 16;
         break;
     case Ant::Size::Small:
         m.height = token.controlHeightSM;
         m.fontSize = token.fontSize;
         m.paddingX = token.paddingXS - token.lineWidth;
         m.radius = token.borderRadiusSM;
-        m.iconSize = 14;
         break;
     case Ant::Size::Middle:
         m.height = token.controlHeight;
         m.fontSize = token.fontSize;
-        m.paddingX = token.paddingSM + token.lineWidth * 3;
+        m.paddingX = token.padding - token.lineWidth;
         m.radius = token.borderRadius;
-        m.iconSize = 14;
         break;
     }
+    m.iconSize = m.fontSize;
+    const QVariant radius = antTheme->componentToken(QStringLiteral("Button"), QStringLiteral("borderRadius"));
+    if (radius.isValid())
+        m.radius = qMax(0, radius.toInt());
     return m;
 }
 
@@ -331,19 +426,36 @@ int AntButton::cornerRadius(const Metrics& metrics) const
     return metrics.radius;
 }
 
-QRectF AntButton::contentRect(const Metrics& metrics) const
+QString AntButton::displayText() const
 {
-    const int focusPadding = AntStyleBase::focusPaddingFor();
-    const QRect bodyRect = rect().adjusted(focusPadding, focusPadding, -focusPadding, -focusPadding);
-    if (m_buttonShape == Ant::ButtonShape::Circle)
-        return bodyRect;
-    return bodyRect.adjusted(metrics.paddingX, 0, -metrics.paddingX, 0);
+    QString label = text();
+    const auto isHan = [](QChar ch) { return ch.unicode() >= 0x4e00 && ch.unicode() <= 0x9fa5; };
+    if (m_autoInsertSpace && m_buttonIconType == Ant::IconType::None
+        && m_buttonType != Ant::ButtonType::Text && m_buttonType != Ant::ButtonType::Link
+        && label.size() == 2 && isHan(label.at(0)) && isHan(label.at(1)))
+        label.insert(1, QLatin1Char(' '));
+    return label;
+}
+
+QRectF AntButton::iconRect(const Metrics& m, const QRectF& body, QRectF* textArea) const
+{
+    // 图标与文字作为一组居中，局部重绘 loading 时也使用同一位置。
+    const bool trailing = m_iconPlacement == Ant::IconPlacement::End || m_buttonIconType == Ant::IconType::Down;
+    const bool onRight = trailing != isRightToLeft();
+    const qreal gap = text().isEmpty() ? 0 : antTheme->tokens().marginXS;
+    const qreal labelWidth = qMin<qreal>(QFontMetricsF(font()).horizontalAdvance(displayText()),
+                                        qMax<qreal>(0, body.width() - m.iconSize - gap));
+    const qreal groupLeft = body.center().x() - (m.iconSize + gap + labelWidth) / 2;
+    if (textArea)
+        *textArea = body.adjusted(onRight ? 0 : m.iconSize + gap, 0, onRight ? -m.iconSize - gap : 0, 0);
+    return QRectF(groupLeft + (onRight ? labelWidth + gap : 0), body.center().y() - m.iconSize / 2.0,
+                  m.iconSize, m.iconSize);
 }
 
 QColor AntButton::waveColor() const
 {
     const auto& token = antTheme->tokens();
-    const bool hovered = m_hovered || underMouse();
+    const bool hovered = m_hovered;
     const QColor accent = m_danger ? token.colorError : token.colorPrimary;
     const QColor accentHover = m_danger ? token.colorErrorHover : token.colorPrimaryHover;
 
@@ -383,9 +495,8 @@ void AntButton::updateGeometryFromState(bool notifyGeometry)
     {
         setFont(f);
     }
-    const int totalHeight = m.height + AntStyleBase::focusPaddingFor() * 2;
-    setMinimumHeight(totalHeight);
-    setMaximumHeight(totalHeight);
+    setFixedHeight(m.height);
+    updateFocusFrame();
     setSizePolicy(m_block ? QSizePolicy::Expanding : QSizePolicy::Minimum, QSizePolicy::Fixed);
     if (notifyGeometry)
     {
@@ -401,20 +512,13 @@ QRect AntButton::spinnerIndicatorRect() const
     }
 
     const Metrics m = metrics();
-    const int focusPadding = AntStyleBase::focusPaddingFor();
-    const QRect bodyRect = rect().adjusted(focusPadding, focusPadding, -focusPadding, -focusPadding);
+    const QRect bodyRect = rect();
     if (!bodyRect.isValid())
     {
         return {};
     }
 
-    const QRectF body(bodyRect);
-    const QRectF textArea = contentRect(m);
-    const bool spinnerOnly = text().isEmpty();
-    const QRectF spinnerRect = spinnerOnly
-        ? QRectF(body.center().x() - m.iconSize / 2.0, body.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize)
-        : QRectF(textArea.left(), textArea.center().y() - m.iconSize / 2.0, m.iconSize, m.iconSize);
-    return spinnerRect.toAlignedRect().adjusted(-4, -4, 4, 4).intersected(rect());
+    return iconRect(m, bodyRect).toAlignedRect().adjusted(-4, -4, 4, 4).intersected(rect());
 }
 
 void AntButton::updateSpinnerRegion()

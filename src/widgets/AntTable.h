@@ -3,6 +3,8 @@
 #include "core/QtAntDesignExport.h"
 
 #include <QMap>
+#include <QPointer>
+#include "core/AntSpinner.h"
 #include <QRect>
 #include <QStringList>
 #include <QVector>
@@ -10,6 +12,7 @@
 
 #include "core/AntTypes.h"
 
+class AntScrollBar;
 class AntToolTip;
 class QEvent;
 class QMouseEvent;
@@ -36,6 +39,7 @@ struct AntTableRow
     bool selected = false;
     bool expanded = false;
     bool disabled = false;
+    QString expandedText; // Optional detail band, shown when expanded is true.
 };
 
 class QT_ANT_DESIGN_EXPORT AntTable : public QWidget
@@ -46,6 +50,7 @@ class QT_ANT_DESIGN_EXPORT AntTable : public QWidget
     Q_PROPERTY(Ant::Size tableSize READ tableSize WRITE setTableSize NOTIFY tableSizeChanged)
     Q_PROPERTY(bool loading READ isLoading WRITE setLoading NOTIFY loadingChanged)
     Q_PROPERTY(Ant::TableSelectionMode rowSelection READ rowSelection WRITE setRowSelection NOTIFY rowSelectionChanged)
+    Q_PROPERTY(QString rowKey READ rowKey WRITE setRowKey NOTIFY rowKeyChanged)
     Q_PROPERTY(int currentPage READ currentPage WRITE setCurrentPage NOTIFY pageChanged)
     Q_PROPERTY(int pageSize READ pageSize WRITE setPageSize NOTIFY pageSizeChanged)
 
@@ -93,6 +98,21 @@ public:
     Ant::TableSortOrder sortOrder() const;
     void setSortOrder(const QString& columnKey, Ant::TableSortOrder order);
 
+    // Filter values are ORed within a column and ANDed between columns.
+    // Row indices refer to the current filtered and sorted order.
+    QStringList columnFilter(const QString& key) const;
+    void setColumnFilter(const QString& key, const QStringList& values);
+    void clearFilters();
+    int sourceRowCount() const;
+    void setRowExpanded(int row, bool expanded);
+    bool isRowExpanded(int row) const;
+    int scrollX() const;
+    int heightForWidth(int width) const override;
+    void setScrollX(int offset);
+    QRect cellRect(int row, int column) const;
+    int currentColumnIndex() const;
+    void setCurrentCell(int row, int column);
+
     // Pagination
     int currentPage() const;
     void setCurrentPage(int page);
@@ -103,9 +123,16 @@ public:
     int totalPages() const;
 
     // Selection helpers
+    // A unique data field, independent of visible columns. Empty retains the
+    // legacy first-column key (row index when there are no columns).
+    QString rowKey() const;
+    void setRowKey(const QString& dataIndex);
     void selectRow(int index);
     int currentRowIndex() const;
     QStringList selectedRowKeys() const;
+    // Replace selection across all loaded pages. Unmatched keys are ignored.
+    // Single selection uses the first matching key in the supplied list.
+    void setSelectedRowKeys(const QStringList& keys);
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -125,6 +152,10 @@ Q_SIGNALS:
     void tableSizeChanged(Ant::Size size);
     void loadingChanged(bool loading);
     void rowSelectionChanged(Ant::TableSelectionMode mode);
+    void rowKeyChanged(const QString& dataIndex);
+    void filtersChanged();
+    void rowExpanded(int row, bool expanded);
+    void currentCellChanged(int row, int column);
     void columnsChanged();
     void rowsChanged();
     void cellDataChanged(int row, const QString& dataIndex, const QVariant& value);
@@ -136,8 +167,38 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
+    friend class AntTableStyle;
+    friend class AntAccessibleTable;
+
+    struct ColumnLayout
+    {
+        int index;
+        QRect rect;
+        QRect clip;
+        QRect filter;
+    };
+    QVector<ColumnLayout> columnLayout() const;
+    void showFilter(const ColumnLayout& column);
+    void applyFilters();
+    int prefixWidth() const;
+    void updateScrollRange();
+    void rebuildExpansion();
+    int rowForOffset(qint64 offset) const;
+    void sortRows(const QString& dataIndex);
+    qint64 rowOffset(int row) const;
+    int maxScrollY() const;
+    void ensureCellVisible(int row, int column);
+
+    struct PageSelection
+    {
+        bool enabled;
+        Qt::CheckState state;
+    };
+
     struct TableMetrics
     {
         int headerHeight = 40;
@@ -161,18 +222,24 @@ private:
     void hideRowToolTip();
     void updateRow(int displayIndex);
     void updateRows(int firstDisplayIndex, int secondDisplayIndex);
-    QString columnKeyAtPos(const QPoint& pos) const;
     bool isInSelectionColumn(const QPoint& pos) const;
     bool isInHeader(const QPoint& pos) const;
     bool isInPagination(const QPoint& pos) const;
-    int paginationButtonAtPos(const QPoint& pos) const;
+    struct PageButton
+    {
+        QRect rect;
+        int page;
+        bool jump;
+    };
+    QVector<PageButton> pageButtons() const;
     int pageStartIndex() const;
     int pageEndIndex() const;
-    void updatePageButtons();
-    bool isAllSelected() const;
+    QString keyForRow(int sourceIndex) const;
+    void normalizeRadioSelection();
+    PageSelection pageSelection() const;
     void toggleSelectAll();
     void toggleRowSelection(int index);
-    void rebuildDisplayOrder();
+    bool rebuildDisplayOrder();
     int sourceRowIndex(int displayIndex) const;
     int displayRowIndex(int sourceIndex) const;
     QString sortDataIndex() const;
@@ -180,11 +247,15 @@ private:
     QVector<AntTableColumn> m_columns;
     QVector<AntTableRow> m_rows;
     QVector<int> m_displayOrder;
+    quint64 m_orderRevision = 0;
+    int m_hoveredHeader = -1;
+    bool m_hoveredFilter = false;
 
     bool m_bordered = true;
     Ant::Size m_size = Ant::Size::Middle;
     bool m_loading = false;
     Ant::TableSelectionMode m_rowSelection = Ant::TableSelectionMode::None;
+    QString m_rowKey;
 
     QString m_sortColumn;
     Ant::TableSortOrder m_sortOrder = Ant::TableSortOrder::None;
@@ -195,8 +266,13 @@ private:
 
     int m_currentSourceRowIndex = -1;
     int m_hoveredRow = -1;
-    QString m_pressedColumn;
-    int m_pressedPageButton = -1;
+    int m_currentColumn = -1;
+    QMap<QString, QStringList> m_filters;
+    QVector<int> m_expandedRows;
+    bool m_hasDetails = false;
+    AntScrollBar* m_horizontal = nullptr;
+    QPointer<QWidget> m_filterPopup;
+    AntSpinner m_spinner;
     QWidget* m_rowToolTipTarget = nullptr;
     AntToolTip* m_rowToolTip = nullptr;
     int m_toolTipDisplayRow = -1;

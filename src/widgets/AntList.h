@@ -194,6 +194,7 @@ public:
     Q_ENUM(ListSize)
 
     explicit AntList(QWidget* parent = nullptr);
+    ~AntList() override;
 
     bool isBordered() const;
     void setBordered(bool bordered);
@@ -278,15 +279,17 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
 
 private:
+    friend class AntListStyle;
+    friend class AntListItem;
+
     struct Metrics
     {
         int padding = 16;
-        int itemPaddingH = 16;
-        int itemPaddingV = 12;
-        int fontSize = 14;
         int headerHeight = 48;
         int footerHeight = 48;
         int radius = 8;
@@ -311,6 +314,7 @@ private:
     void installContextMenuFilters(QObject* object);
     void uninstallContextMenuFilters(QObject* object);
 
+    bool m_keyboardFocus = false;
     bool m_bordered = false;
     bool m_split = true;
     int m_listSize = Default;

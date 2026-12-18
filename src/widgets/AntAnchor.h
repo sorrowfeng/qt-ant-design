@@ -14,6 +14,13 @@ class QTimer;
 class QVariantAnimation;
 class QVBoxLayout;
 
+struct AntAnchorItem
+{
+    QString title;
+    int targetY = 0;
+    bool disabled = false;
+};
+
 class QT_ANT_DESIGN_EXPORT AntAnchor : public QWidget
 {
     Q_OBJECT
@@ -22,9 +29,14 @@ class QT_ANT_DESIGN_EXPORT AntAnchor : public QWidget
 public:
     explicit AntAnchor(QWidget* parent = nullptr);
 
+    ~AntAnchor() override;
+    int count() const;
+    AntAnchorItem itemAt(int index) const;
+    void clearItems();
     void setScrollArea(QScrollArea* area);
     int activeIndex() const;
 
+    void setItems(const QVector<AntAnchorItem>& items);
     void addLink(const QString& title, int targetY);
 
 protected:
@@ -37,6 +49,8 @@ Q_SIGNALS:
     void linkClicked(int index, int targetY);
 
 private:
+    void appendLink(const AntAnchorItem& item);
+    int linkForScrollPosition(int value) const;
     void setActiveIndexInternal(int index, bool animate);
     QRectF indicatorRectForIndex(int index) const;
     void scheduleScrollResolve(int value);
@@ -54,8 +68,7 @@ private:
     QTimer* m_scrollResolveTimer = nullptr;
     QRectF m_indicatorRect;
     int m_activeIndex = -1;
-    struct Link { QString title; int targetY = 0; };
-    QList<Link> m_links;
+    QVector<AntAnchorItem> m_links;
     QVector<QPointer<QLabel>> m_linkLabels;
     int m_pendingScrollValue = 0;
 

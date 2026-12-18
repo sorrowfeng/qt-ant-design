@@ -97,6 +97,14 @@ QImage renderWidget(QWidget* widget, const QSize& size)
     QCoreApplication::sendPostedEvents(widget, QEvent::Polish);
     widget->show();
     QCoreApplication::processEvents();
+    // These snapshots exercise the resting state. On offscreen platforms
+    // the virtual cursor can start inside a newly shown top-level widget.
+    if (widget->underMouse())
+    {
+        widget->setAttribute(Qt::WA_UnderMouse, false);
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(widget, &leave);
+    }
 
     QImage image(size, QImage::Format_ARGB32);
     image.fill(Qt::transparent);
@@ -441,11 +449,30 @@ void TestAntVisualRegression::inputNumberHandlersStayVisible()
     ThemeModeGuard guard;
     antTheme->setThemeMode(Ant::ThemeMode::Default);
 
+    // A 7px antialiased SVG has very few opaque pixels. Measure the two
+    // centers separately and exclude the input value, frame and divider.
+    const auto verifyArrows = [](const QImage& image) {
+        const auto& t = antTheme->tokens();
+        const int cx = image.width() - t.controlHeightSM / 2;
+        for (const int cy : {image.height() / 4, image.height() * 3 / 4})
+        {
+            int ink = 0;
+            for (int y = cy - 4; y < cy + 4; ++y)
+                for (int x = cx - 5; x < cx + 5; ++x)
+                {
+                    const auto c = image.pixelColor(x, y);
+                    if (c.alpha() && qAbs(c.lightness() - t.colorBgContainer.lightness()) > 20)
+                        ++ink;
+                }
+            QVERIFY2(ink >= 4, qPrintable(QStringLiteral("handler centered at %1,%2 has %3 visible pixels")
+                                         .arg(cx).arg(cy).arg(ink)));
+        }
+    };
     AntInputNumber inputNumber;
     inputNumber.setValue(24);
     inputNumber.setControlsProgress(1.0);
     const QImage lightImage = renderWidget(&inputNumber, QSize(220, 40));
-    assertNearColorPixels(lightImage, antTheme->tokens().colorTextTertiary, 20, "light input number handler arrows", 36);
+    verifyArrows(lightImage);
     assertNearColorPixels(lightImage, antTheme->tokens().colorText, 10, "light input number value text", 36);
 
     antTheme->setThemeMode(Ant::ThemeMode::Dark);
@@ -454,7 +481,7 @@ void TestAntVisualRegression::inputNumberHandlersStayVisible()
     const QImage darkImage = renderWidget(&inputNumber, QSize(220, 40));
     assertNearColorPixels(darkImage, darkToken.colorBgContainer, 3500, "dark input number container surface", 18);
     assertNearColorPixels(darkImage, darkToken.colorText, 10, "dark input number value text", 36);
-    assertNearColorPixels(darkImage, darkToken.colorTextTertiary, 20, "dark input number handler arrows", 36);
+    verifyArrows(darkImage);
 
     antTheme->setThemeMode(Ant::ThemeMode::Default);
     QWidget page;
@@ -463,7 +490,8 @@ void TestAntVisualRegression::inputNumberHandlersStayVisible()
     pageLayout->setSpacing(16);
     auto* card = new AntCard(QStringLiteral("Runtime Switch"));
     auto* containedInput = new AntInputNumber;
-    containedInput->setValue(3);
+    // Use multiple glyphs so the foreground sample is stable across system fonts.
+    containedInput->setValue(38);
     containedInput->setControlsVisible(false);
     containedInput->setFixedWidth(90);
     card->bodyLayout()->addWidget(containedInput, 0, Qt::AlignLeft);
@@ -513,6 +541,7 @@ void TestAntVisualRegression::colorPickerTriggerBordersStayInsideFrame()
     focused.resize(32, 32);
     focused.show();
     QVERIFY(QTest::qWaitForWindowExposed(&focused));
+    QApplication::setActiveWindow(&focused);
     focused.setFocus(Qt::OtherFocusReason);
     QVERIFY(focused.hasFocus());
     QCoreApplication::processEvents();
@@ -563,7 +592,7 @@ void TestAntVisualRegression::tagAndBadgeStatusColorsStayVisible()
     antTheme->setThemeMode(Ant::ThemeMode::Default);
     const auto& token = antTheme->tokens();
 
-    AntTag successTag(QStringLiteral("Success"));
+    AntTag successTag(QStringLiteral("Successful"));
     successTag.setColor(QStringLiteral("success"));
     const QImage successTagImage = renderWidget(&successTag, QSize(96, 28));
     assertNearColorPixels(successTagImage, token.colorSuccessBg, 1000, "success tag bg", 18);

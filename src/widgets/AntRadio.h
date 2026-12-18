@@ -3,6 +3,8 @@
 #include "core/QtAntDesignExport.h"
 
 #include <QFont>
+#include <QPointer>
+#include <QVariantAnimation>
 #include <QPair>
 #include <QPainterPath>
 #include <QRectF>
@@ -10,6 +12,7 @@
 #include <QVariant>
 #include <QWidget>
 
+class AntFocusRing;
 class QEvent;
 class QKeyEvent;
 class QMouseEvent;
@@ -72,6 +75,9 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void changeEvent(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void keyReleaseEvent(QKeyEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
     void moveEvent(QMoveEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 
@@ -112,6 +118,11 @@ private:
     QColor indicatorBorderColor() const;
     QColor indicatorBackgroundColor() const;
 
+    void updateFocusFrame();
+    bool m_keyboardFocus = false;
+    bool m_spaceDown = false;
+    QPointer<AntFocusRing> m_focusRing;
+    QVariantAnimation m_markAnimation;
     bool m_checked = false;
     bool m_autoExclusive = true;
     bool m_buttonStyle = false;

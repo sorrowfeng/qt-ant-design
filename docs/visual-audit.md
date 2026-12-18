@@ -4,6 +4,68 @@ This file tracks the next phase: comparing each Qt widget page against Ant Desig
 
 Current project status is summarized in `docs/project-status.md`. As of `2026-04-30`, comparable Ant Design standard components are marked `Pass`, Qt-only desktop extensions are marked `Local Pass`, and future visual work should be driven by specific mismatches found during review.
 
+## Ant Design 6.7.4 checks on 2026-12-18
+
+### Chrome and Qt
+
+The reference used React 19.1.1 and the published [Ant Design 6.7.4](https://github.com/ant-design/ant-design/releases/tag/6.7.4) package in Chrome 159. Qt 6.11.2 ran on macOS arm64. Open the local `build/parity/report.html` to switch between themes, inspect the paired images and filter the state samples. The following image paths are relative to `build/parity/`. Captures and the self-contained report are local build artifacts.
+
+| Surface | Observation | Local evidence |
+| --- | --- | --- |
+| Typography, Icon, Tag, Badge, CheckBox, Radio | All 106 height measurements matched across both themes. The largest width difference was 2.59 logical pixels. | `{light,dark}-base-comparison.png` |
+| Input and Select | All 160 cases matched in height, focus and three sampled RGB values. Search now happens inside the trigger. | `{light,dark}-select-inline-comparison.png` and the field matrix below |
+| InputNumber, DatePicker, TimePicker, Cascader, TreeSelect, Slider | Six controls, eleven cases and two themes produced 132 renders. All 396 color samples matched. Slider reused its track for field variant cases. | `{light,dark}-entry-comparison.png`, `number-tab-comparison.png`, `time-preview-comparison.png` and `tree-inline-comparison.png` |
+| Table, Tree, List, Card, Tabs | Compared rows, indentation, active indicators, borders, spacing and typography with Chrome on the left and Qt on the right. | `display/{light,dark}-comparison.png` |
+| Modal, Drawer, Message, ToolTip, Notification | Mean absolute RGB differences within the component regions ranged from 0.702 to 4.165 at 1× and 0.855 to 5.413 at 2× on a 0–255 scale. | `feedback/{light,dark}-comparison.png` and `feedback-2x/{light,dark}-comparison.png` |
+
+The entry and inline Select plates show Chrome above Qt. Text width, rasterization, shadows and intermediate motion frames can still differ. Sampled points cannot establish full image equality. See the [interaction and performance checks](antd-6.7-review.md) for behavior, test environments and remaining platform checks.
+
+### Qt 5 and Qt 6
+
+`TestAntQtVersionVisualParity` allocates physical pixels for both widgets and overlays and sets the image device pixel ratio before painting. The 28 scenes include the grouped list with AntListy and AntBorderBeam. Across two themes and five scale factors, all 280 comparisons met their scene-specific thresholds. The largest scene mean difference was 2.760 on a 0–255 scale for `light-popover-surfaces` at 200%. The physical heights of `light-buttons.png` were 136, 170, 204, 238 and 272 pixels. These comparisons use Qt 6 as the baseline and assess cross-version drift separately from the Chrome checks.
+
+Reproduce from the repository root with the two Debug builds on macOS. Qt 6.11.2 was native arm64 and Qt 5.15.2 was x86_64 under Rosetta. The Qt 5 offscreen platform used 96 font DPI to match Qt 6.
+
+```sh
+(
+  set -e
+  export QT_QPA_PLATFORM=offscreen QT_ENABLE_HIGHDPI_SCALING=1
+  for scale in 1.0 1.25 1.5 1.75 2.0
+  do
+    export QT_SCALE_FACTOR="$scale"
+    out="$PWD/build/physical/$scale"
+    mkdir -p "$out/qt6" "$out/qt5"
+    ANT_QT_PARITY_EXPORT_DIR="$out/qt6" build/dev/tests/TestAntQtVersionVisualParity
+    QT_FONT_DPI=96 ANT_QT_PARITY_BASELINE_DIR="$out/qt6" ANT_QT_PARITY_EXPORT_DIR="$out/qt5" build/qt5/tests/TestAntQtVersionVisualParity
+  done
+)
+```
+
+Inspect the PNGs in each output directory and the scene metrics in `qt5/comparison.tsv`. The comparison needs explicit baseline and export directories. The default CTest atlas runs also exercise rendering without a saved baseline.
+
+## Ant Design 6.7.4 control checks on 2026-12-17
+
+The reference is React 19.1.1 with the published `antd@6.7.4` package in Chrome 159. The Qt captures use the same logical coordinates on macOS arm64 with Qt 6.11.2 offscreen at 1×. Both use the default light and dark algorithms. The historical pass labels below refer to their original reference versions. They do not establish pixel parity with 6.7.4.
+
+| Component | Changes confirmed in this pass | Remaining checks |
+| --- | --- | --- |
+| [Button](https://ant.design/components/button/) | A 98px button now has a 98px body and hit area. The 3px keyboard outline sits outside the body with a 1px gap. A single click or Enter activates once. | Glyph rasterization, loading animation phase and system scaling. |
+| [Switch](https://ant.design/components/switch/) | The normal and small tracks measure 44×22 and 28×16. Pressing stretches the handle. The disabled control is composited as a group. Left and right change the value without firing a click. | The knob shadow is an approximation. |
+| [Input](https://ant.design/components/input/) | Three sizes, four variants, state colors, external focus ring, clear action, search notification and focus loss during destruction. | Native caret, selection and IME behavior across platforms. |
+| [Select](https://ant.design/components/select/) | The popup uses 4px insets, 32px options, a down arrow and an external focus ring. Tags wrap, can be removed with the mouse or Backspace and leave room for the suffix. Down opens at the current item, further arrows skip disabled items, Escape cancels and Tab exits. | The shadow approximates the corner blur. Popup motion has not been compared frame by frame. |
+
+### Local evidence
+
+The paired images are `build/parity/{light,dark}-comparison.png` and `build/parity/{light,dark}-interactions.png`. The interactive `build/parity/report.html` includes the sample data and the example page. Capture tools and images stay under the ignored build directory. The permanent checks are in `TestAntButton`, `TestAntSwitch`, `TestAntInput` and `TestAntSelect`.
+
+For Input and Select the matrix crosses two controls, two themes, four variants and ten states. These states include idle, hover, focus, disabled and the idle, hover and focus combinations for error and warning. The test rendered a 228px wide field inside a 252×56 surface. Chrome computed styles were composited over the page background using Canvas. At rest, all 160 Qt samples matched the reference for height, focus and RGB at three points relative to the field's top left, at (138, 6), (138, 31) and (138, −2). These points measure the fill, bottom edge and outline area. The comparison excludes text, corners, shadows and in-flight animation frames.
+
+To exercise the cases interactively, open **Select → Input and Select variants** in the example. Toggle the segmented status and disabled switch, tab through both columns and change the light/dark theme. Test wrapping in a narrow layout and keyboard navigation separately.
+
+## Local example checks on 2026-12-17
+
+The Qt 6.11.2 offscreen traversal exported light and dark views of Select, Tree, Form, Carousel, Progress and Table at 1200×800. The original Table page compressed its last card until the header and pager covered the rows. With the updated layout the bottom view shows the full five-row page and the pager. These local checks leave the historical upstream comparison ratings unchanged. See the [feature review](antd-6.7-review.md) for scope.
+
 ## Workflow
 
 Use this loop for one component at a time.
@@ -108,6 +170,8 @@ Visible showcase controls are all represented in the Qt page: modal-style previe
 Known non-blocking differences: the website header/version selector, theme-choice sidebar, local reference navigation shell, and marketing background are intentionally removed from the Showcase capture path so only the controls remain. The homepage modal is a mask-free embedded preview, so the Qt showcase uses token-driven Ant components (`AntCard`, `AntTypography`, and `AntButton`) for the preview instead of opening `AntModal` with a full-page mask. Component-level `AntModal` remains covered by the Modal audit row.
 
 ## Second-Pass State Audit
+
+The [6.7.4 control checks](#ant-design-674-control-checks-on-2026-12-17) supersede the Button, Input, Select and Switch measurements for the states covered there.
 
 After the first static pass, audit interactive states with a compact state matrix for one component at a time. Capture both light and dark mode where the component has token-driven state colors.
 

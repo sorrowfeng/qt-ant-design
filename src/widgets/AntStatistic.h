@@ -17,10 +17,14 @@ class QT_ANT_DESIGN_EXPORT AntStatistic : public QWidget
     Q_PROPERTY(QString groupSeparator READ groupSeparator WRITE setGroupSeparator NOTIFY groupSeparatorChanged)
     Q_PROPERTY(QString prefix READ prefix WRITE setPrefix NOTIFY prefixChanged)
     Q_PROPERTY(QString suffix READ suffix WRITE setSuffix NOTIFY suffixChanged)
+    Q_PROPERTY(qint64 timerValueMs READ timerValueMs NOTIFY timerValueChanged)
     Q_PROPERTY(bool countdownMode READ isCountdownMode WRITE setCountdownMode NOTIFY countdownModeChanged)
     Q_PROPERTY(QString countdownFormat READ countdownFormat WRITE setCountdownFormat NOTIFY countdownFormatChanged)
 
 public:
+    enum class TimerType { Plain, Countdown, Countup };
+    Q_ENUM(TimerType)
+
     explicit AntStatistic(QWidget* parent = nullptr);
     explicit AntStatistic(const QString& title, QWidget* parent = nullptr);
 
@@ -45,6 +49,14 @@ public:
     void setValueWidget(QWidget* widget);
     QString formattedValue() const;
 
+    // The timer API takes an absolute Unix timestamp in milliseconds. The
+    // existing setValue()/setCountdownMode() pair continues to use seconds.
+    void setTimer(TimerType type, qint64 timestampMs);
+    TimerType timerType() const { return m_timerType; }
+    qint64 timerTimestampMs() const { return m_timerTimestampMs; }
+    qint64 timerValueMs() const { return m_timerValueMs; }
+    void clearTimer();
+
     bool isCountdownMode() const;
     void setCountdownMode(bool countdown);
     QString countdownFormat() const;
@@ -62,6 +74,8 @@ Q_SIGNALS:
     void suffixChanged(const QString& suffix);
     void countdownModeChanged(bool countdown);
     void countdownFormatChanged(const QString& format);
+    void timerTypeChanged(TimerType type);
+    void timerValueChanged(qint64 milliseconds);
     void countdownFinished();
 
 protected:
@@ -85,6 +99,8 @@ private:
     QString formatValueForCurrentState() const;
     bool refreshFormattedValue();
     void syncValueWidgetGeometry();
+    void configureTimer(TimerType type, qint64 timestampMs);
+    void refreshTimer(bool tick);
 
     QString m_title;
     double m_value = 0.0;
@@ -93,7 +109,9 @@ private:
     QString m_prefix;
     QString m_suffix;
     QPointer<QWidget> m_valueWidget;
-    bool m_countdownMode = false;
+    TimerType m_timerType = TimerType::Plain;
+    qint64 m_timerTimestampMs = 0;
+    qint64 m_timerValueMs = 0;
     QString m_countdownFormat = QStringLiteral("HH:mm:ss");
     QString m_formattedValue;
     QTimer* m_countdownTimer = nullptr;

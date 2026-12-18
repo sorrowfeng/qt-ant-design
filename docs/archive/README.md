@@ -18,3 +18,4 @@ Current archived records:
 - `showcase-homepage-plan-2026-04.md`: historical Showcase homepage alignment plan.
 - `issue-log.md`: historical issue/fix log; new issues should be tracked in GitHub Issues.
 - `prompts/`: old AI continuation/update prompts retained only for context.
+- [August 2026 optimization review](optimization-review-2026-08-30.md) covers implementation results and Qt regression checks.

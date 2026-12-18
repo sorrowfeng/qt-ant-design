@@ -1,3 +1,7 @@
+#include "core/AntTheme.h"
+#include "widgets/AntRadio.h"
+#include <QFocusFrame>
+#include <QImage>
 #include <QCoreApplication>
 #include <QEnterEvent>
 #include <QSignalSpy>
@@ -9,6 +13,7 @@ class TestAntCheckBox : public QObject
 {
     Q_OBJECT
 private slots:
+    void indicatorGeometryAndKeyboardNavigation();
     void propertiesAndSignals();
     void cachesLayoutAndScopesIndicatorUpdates();
 };
@@ -88,6 +93,9 @@ void TestAntCheckBox::cachesLayoutAndScopesIndicatorUpdates()
     QCOMPARE(cb.sizeHint(), firstHint);
     QVERIFY(cb.property("antCheckBoxLayoutCacheHitCount").toInt() > cacheHitsBefore);
 
+    // The cursor may already be over this window after a preceding mouse test.
+    QEvent leaveEvent(QEvent::Leave);
+    QCoreApplication::sendEvent(&cb, &leaveEvent);
     const int scopedBeforeHover = cb.property("antCheckBoxIndicatorScopedUpdateCount").toInt();
     QEnterEvent enterEvent(QPointF(4, 4), QPointF(4, 4), QPointF(cb.mapToGlobal(QPoint(4, 4))));
     QCoreApplication::sendEvent(&cb, &enterEvent);
@@ -105,6 +113,53 @@ void TestAntCheckBox::cachesLayoutAndScopesIndicatorUpdates()
     cb.setText(QStringLiteral("Cached option with longer text"));
     (void)cb.sizeHint();
     QVERIFY(cb.property("antCheckBoxLayoutBuildCount").toInt() > buildsBeforeText);
+}
+
+void TestAntCheckBox::indicatorGeometryAndKeyboardNavigation()
+{
+    QWidget parent;
+    parent.resize(420, 100);
+    AntCheckBox check(QStringLiteral("Option"), &parent);
+    check.setGeometry(QRect(QPoint(12, 10), check.sizeHint()));
+    AntRadio first(QStringLiteral("First"), &parent);
+    AntRadio disabled(QStringLiteral("Disabled"), &parent);
+    AntRadio last(QStringLiteral("Last"), &parent);
+    first.move(12, 60);
+    disabled.move(140, 60);
+    last.move(260, 60);
+    for (auto* radio : {&first, &disabled, &last})
+        radio->resize(radio->sizeHint());
+    disabled.setDisabled(true);
+    first.setChecked(true);
+    parent.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&parent));
+
+    QCOMPARE(check.sizeHint().height(), 22);
+    QCOMPARE(first.sizeHint().height(), 22);
+    QTest::keyPress(&check, Qt::Key_Space);
+    QVERIFY(!check.isChecked());
+    QTest::keyRelease(&check, Qt::Key_Space);
+    QVERIFY(check.isChecked());
+    check.setIndeterminate(true);
+    QImage partial(check.size(), QImage::Format_ARGB32_Premultiplied);
+    partial.fill(Qt::transparent);
+    check.render(&partial);
+    QCOMPARE(partial.pixelColor(8, 8), antTheme->tokens().colorPrimary);
+    QCOMPARE(partial.pixelColor(8, 14), antTheme->tokens().colorPrimary);
+
+    QSignalSpy clicked(&last, &AntRadio::clicked);
+    QTest::keyClick(&first, Qt::Key_Right);
+    QCOMPARE(clicked.count(), 1);
+    QVERIFY(last.isChecked());
+    QVERIFY(!first.isChecked());
+    QTest::keyClick(&last, Qt::Key_Down);
+    QVERIFY(first.isChecked());
+    QVERIFY(!last.isChecked());
+    QTest::mouseClick(&check, Qt::LeftButton, Qt::NoModifier, QPoint(check.width() - 2, 11));
+    QCOMPARE(check.checkState(), Qt::Checked);
+    check.setEnabled(false);
+    QTest::mouseClick(&check, Qt::LeftButton);
+    QVERIFY(check.isChecked());
 }
 
 QTEST_MAIN(TestAntCheckBox)

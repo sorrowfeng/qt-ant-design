@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QFontDatabase>
+#include <QFontInfo>
 
 namespace
 {
@@ -21,7 +22,7 @@ QFont makeFont(const QStringList& families, int pixelSize, QFont::Weight weight)
 
 QStringList AntFont::families()
 {
-    return {
+    QStringList families{
         QStringLiteral("AlibabaSans"),
         QStringLiteral("Segoe UI"),
         QStringLiteral("Roboto"),
@@ -32,6 +33,12 @@ QStringList AntFont::families()
         QStringLiteral("Microsoft YaHei"),
         QStringLiteral("sans-serif"),
     };
+#ifdef Q_OS_MACOS
+    // Match the first system family in the Ant Design font stack on macOS.
+    if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
+        families.prepend(QFontInfo(QFontDatabase::systemFont(QFontDatabase::GeneralFont)).family());
+#endif
+    return families;
 }
 
 QStringList AntFont::monoFamilies()

@@ -30,11 +30,14 @@ struct AntThemeTokens
     QColor colorWarningHover;
     QColor colorWarningActive;
     QColor colorWarningBg;
+    QColor colorWarningBgHover;
 
     QColor colorError;
     QColor colorErrorHover;
     QColor colorErrorActive;
     QColor colorErrorBg;
+    QColor colorErrorBgHover;
+    QColor colorErrorBorderHover;
 
     QColor colorLink;
     QColor colorLinkHover;
@@ -105,6 +108,8 @@ struct AntThemeTokens
     int controlHeightLG = Ant::ControlHeightLarge;
     int controlOutlineWidth = 2;
     int lineWidthFocus = 3;
+    QColor colorPrimaryBorderHover;
+    QColor colorInfo;
 };
 
 class QPainter;

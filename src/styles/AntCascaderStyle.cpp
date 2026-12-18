@@ -1,5 +1,7 @@
 #include "AntCascaderStyle.h"
+#include "AntPickerStyle_p.h"
 
+#include <QtMath>
 #include <QEvent>
 #include <QPainter>
 #include <QStyleOption>
@@ -10,106 +12,7 @@
 #include "styles/AntPalette.h"
 #include "widgets/AntCascader.h"
 
-namespace
-{
-struct CascaderMetrics
-{
-    int height = 32;
-    int fontSize = 14;
-    int radius = 6;
-    int paddingX = 11;
-    int arrowWidth = 28;
-};
 
-CascaderMetrics metricsFor(const AntCascader* cascader)
-{
-    const auto& token = antTheme->tokens();
-    CascaderMetrics metrics;
-    metrics.height = token.controlHeight;
-    metrics.fontSize = token.fontSize;
-    metrics.radius = token.borderRadius;
-    metrics.paddingX = token.paddingSM - token.lineWidth;
-    metrics.arrowWidth = token.fontSize + token.paddingXS * 2;
-
-    if (!cascader)
-    {
-        return metrics;
-    }
-
-    if (cascader->cascaderSize() == Ant::Size::Large)
-    {
-        metrics.height = token.controlHeightLG;
-        metrics.fontSize = token.fontSizeLG;
-    }
-    else if (cascader->cascaderSize() == Ant::Size::Small)
-    {
-        metrics.height = token.controlHeightSM;
-        metrics.fontSize = token.fontSizeSM;
-        metrics.radius = token.borderRadiusSM;
-        metrics.paddingX = token.paddingXS;
-    }
-
-    return metrics;
-}
-
-QRectF controlRectFor(const AntCascader* cascader, const QRect& rect)
-{
-    const CascaderMetrics metrics = metricsFor(cascader);
-    return QRectF(1, (rect.height() - metrics.height) / 2.0, rect.width() - 2, metrics.height);
-}
-
-QRectF clearButtonRectFor(const AntCascader* cascader, const QRect& rect)
-{
-    const CascaderMetrics metrics = metricsFor(cascader);
-    const QRectF control = controlRectFor(cascader, rect);
-    const qreal size = std::min<qreal>(18, control.height() - 8);
-    return QRectF(control.right() - metrics.paddingX - size,
-                  control.center().y() - size / 2.0,
-                  size,
-                  size);
-}
-
-QColor borderColorFor(const AntCascader* cascader)
-{
-    const auto& token = antTheme->tokens();
-    if (!cascader || !cascader->isEnabled())
-    {
-        return token.colorBorderDisabled;
-    }
-    if (cascader->status() == Ant::Status::Error)
-    {
-        return (cascader->isHoveredState() || cascader->hasFocus() || cascader->isOpen())
-            ? token.colorErrorHover
-            : token.colorError;
-    }
-    if (cascader->status() == Ant::Status::Warning)
-    {
-        return (cascader->isHoveredState() || cascader->hasFocus() || cascader->isOpen())
-            ? token.colorWarningHover
-            : token.colorWarning;
-    }
-    if (cascader->isHoveredState() || cascader->hasFocus() || cascader->isOpen())
-    {
-        return token.colorPrimaryHover;
-    }
-    return token.colorBorder;
-}
-
-QColor backgroundColorFor(const AntCascader* cascader)
-{
-    return AntStyleBase::variantBackgroundColor(antTheme->tokens(), cascader->variant(),
-        cascader->isEnabled(), cascader->isHoveredState(), false, false);
-}
-
-bool canClear(const AntCascader* cascader)
-{
-    return cascader
-        && cascader->isEnabled()
-        && cascader->allowClear()
-        && cascader->isHoveredState()
-        && !cascader->value().isEmpty();
-}
-} // namespace
 
 AntCascaderStyle::AntCascaderStyle(QStyle* style)
     : AntStyleBase(style)
@@ -178,80 +81,41 @@ void AntCascaderStyle::drawCascader(const QStyleOption* option, QPainter* painte
         return;
     }
 
+    const auto* select = cascader;
+    const auto m = select->metrics();
     const auto& token = antTheme->tokens();
-    const CascaderMetrics metrics = metricsFor(cascader);
-    const QRectF control = controlRectFor(cascader, option->rect);
-    const QRectF clearRect = clearButtonRectFor(cascader, option->rect);
-    const bool disabled = !option->state.testFlag(QStyle::State_Enabled);
-    const bool focused = option->state.testFlag(QStyle::State_HasFocus) || cascader->isOpen();
-    const QColor bColor = borderColorFor(cascader);
-    const QColor bgColor = backgroundColorFor(cascader);
-
+    const QRectF control = select->controlRect();
+    const bool disabled = !select->isEnabled();
+    const bool focused = select->hasFocus() || select->isOpen();
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+    AntPickerStyle::draw(painter, control, select->m_frameTransition, select->size(),
+        select->status(), select->variant(), !disabled, select->m_hovered, focused,
+        AntPickerStyle::Family::Select);
 
-    if (focused
-        && !disabled
-        && cascader->variant() != Ant::Variant::Borderless
-        && cascader->variant() != Ant::Variant::Underlined)
-    {
-        AntStyleBase::drawInputFocusGlow(painter, control, metrics.radius,
-            AntPalette::alpha(bColor, 0.16), token.controlOutlineWidth);
-    }
-
-    if (cascader->variant() != Ant::Variant::Borderless
-        && cascader->variant() != Ant::Variant::Underlined)
-    {
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(), QPen(bColor, token.lineWidth),
-            bgColor, metrics.radius, metrics.radius);
-    }
-    else
-    {
-        AntStyleBase::drawCrispRoundedRect(painter, control.toRect(), Qt::NoPen,
-            bgColor, metrics.radius, metrics.radius);
-        if (cascader->variant() == Ant::Variant::Underlined)
-        {
-            painter->setPen(QPen(bColor, focused ? 2 : token.lineWidth));
-            painter->drawLine(QPointF(control.left(), control.bottom() - 0.5),
-                              QPointF(control.right(), control.bottom() - 0.5));
-        }
-    }
-
-    const bool hasValue = !cascader->value().isEmpty();
-    const QString text = hasValue ? cascader->displayText() : cascader->placeholder();
-    QColor textColor = hasValue ? token.colorText : token.colorTextPlaceholder;
+    const bool hasValue = !select->value().isEmpty();
+    const QString text = hasValue ? select->displayText() : select->placeholder();
+    QColor textColor = hasValue ? token.colorText : AntFieldStyle::mutedText();
     if (disabled)
     {
-        textColor = token.colorTextDisabled;
+        textColor = AntFieldStyle::mutedText();
     }
 
-    const QFont font = AntStyleBase::withPixelSize(painter->font(), metrics.fontSize);
+    const QFont font = AntStyleBase::withPixelSize(painter->font(), m.fontSize);
     painter->setFont(font);
     painter->setPen(textColor);
-    const QRectF textRect = control.adjusted(metrics.paddingX, 0, -(metrics.arrowWidth + metrics.paddingX), 0);
-    painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, text);
+    const QRectF textRect = control.adjusted(m.paddingX, 0, -(m.arrowWidth + m.paddingX), 0);
+    painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, painter->fontMetrics().elidedText(text, Qt::ElideRight, qFloor(textRect.width())));
 
-    if (canClear(cascader))
-    {
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(token.colorBgBase);
-        painter->drawEllipse(clearRect.adjusted(1, 1, -1, -1));
-        painter->setPen(QPen(token.colorTextTertiary, 1.5, Qt::SolidLine, Qt::RoundCap));
-        painter->drawLine(clearRect.center() + QPointF(-4, -4), clearRect.center() + QPointF(4, 4));
-        painter->drawLine(clearRect.center() + QPointF(4, -4), clearRect.center() + QPointF(-4, 4));
-    }
+    const QRectF arrow = select->clearButtonRect(m);
+    if (select->canClear())
+        AntPickerStyle::icon(*painter, Ant::IconType::CloseCircle, arrow, AntFieldStyle::mutedText());
     else
     {
-        painter->save();
-        painter->translate(clearRect.center());
-        painter->rotate(cascader->arrowRotation());
-        painter->translate(-clearRect.center());
-        AntIconPainter::drawIcon(*painter,
-                                 Ant::IconType::Down,
-                                 clearRect.adjusted(5, 5, -5, -5),
-                                 disabled ? token.colorTextDisabled : token.colorTextTertiary);
-        painter->restore();
+        painter->translate(arrow.center());
+        painter->rotate(select->arrowRotation());
+        painter->translate(-arrow.center());
+        AntPickerStyle::icon(*painter, Ant::IconType::Down, arrow, AntFieldStyle::mutedText());
     }
-
     painter->restore();
 }

@@ -2,6 +2,8 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include "core/AntTypes.h"
+
 #include <QWidget>
 
 class QPropertyAnimation;
@@ -14,8 +16,10 @@ class QShowEvent;
 class QT_ANT_DESIGN_EXPORT AntCarousel : public QWidget
 {
     Q_OBJECT
+    Q_PROPERTY(bool fade READ fade WRITE setFade NOTIFY fadeChanged)
     Q_PROPERTY(bool autoPlay READ autoPlay WRITE setAutoPlay NOTIFY autoPlayChanged)
     Q_PROPERTY(int interval READ interval WRITE setInterval NOTIFY intervalChanged)
+    Q_PROPERTY(Ant::EdgePlacement dotPlacement READ dotPlacement WRITE setDotPlacement NOTIFY dotPlacementChanged)
     Q_PROPERTY(bool showDots READ showDots WRITE setShowDots NOTIFY showDotsChanged)
     Q_PROPERTY(bool manualNavigationEnabled READ manualNavigationEnabled WRITE setManualNavigationEnabled NOTIFY manualNavigationEnabledChanged)
     Q_PROPERTY(bool showArrows READ showArrows WRITE setShowArrows NOTIFY showArrowsChanged)
@@ -24,12 +28,19 @@ class QT_ANT_DESIGN_EXPORT AntCarousel : public QWidget
 
 public:
     explicit AntCarousel(QWidget* parent = nullptr);
+    ~AntCarousel() override;
+
+    bool fade() const { return m_fade; }
+    void setFade(bool fade);
 
     bool autoPlay() const;
     void setAutoPlay(bool autoPlay);
 
     int interval() const;
     void setInterval(int ms);
+
+    Ant::EdgePlacement dotPlacement() const;
+    void setDotPlacement(Ant::EdgePlacement placement);
 
     bool showDots() const;
     void setShowDots(bool show);
@@ -56,8 +67,10 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void currentIndexChanged(int index);
+    void fadeChanged(bool fade);
     void autoPlayChanged(bool autoPlay);
     void intervalChanged(int ms);
+    void dotPlacementChanged(Ant::EdgePlacement placement);
     void showDotsChanged(bool show);
     void manualNavigationEnabledChanged(bool enabled);
     void showArrowsChanged(bool show);
@@ -79,8 +92,9 @@ private:
     void updateSlideVisibility();
     void updateDotsOverlay(bool repaint = true);
     void raiseDotsOverlay();
-    QRect previousArrowRect() const;
-    QRect nextArrowRect() const;
+    void forgetSlide(int index);
+    void slideDestroyed(QObject* slide);
+
     int dotIndexAt(const QPoint& pos) const;
     bool handleManualClick(const QPoint& pos, bool emitSlideClick);
     void emitSlideClicked();
@@ -95,9 +109,13 @@ private:
     QList<QWidget*> m_slides;
     QTimer* m_timer = nullptr;
     QPropertyAnimation* m_transitionAnimation = nullptr;
+    class FadeOverlay;
+    FadeOverlay* m_fadeOverlay = nullptr;
+    bool m_fade = false;
     QWidget* m_dotsOverlay = nullptr;
     bool m_autoPlay = true;
     int m_interval = 3000;
+    Ant::EdgePlacement m_dotPlacement = Ant::EdgePlacement::Bottom;
     bool m_showDots = true;
     bool m_manualNavigationEnabled = true;
     bool m_showArrows = true;

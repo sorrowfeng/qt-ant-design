@@ -1,3 +1,6 @@
+#include "widgets/AntIcon.h"
+#include "widgets/AntTag.h"
+#include "widgets/AntBadge.h"
 #include <QSignalSpy>
 #include <QTest>
 #include <QDateTime>
@@ -14,6 +17,8 @@
 #include "private/AntImageDecodeUtils.h"
 #include "widgets/AntAvatar.h"
 #include "widgets/AntCard.h"
+#include "widgets/AntList.h"
+#include "widgets/AntTypography.h"
 #include "widgets/AntStatistic.h"
 #include "widgets/AntCalendar.h"
 #include "widgets/AntImage.h"
@@ -23,6 +28,7 @@ class TestAntDataDisplayA : public QObject
 {
     Q_OBJECT
 private slots:
+    void inlineIconTagAndBadge();
     void propertiesAndSignals();
     void avatarCachesScaledImagePixmap();
     void calendarCachesSelectionAndViewMetrics();
@@ -34,6 +40,8 @@ private slots:
     void statisticFormattedValueCache();
     void cardTitlePaletteTracksTheme();
     void cardChromeAlignmentAndCustomization();
+    void cardExtraLinkAndBody();
+    void listRowsKeyboardAndScroll();
 };
 
 void TestAntDataDisplayA::propertiesAndSignals()
@@ -779,6 +787,75 @@ void TestAntDataDisplayA::cardTitlePaletteTracksTheme()
     antTheme->setThemeMode(previousMode);
 }
 
+void TestAntDataDisplayA::cardExtraLinkAndBody()
+{
+    AntCard card(QStringLiteral("Overview"));
+    card.setExtra(QStringLiteral("More"));
+    card.setExtraClickable(true);
+    card.setBodyWidget(new AntTypography(QStringLiteral("Project activity")));
+    card.resize(261, card.sizeHint().height());
+    card.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&card));
+    QCOMPARE(card.sizeHint().height(), 127);
+    auto* link = card.findChild<AntTypography*>(QStringLiteral("ant-card-extra-link"));
+    QVERIFY(link && link->isVisible());
+    QCOMPARE(link->type(), Ant::TypographyType::Link);
+    QCOMPARE(link->focusPolicy(), Qt::StrongFocus);
+    QSignalSpy clicked(&card, &AntCard::extraClicked);
+    QSignalSpy blocked(link, &AntTypography::linkOpenBlocked);
+    QTest::mouseClick(link, Qt::LeftButton);
+    QTest::keyClick(link, Qt::Key_Return);
+    QCOMPARE(clicked.count(), 2);
+    QCOMPARE(blocked.count(), 0);
+    card.setExtraClickable(false);
+    QVERIFY(link->isHidden());
+    card.setExtraClickable(true);
+    card.setExtra(QString());
+    QVERIFY(link->isHidden());
+}
+
+void TestAntDataDisplayA::listRowsKeyboardAndScroll()
+{
+    AntList list;
+    list.setBordered(true);
+    list.addItems({QStringLiteral("Alpha"), QStringLiteral("Beta"), QStringLiteral("Gamma")});
+    list.resize(261, list.sizeHint().height());
+    list.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&list));
+    QCOMPARE(list.sizeHint().height(), 142);
+    QCOMPARE(list.item(0)->geometry(), QRect(1, 1, 259, 47));
+    QCOMPARE(list.item(1)->geometry(), QRect(1, 48, 259, 47));
+    QCOMPARE(list.item(2)->geometry(), QRect(1, 95, 259, 46));
+    QCOMPARE(list.maximumScrollOffset(), 0);
+    list.setSplit(false);
+    QCOMPARE(list.sizeHint().height(), 140);
+    QCOMPARE(list.item(1)->y(), 47);
+    list.setSplit(true);
+    list.setBordered(false);
+    QCOMPARE(list.item(0)->x(), 0);
+    list.setBordered(true);
+
+    list.addItems({QStringLiteral("Delta"), QStringLiteral("Epsilon"), QStringLiteral("Zeta")});
+    list.item(1)->setFlags(Qt::ItemIsSelectable);
+    list.item(2)->setFlags(list.item(2)->flags() | Qt::ItemIsUserCheckable);
+    QSignalSpy activated(&list, &AntList::itemActivated);
+    QTest::keyClick(&list, Qt::Key_Home);
+    QCOMPARE(list.currentRow(), 0);
+    QTest::keyClick(&list, Qt::Key_Down);
+    QCOMPARE(list.currentRow(), 2);
+    QTest::keyClick(&list, Qt::Key_Space);
+    QCOMPARE(list.item(2)->checkState(), Qt::Checked);
+    QTest::keyClick(&list, Qt::Key_Return);
+    QCOMPARE(activated.count(), 1);
+    QTest::keyClick(&list, Qt::Key_End);
+    QCOMPARE(list.currentRow(), 5);
+    QCOMPARE(list.verticalScrollOffset(), list.maximumScrollOffset());
+    QTest::keyClick(&list, Qt::Key_PageUp);
+    QVERIFY(list.currentRow() < 5);
+    QTest::keyClick(&list, Qt::Key_Home);
+    QCOMPARE(list.verticalScrollOffset(), 0);
+}
+
 void TestAntDataDisplayA::cardChromeAlignmentAndCustomization()
 {
     // 上游 v6 对齐：extra 文本使用 colorText（extraColor 默认），不再是主色。
@@ -859,6 +936,61 @@ void TestAntDataDisplayA::cardChromeAlignmentAndCustomization()
     // 清空网格后 cell 容器随布局移除（deleteLater 需要事件循环派发）。
     gridCard.clearGridItems();
     QTRY_COMPARE_WITH_TIMEOUT(body->findChildren<QWidget*>(QStringLiteral("ant-card-grid-cell")).size(), 0, 3000);
+}
+
+void TestAntDataDisplayA::inlineIconTagAndBadge()
+{
+    AntTag tag(QStringLiteral("Close"));
+    QCOMPARE(tag.sizeHint().height(), 22);
+    const int width = tag.sizeHint().width();
+    tag.setClosable(true);
+    QCOMPARE(tag.sizeHint().width(), width + 13);
+    tag.resize(tag.sizeHint());
+    QSignalSpy closed(&tag, &AntTag::closeRequested);
+    QTest::mousePress(&tag, Qt::LeftButton, Qt::NoModifier, QPoint(8, 11));
+    QTest::mouseRelease(&tag, Qt::LeftButton, Qt::NoModifier, QPoint(tag.width() - 12, 11));
+    QCOMPARE(closed.count(), 0);
+    QTest::keyClick(&tag, Qt::Key_Return);
+    QCOMPARE(closed.count(), 1);
+    tag.setClosable(false);
+    tag.setCheckable(true);
+    QTest::keyClick(&tag, Qt::Key_Space);
+    QVERIFY(tag.isChecked());
+    tag.setEnabled(false);
+    QTest::keyClick(&tag, Qt::Key_Space);
+    QVERIFY(tag.isChecked());
+
+    AntBadge badge(8);
+    QCOMPARE(badge.sizeHint(), QSize(20, 20));
+    badge.setSize(Ant::Size::Small);
+    QCOMPARE(badge.sizeHint(), QSize(14, 14));
+    badge.setBadgeMode(Ant::BadgeMode::Dot);
+    QCOMPARE(badge.sizeHint(), QSize(6, 6));
+    badge.setBadgeMode(Ant::BadgeMode::Default);
+    badge.setCount(128);
+    QVERIFY(badge.sizeHint().width() > badge.sizeHint().height());
+    badge.resize(badge.sizeHint());
+    QSignalSpy badgeClicks(&badge, &AntBadge::clicked);
+    QTest::mousePress(&badge, Qt::LeftButton);
+    QCOMPARE(badgeClicks.count(), 0);
+    QTest::mouseRelease(&badge, Qt::LeftButton);
+    QCOMPARE(badgeClicks.count(), 1);
+
+    QWidget host;
+    AntIcon loading(QStringLiteral("LoadingOutlined"), &host);
+    loading.resize(24, 24);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QTRY_VERIFY(loading.spinAngle() != 0);
+    loading.setIconName(QStringLiteral("HeartTwoTone"));
+    QCOMPARE(loading.spinAngle(), 0);
+    loading.setDisabled(true);
+    QImage image(loading.size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    loading.render(&image);
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x)
+            QVERIFY(image.pixelColor(x, y) != antTheme->tokens().colorPrimary);
 }
 
 QTEST_MAIN(TestAntDataDisplayA)

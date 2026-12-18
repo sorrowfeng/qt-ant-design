@@ -27,6 +27,7 @@ private slots:
     void dropdownClickTargetAndMenuItem();
     void dropdownRejectsOutOfDomainPlacement();
     void menuSubmenuPopupItemSelection();
+    void menuNavigationWaitsForConfirmation();
     void selectKeyboardNavigationSkipsDisabledOptions();
     void cascaderPopupColumnSelection();
     void datePickerPopupSelection();
@@ -188,6 +189,56 @@ void TestAntInteractions::menuSubmenuPopupItemSelection()
     QTRY_COMPARE_WITH_TIMEOUT(menu.selectedKey(), QStringLiteral("analytics"), 300);
     QCOMPARE(clickedSpy.takeLast().at(0).toString(), QStringLiteral("analytics"));
     QCOMPARE(selectedSpy.takeLast().at(0).toString(), QStringLiteral("analytics"));
+}
+
+void TestAntInteractions::menuNavigationWaitsForConfirmation()
+{
+    AntMenu menu;
+    menu.addItem(QStringLiteral("home"), QStringLiteral("Home"));
+    menu.addDivider();
+    menu.addItem(QStringLiteral("locked"), QStringLiteral("Locked"), QString(), QString(), true);
+    QAction open(QStringLiteral("Open"), &menu);
+    QAction close(QStringLiteral("Close"), &menu);
+    menu.addAction(&open);
+    menu.addAction(&close);
+    menu.setSelectedKey(QStringLiteral("home"));
+    QSignalSpy openSpy(&open, &QAction::triggered);
+    QSignalSpy closeSpy(&close, &QAction::triggered);
+    QSignalSpy clicked(&menu, &AntMenu::itemClicked);
+    QSignalSpy selected(&menu, &AntMenu::itemSelected);
+    QSignalSpy changed(&menu, &AntMenu::selectedKeyChanged);
+
+    QTest::keyClick(&menu, Qt::Key_Down);
+    QTest::keyClick(&menu, Qt::Key_Down);
+    QTest::keyClick(&menu, Qt::Key_Up);
+    QCOMPARE(menu.selectedKey(), QStringLiteral("home"));
+    QCOMPARE(openSpy.count(), 0);
+    QCOMPARE(closeSpy.count(), 0);
+    QCOMPARE(clicked.count(), 0);
+    QCOMPARE(selected.count(), 0);
+    QCOMPARE(changed.count(), 0);
+
+    QTest::keyClick(&menu, Qt::Key_Return);
+    QCOMPARE(menu.selectedKey(), QStringLiteral("Open"));
+    QCOMPARE(openSpy.count(), 1);
+    QCOMPARE(clicked.count(), 1);
+    QCOMPARE(selected.count(), 1);
+    QCOMPARE(changed.count(), 1);
+
+    menu.setMode(Ant::MenuMode::Horizontal);
+    menu.setSelectable(false);
+    QTest::keyClick(&menu, Qt::Key_Right);
+    QCOMPARE(closeSpy.count(), 0);
+    QTest::keyClick(&menu, Qt::Key_Enter);
+    QCOMPARE(closeSpy.count(), 1);
+    QCOMPARE(menu.selectedKey(), QStringLiteral("Open"));
+    QCOMPARE(selected.count(), 1);
+
+    // Removing the highlighted action must not arm the action that shifts into its slot.
+    QTest::keyClick(&menu, Qt::Key_Left);
+    menu.removeAction(&open);
+    QTest::keyClick(&menu, Qt::Key_Return);
+    QCOMPARE(closeSpy.count(), 1);
 }
 
 void TestAntInteractions::selectKeyboardNavigationSkipsDisabledOptions()

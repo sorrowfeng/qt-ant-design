@@ -242,6 +242,9 @@ void TestAntAdvancedInteractions::tabsKeyboardAddAndCloseFlow()
 
     tabs.setFocus();
     QTest::keyClick(&tabs, Qt::Key_Right);
+    QCOMPARE(tabs.activeKey(), QStringLiteral("one"));
+    QCOMPARE(currentSpy.count(), 0);
+    QTest::keyClick(&tabs, Qt::Key_Return);
     QCOMPARE(tabs.activeKey(), QStringLiteral("three"));
     QCOMPARE(currentSpy.count(), 1);
     QCOMPARE(currentSpy.takeFirst().at(0).toInt(), 2);

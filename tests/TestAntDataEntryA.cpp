@@ -36,6 +36,9 @@ private slots:
     void segmentedCachesLayoutAndScopesUpdates();
     void sliderCachesGeometryAndScopesUpdates();
     void sliderExtremeIntegerRangeIsStable();
+    void sliderKeyboardRangeAndTracking();
+    void inputNumberStepStates();
+    void inputNumberTabFocus();
     void sliderMarksReserveLabelHeight();
     void sliderBubbleFloatsAboveMarkedHandle();
     void sliderBubbleArrowJoinsSurface();
@@ -389,6 +392,92 @@ void TestAntDataEntryA::propertiesAndSignals()
     QCOMPARE(w6->suggestionCount(), 0);
 }
 
+void TestAntDataEntryA::sliderKeyboardRangeAndTracking()
+{
+    AntSlider slider;
+    slider.setOrientation(Qt::Vertical);
+    slider.setValue(40);
+    QTest::keyClick(&slider, Qt::Key_Up);
+    QCOMPARE(slider.value(), 41);
+    slider.setReverse(true);
+    QTest::keyClick(&slider, Qt::Key_Up);
+    QCOMPARE(slider.value(), 40);
+    slider.setReverse(false);
+    slider.setOrientation(Qt::Horizontal);
+    slider.setRangeMode(true);
+    slider.setRangeValues(20, 60);
+    slider.resize(220, 32);
+    slider.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&slider));
+    slider.setFocus(Qt::TabFocusReason);
+    QTest::keyClick(&slider, Qt::Key_Right);
+    QCOMPARE(slider.rangeStart(), 21);
+    QTest::keyClick(&slider, Qt::Key_Tab);
+    QTest::keyClick(&slider, Qt::Key_Left);
+    QCOMPARE(slider.rangeEnd(), 59);
+
+    slider.setRangeMode(false);
+    slider.setTracking(false);
+    QSignalSpy changes(&slider, &AntSlider::valueChanged);
+    QTest::mousePress(&slider, Qt::LeftButton, Qt::NoModifier, QPoint(110, 16));
+    QCOMPARE(slider.sliderPosition(), 50);
+    QCOMPARE(slider.value(), 40);
+    QCOMPARE(changes.count(), 0);
+    QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, QPoint(110, 16));
+    QCOMPARE(slider.value(), 50);
+    QCOMPARE(changes.count(), 1);
+}
+
+void TestAntDataEntryA::inputNumberTabFocus()
+{
+    QWidget host;
+    host.resize(300, 130);
+    host.move(100, 100);
+    QLineEdit first(&host);
+    AntInputNumber number(&host);
+    number.setValue(42);
+    number.setGeometry(20, 60, 160, 32);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QApplication::setActiveWindow(&host);
+    first.setFocus();
+    QTest::keyClick(&first, Qt::Key_Tab);
+    QTRY_VERIFY(number.hasFocus());
+    const auto* editor = number.findChild<QLineEdit*>();
+    QVERIFY(editor);
+    QCOMPARE(editor->selectedText(), QStringLiteral("42"));
+    if (!number.underMouse())
+    {
+        QTest::qWait(220);
+        QVERIFY(number.controlsProgress() < 0.01);
+    }
+}
+
+void TestAntDataEntryA::inputNumberStepStates()
+{
+    AntInputNumber input;
+    input.setSize(Ant::Size::Small);
+    input.setRange(0, 10);
+    input.setValue(9);
+    auto* editor = input.findChild<QLineEdit*>();
+    QVERIFY(editor);
+    QCOMPARE(editor->font().pixelSize(), antTheme->tokens().fontSize);
+    input.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&input));
+    input.setFocus();
+    QTest::keyClick(&input, Qt::Key_Up);
+    QCOMPARE(input.value(), 10.0);
+    QVERIFY(!input.stepEnabledFlags().testFlag(QAbstractSpinBox::StepUpEnabled));
+    input.setReadOnly(true);
+    QTRY_VERIFY(input.controlsProgress() < 0.01);
+    QTest::keyClick(&input, Qt::Key_Down);
+    QCOMPARE(input.value(), 10.0);
+    input.setReadOnly(false);
+    input.setStatus(Ant::Status::Error);
+    input.setVariant(Ant::Variant::Filled);
+    QCOMPARE(editor->palette().color(QPalette::Text), antTheme->tokens().colorError);
+}
+
 void TestAntDataEntryA::sliderExtremeIntegerRangeIsStable()
 {
     const int minimum = std::numeric_limits<int>::min();
@@ -511,6 +600,7 @@ void TestAntDataEntryA::inputNumberOutlinedFrameStaysVisibleAroundLineEdit()
     QVERIFY(editor->geometry().top() > input.rect().top());
     QVERIFY(editor->geometry().bottom() < input.rect().bottom());
 
+    QTest::qWait(240);
     const QImage image = renderWidgetImage(input);
     input.hide();
     QVERIFY(!image.isNull());

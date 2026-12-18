@@ -2,6 +2,11 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include <QPointer>
+#include <QVariantAnimation>
+
+class AntFocusRing;
+
 #include <QDate>
 #include <QWidget>
 
@@ -122,6 +127,10 @@ protected:
     void changeEvent(QEvent* event) override;
 
 private:
+    void updateFrame();
+    QVariantAnimation m_frameTransition;
+    QPointer<AntFocusRing> m_focusRing;
+
     friend class AntDatePickerPopup;
     friend class AntDatePickerStyle;
 
@@ -137,8 +146,6 @@ private:
     Metrics metrics() const;
     QRectF controlRect() const;
     QRectF iconRect(const Metrics& metrics) const;
-    QColor borderColor() const;
-    QColor backgroundColor() const;
     bool canClear() const;
     void updatePopupGeometry();
     void setPanelDate(const QDate& date);
@@ -149,6 +156,7 @@ private:
 
     QDate m_selectedDate;
     QDate m_panelDate;
+    QDate m_keyboardDate;
     QDate m_startDate;
     QDate m_endDate;
     QDate m_minimumDate = QDate(100, 1, 1);

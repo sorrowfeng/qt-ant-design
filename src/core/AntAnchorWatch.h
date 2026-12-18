@@ -18,6 +18,7 @@ class QT_ANT_DESIGN_EXPORT AntAnchorWatch
 {
 public:
     AntAnchorWatch() = default;
+    Q_DISABLE_COPY(AntAnchorWatch)
 
     ~AntAnchorWatch() { clear(); }
 
@@ -46,13 +47,9 @@ public:
             window->installEventFilter(filter);
         }
 
-        // Anchor destruction: Qt emits destroyed() before clearing QPointer
-        // guards, so m_anchor is still non-null here. The anchor's own filter is
-        // removed automatically by QObject destruction; only the window filter
-        // needs explicit removal. We do NOT call removeEventFilter on the
-        // half-destructed anchor.
-        QObject::connect(anchor, &QObject::destroyed, filter, [this, onAnchorDestroyed]() {
-            if (m_anchorWindow)
+        // The anchor is being destroyed. Only detach from its surviving window.
+        m_destroyed = QObject::connect(anchor, &QObject::destroyed, filter, [this, onAnchorDestroyed]() {
+            if (m_anchorWindow && m_filter)
             {
                 m_anchorWindow->removeEventFilter(m_filter);
             }
@@ -70,13 +67,15 @@ public:
     // anchor is still alive (e.g. host destructor, explicit detach).
     void clear()
     {
+        QObject::disconnect(m_destroyed);
+        m_destroyed = {};
         if (m_filter)
         {
             if (m_anchor)
             {
                 m_anchor->removeEventFilter(m_filter);
             }
-            if (m_anchorWindow)
+            if (m_anchorWindow && m_filter)
             {
                 m_anchorWindow->removeEventFilter(m_filter);
             }
@@ -93,5 +92,6 @@ public:
 private:
     QPointer<QWidget> m_anchor;
     QPointer<QWidget> m_anchorWindow;
-    QObject* m_filter = nullptr;
+    QPointer<QObject> m_filter;
+    QMetaObject::Connection m_destroyed;
 };

@@ -24,13 +24,13 @@
 
 ## 项目状态
 
-- 同步日期：`2026-07-16`
-- 当前版本：`0.1.2`（根目录 `VERSION` 为唯一版本源；CMake 生成并安装 `core/QtAntDesignVersion.h`；发布记录见 `CHANGELOG.md`，流程见 `docs/versioning.md`）
+- 状态与测试清单复核于 `2026-12-18`
+- 当前版本：`0.1.3`（根目录 `VERSION` 为唯一版本源；CMake 生成并安装 `core/QtAntDesignVersion.h`；发布记录见 `CHANGELOG.md`，流程见 `docs/versioning.md`）
 - 状态总览：`docs/project-status.md`
-- Ant Design 上游移植待办：`docs/porting-todo.md`（antd 6.6.2 / icons-svg 4.5.0 差距清单）
+- Ant Design 上游移植待办：`docs/porting-todo.md`，最新行为差距与验证范围见 `docs/antd-6.7-review.md`（antd 6.7.4）
 - 代码审计与整改清单：`docs/code-audit-optimization.md`
 - 历史问题记录：`docs/archive/issue-log.md`；当前新增问题优先使用 GitHub Issues 跟踪
-- 已实现公开组件总数：`91`（`src/widgets` 有 `112` 个 `Ant*.h`，包含 `91` 个公开组件头、`19` 个 Qt 风格别名头、安装的非组件窗口帧 helper `AntWindowFrame`，以及内部非安装弹层 helper `AntSelectPopup`）
+- `src/widgets` 中 114 个 `Ant*.h` 包含 91 个公开组件头、19 个 Qt 风格别名、随库安装的 `AntWindowFrame` 和 3 个内部头文件（`AntSelectPopup.h`、`AntFeedbackOverlay_p.h`、`AntFeedbackBackdrop_p.h`）。
 - Ant Design 标准组件覆盖率：`70 / 70`（100%）
 - 子组件/变体完整度：`15 / 15`（100%）
 - Qt / 桌面扩展组件：`19`（AntWindow、AntDialog、AntInputDialog、AntRibbon、AntWidget、AntStatusBar、AntScrollBar、AntMenuBar、AntToolBar、AntToolButton、AntScrollArea、AntStackedWidget、AntFileDialog、AntPlainTextEdit、AntDockManager、AntDockWidget、AntLog、AntNav、AntNavItem）
@@ -40,9 +40,9 @@
 - Qt 风格别名：名字与常用 Qt 控件无法直观对应的组件提供轻量头文件别名（如 `AntLabel.h` → `AntTypography`）；仅大小写差异时以 Qt 命名为准（如 `AntCheckBox`、`AntToolTip`），不保留旧拼写兼容 alias。
 - 示例程序架构：`ExampleWindow` 继承 `AntWindow`，使用 `AntWidget` 构建布局，`AntNav` / `AntNavItem` 实现侧边栏导航，`AntCard` 作为各示例区块容器，`AntTypography` 替代 `QLabel` 实现主题感知文本，示例页面零样式操作（无 QPalette/setAutoFillBackground/setFont/setStyleSheet）
 - 视觉审计状态：可对比的 Ant Design 标准组件均记录为 `Pass`，Qt-only 扩展记录为 `Local Pass`，详情见 `docs/visual-audit.md`
-- README 组件截图画廊：`resources/images/components/` 提交 `176` 张 Light/Dark PNG，覆盖 `88` 个视觉组件条目；`AntDockManager` 通过 DockWidget 示例页展示，弹层/反馈类控件截图使用代表性的打开或激活状态
+- README 组件截图画廊：`resources/images/components/` 提交 `180` 张 Light/Dark PNG，覆盖 `90` 个视觉组件条目；`AntDockManager` 通过 DockWidget 示例页展示，弹层/反馈类控件截图使用代表性的打开或激活状态
 - Icon 状态：内置 `848` 个官方 `@ant-design/icons-svg@4.5.0` SVG 资源，清单见 `docs/ant-design-icons.md`
-- 测试状态：当前 Windows 顶层默认配置注册 `52` 个深度/系统 CTest 条目，启用 `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON` 时另有 `106` 个逐控件 smoke 条目（合计 `158`；`2026-08-29` 新增 `AntBorderBeam`/`AntListy` 后 smoke +2、深度 +1）；`2026-07-16` 最新 Qt6 Debug 全量 `155 / 155` 通过，总耗时 `379.87s`。最终 Qt5 P1/P2 定向矩阵 `5 / 5` 通过，链接到 MSVC ASan 插桩库的 9 个关键目标 `9 / 9` 通过；本地尚未覆盖 UBSan
+- Windows 顶层配置包含 56 项深度和系统测试，开启逐控件烟测后增加 106 项，共 162 项。2026-12-18 在 macOS 上运行 Qt 6.11.2 Debug 全量 161/161、Qt 5.15.2 Debug 深度和系统测试 55/55、Qt 6 ASan 和 UBSan 定向测试 17/17，均通过。详见 `docs/antd-6.7-review.md`。
 - 逐控件可靠性覆盖矩阵：`docs/reliability-coverage.md`，列出 91 个公开组件的专项行为/API、生命周期、Meta 属性、主题切换和渲染烟测覆盖情况
 
 ## P0-P2 代码审计整改（2026-07-16）
@@ -431,7 +431,7 @@ bool AntXxxStyle::drawWidget(QWidget* widget, QPaintEvent* event)
 ## 构建与安装
 
 - 手工 `cmake -S/-B` 构建支持 CMake 3.16+；`CMakePresets.json` 使用 schema v3，需要 CMake 3.21+。
-- 当前 CI 定义的矩阵为：Windows Qt 5.15.2 Debug static、Qt 6.7.3 Debug static、Qt 6.7.3 Release shared；Linux Qt 5.15.2 Debug static + ASan/UBSan、Qt 5.15.2 Release shared；macOS Qt 6.7.3 Release shared。所有非 sanitizer 配置执行安装；sanitizer 配置只构建和测试、刻意跳过安装。Windows hosted runner 的非交互会话会无诊断终止聚合 GUI 套件 `TestAntDataEntryB`、`TestAntDataDisplayB`、`TestAntQtExtensions`，因此远端 Windows 作业排除这三项；Linux sanitizer 完整执行前两套，并执行 `TestAntQtExtensions` 中适合 headless 的 Form/生命周期切片，完整套件仍保留在本地 Windows 验证中。Windows 作业还执行安装示例 smoke 与独立 installed consumer。该描述表示工作流已配置，不代表尚未实际触发的新远程矩阵已通过。
+- 当前 CI 定义的矩阵为：Windows Qt 5.15.2 Debug static、Qt 6.7.3 Debug static、Qt 6.7.3 Release shared；Linux Qt 5.15.2 Debug static + ASan/UBSan、Qt 5.15.2 Release shared；macOS Qt 6.7.3 Release shared。所有非 sanitizer 配置执行安装；sanitizer 配置只构建和测试、刻意跳过安装。Windows hosted runner 的非交互会话会无诊断终止聚合 GUI 套件 `TestAntDataEntryB`、`TestAntDataDisplayB`、`TestAntQtExtensions`，因此远端 Windows 作业排除这三项；Linux sanitizer 执行这三组完整测试并额外检查 2× 主题切换截图，完整套件仍保留在本地 Windows 验证中。Windows 作业还执行安装示例 smoke 与独立 installed consumer。该描述表示工作流已配置，不代表尚未实际触发的新远程矩阵已通过。
 
 ```powershell
 cmake -S . -B build -DCMAKE_INSTALL_PREFIX=D:/Project/GitProject/qt-ant-design/install
@@ -454,10 +454,10 @@ cmake --install build --config Debug
 项目使用 QTest 与 CTest 脚本进行自动化测试，覆盖所有 91 个公开组件的属性、getter/setter、信号验证、生命周期压力场景和安装消费方验证。
 
 - **测试框架**：Qt Test（QTest + QSignalSpy，跟随自动检测到的 Qt 主版本）
-- **测试数量**：Windows 顶层默认配置当前有 51 个深度/系统 CTest 条目；其中 `TestAntHighDpiScaling` 注册 4 个缩放/初始化条目，`TestAntQtVersionVisualParity` 另注册 2 个 atlas scale 条目，并包含 QR、Dock 限制、System32 DLL 路径和 CI policy 等门禁。启用 `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON` 时追加 104 个 `WidgetSmoke.<Type>` 逐控件编译/构造/基础渲染条目，共 155 个。非 Windows 不注册 `TestAntExampleGuiSubsystem`，因此相同顶层选项下少 1 项。
+- **测试数量** Windows 顶层配置注册 56 项深度和系统测试，包含 5 档缩放和 1 个初始化条目。启用 `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON` 时追加 106 个 `WidgetSmoke.<Type>` 条目，共 162 项。非 Windows 不注册 `TestAntExampleGuiSubsystem`，相同配置下少 1 项。
 - **覆盖组件**：91 个公开组件全部覆盖，内部 helper 随宿主组件测试；逐控件覆盖矩阵见 `docs/reliability-coverage.md`
 - **运行方式**：`ctest -C Debug --output-on-failure`
-- **验证结果**：`2026-05-30` 深度/系统基线 `37 / 37` CTest 目标通过；`2026-06-01` Qt5/Qt6 视觉一致性、视觉 atlas、度量审计、Windows High DPI、无 QSS 门禁和 example 页面遍历定向验证通过；`2026-06-24` 逐控件 `widget-smoke` CTest `104 / 104` 通过；`2026-07-16` P0 历史全量 `153 / 153` 通过，P1/P2 完成后的当前 Qt6 Debug 全量 `155 / 155` 在 `379.87s` 内通过，Qt5 最终定向 `5 / 5` 通过，MSVC ASan 关键目标 `9 / 9` 通过，shared Release 安装 consumer `1 / 1` 通过。本地 UBSan 尚未覆盖；新 CI 矩阵是否通过以对应 GitHub Actions 运行结果为准。
+- **验证结果**：`2026-05-30` 深度/系统基线 `37 / 37` CTest 目标通过；`2026-06-01` Qt5/Qt6 视觉一致性、视觉 atlas、度量审计、Windows High DPI、无 QSS 门禁和 example 页面遍历定向验证通过；`2026-06-24` 逐控件 `widget-smoke` CTest `104 / 104` 通过；`2026-07-16` P0 历史全量 `153 / 153` 通过，P1/P2 完成时的 Qt6 Debug 全量 `155 / 155` 在 `379.87s` 内通过，Qt5 最终定向 `5 / 5` 通过，MSVC ASan 关键目标 `9 / 9` 通过，shared Release 安装 consumer `1 / 1` 通过。该次 Windows 验证未覆盖 UBSan；新 CI 矩阵是否通过以对应 GitHub Actions 运行结果为准。
 - **原生输入专项**：`TestAntQtExtensions` 的 Win32 `SendInput` 桌面输入路径默认关闭；需要真实桌面输入验证时显式设置 `QT_ANT_DESIGN_ENABLE_NATIVE_INPUT_TESTS=1`
 
 ### 测试文件结构
