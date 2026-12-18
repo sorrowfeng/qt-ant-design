@@ -588,7 +588,7 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
       <aside class="side">
         <a href="#requirements">环境要求</a>
         <a href="#fast-path">构建示例</a>
-        <a href="#upgrading">升级到 dev</a>
+        <a href="#upgrading">升级到 v0.2.0</a>
         <a href="#subdir">子目录接入</a>
         <a href="#package">安装包接入</a>
         <a href="#startup">启动初始化</a>
@@ -603,11 +603,11 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
             <li>C++17 编译器，CMake 3.16+（使用 <code>CMakePresets.json</code> 需要 CMake 3.21+）。</li>
             <li>支持 Windows、macOS、Linux；Windows 下推荐在 <code>QApplication</code> 创建前启用高 DPI 感知，项目已提供统一启动入口。</li>
           </ul>
-          <div class="callout">当前发布版为 <strong>v0.1.3</strong>。本文档包含尚未发布的开发版接口。<a href="#upgrading">查看升级注意事项</a></div>
+          <div class="callout">当前发布版为 <a href="https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0"><strong>v0.2.0</strong></a>。请使用同一版本的头文件与库重新编译应用。<a href="#upgrading">查看升级注意事项</a></div>
         </section>
         <section id="fast-path">
           <h2>构建示例</h2>
-          <p>本指南的组件 API 对应 <a href="https://github.com/sorrowfeng/qt-ant-design/tree/dev">dev 分支</a>。在项目根目录执行下列命令，将 Qt 路径替换为本机的安装目录。</p>
+          <p>本指南的组件 API 对应 <a href="https://github.com/sorrowfeng/qt-ant-design/tree/v0.2.0">v0.2.0</a>。在项目根目录执行下列命令，将 Qt 路径替换为本机的安装目录。</p>
           <div class="quick-steps">
             <div class="quick-step"><strong>1. 配置 Qt 套件</strong><p>把 <code>CMAKE_PREFIX_PATH</code> 指向当前 Qt5 或 Qt6 安装目录。</p></div>
             <div class="quick-step"><strong>2. 构建 example</strong><p>先验证示例窗口、图标、弹层和高 DPI 表现是否符合预期。</p></div>
@@ -618,9 +618,10 @@ cmake --build build --config Debug --target qt-ant-design-example</code></pre>
           <p>默认构建静态库；需要动态库时传 <code>-DBUILD_SHARED_LIBS=ON</code>。作为子项目被 <code>add_subdirectory()</code> 引入时，示例、测试与逐控件 smoke 默认关闭，只构建库。</p>
         </section>
         <section id="upgrading">
-          <h2>从 v0.1.3 升级到 dev</h2>
-          <p>请同步更新头文件和库，重新编译应用。以下改动会影响已有界面和信号处理。</p>
+          <h2>从 v0.1.3 升级到 v0.2.0</h2>
+          <p>请同步更新头文件和库，重新配置 CMake 并编译应用。新版共享库与 v0.1.3 的二进制接口不兼容。</p>
           <ul>
+            <li>若保存了 <code>AntTheme::applyConfiguration</code> 的函数指针，请补上第五个参数 <code>Ant::ThemeDensity</code>。调用 <code>AntRibbonGroup::addAction</code> 时可传入 <code>QIcon{}</code> 明确指定空图标。</li>
             <li><a href="../components/#antbutton">Button</a> 的焦点环绘制在按钮外侧。默认密度的三档高度为 24、32 和 40 个逻辑像素。</li>
             <li><a href="../components/#antselect">Select</a> 和 <a href="../components/#anttreeselect">TreeSelect</a> 在选择框内搜索。多选标签按可用宽度换行，布局应留出足够高度。</li>
             <li><a href="../components/#anttimepicker">TimePicker</a> 点击时间列先预览，确认后提交，Esc 取消。</li>
@@ -688,7 +689,7 @@ cmake --build build --config Debug --target qt-ant-design-example
       </article>
     </section>
   </main>
-  <footer class="footer">qt-ant-design · v0.1.3 · Qt Widgets implementation of Ant Design · <a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></footer>
+  <footer class="footer">qt-ant-design · <a href="https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0">v0.2.0</a> · Qt Widgets implementation of Ant Design · <a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></footer>
   <script>
     const escapeHtml = value => value
       .replace(/&/g, '&amp;')
