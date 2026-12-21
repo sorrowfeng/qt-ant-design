@@ -25,13 +25,18 @@
 namespace
 {
 constexpr int TriggerHeight = 32;
-constexpr int TriggerMinWidth = 160;
+constexpr int TriggerMinWidth = 152;
 constexpr int FileItemHeight = 28;
 constexpr int PictureItemHeight = 48;
-constexpr int CardSize = 100;
+constexpr int CardSize = 102;
 constexpr int CardGap = 8;
-constexpr int GridColumns = 4;
+constexpr int PreferredCardColumns = 4;
 constexpr int MaxThumbnailCacheBudgetBytes = 256 * 1024 * 1024;
+
+int cardColumns(int width)
+{
+    return 1 + qMax(0, width - CardSize) / (CardSize + CardGap);
+}
 
 QString normalizedThumbnailSource(const QString& path)
 {
@@ -63,6 +68,11 @@ AntUpload::AntUpload(QWidget* parent)
     setAutoFillBackground(false);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    connect(antTheme, &AntTheme::themeChanged, this, [this]() {
+        invalidateUploadLayout();
+        updateGeometry();
+        update();
+    });
     syncUploadPerfCounters();
 }
 
@@ -336,6 +346,22 @@ QSize AntUpload::minimumSizeHint() const
     return uploadLayout().minimumSizeHint;
 }
 
+bool AntUpload::hasHeightForWidth() const
+{
+    return m_listType == Ant::UploadListType::PictureCard && !m_draggerMode;
+}
+
+int AntUpload::heightForWidth(int width) const
+{
+    if (!hasHeightForWidth())
+        return -1;
+
+    const bool canAdd = m_maxCount <= 0 || m_files.size() < m_maxCount;
+    const int slotsNeeded = m_files.size() + (canAdd ? 1 : 0);
+    const int rows = 1 + qMax(0, slotsNeeded - 1) / cardColumns(width);
+    return rows * CardSize + (rows - 1) * CardGap;
+}
+
 void AntUpload::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event)
@@ -546,20 +572,18 @@ const AntUpload::UploadLayout& AntUpload::uploadLayout() const
     }
     else if (m_listType == Ant::UploadListType::PictureCard)
     {
-        const int cardAreaWidth = GridColumns * CardSize + (GridColumns - 1) * CardGap;
+        const int columns = cardColumns(width());
+        const int cardAreaWidth = PreferredCardColumns * CardSize + (PreferredCardColumns - 1) * CardGap;
         const bool canAdd = m_maxCount <= 0 || m_files.size() < m_maxCount;
-        const int totalSlots = m_files.size() + (canAdd ? 1 : 0);
-        const int rows = totalSlots > 0 ? (totalSlots + GridColumns - 1) / GridColumns : 1;
-        const int h = rows * CardSize + (rows - 1) * CardGap;
-        layout.sizeHint = QSize(qMax(contentWidth, cardAreaWidth), h);
+        layout.sizeHint = QSize(cardAreaWidth, heightForWidth(cardAreaWidth));
         layout.minimumSizeHint = QSize(CardSize, CardSize);
         layout.fileCardRects.reserve(m_files.size());
         layout.fileCardPreviewRects.reserve(m_files.size());
         layout.fileCardRemoveRects.reserve(m_files.size());
         for (int i = 0; i < m_files.size(); ++i)
         {
-            const int col = i % GridColumns;
-            const int row = i / GridColumns;
+            const int col = i % columns;
+            const int row = i / columns;
             const QRect cardRect(col * (CardSize + CardGap), row * (CardSize + CardGap), CardSize, CardSize);
             layout.fileCardRects.append(cardRect);
             const int size = 24;
@@ -571,14 +595,19 @@ const AntUpload::UploadLayout& AntUpload::uploadLayout() const
         if (canAdd)
         {
             const int triggerIndex = m_files.size();
-            const int col = triggerIndex % GridColumns;
-            const int row = triggerIndex / GridColumns;
+            const int col = triggerIndex % columns;
+            const int row = triggerIndex / columns;
             layout.triggerRect = QRect(col * (CardSize + CardGap), row * (CardSize + CardGap), CardSize, CardSize);
         }
     }
     else
     {
-        layout.triggerRect = QRect(0, 0, qMin(width(), TriggerMinWidth), TriggerHeight);
+        const auto& token = antTheme->tokens();
+        QFont labelFont = font();
+        labelFont.setPixelSize(token.fontSize);
+        const int buttonWidth = QFontMetrics(labelFont).horizontalAdvance(QStringLiteral("Click to Upload"))
+            + token.fontSize + token.marginXS + 2 * token.padding;
+        layout.triggerRect = QRect(0, 0, qMin(width(), buttonWidth), token.controlHeight);
         const int itemH = m_listType == Ant::UploadListType::Picture ? PictureItemHeight : FileItemHeight;
         int y = layout.triggerRect.bottom() + 9;
         layout.fileItemRects.reserve(m_files.size());
@@ -587,8 +616,9 @@ const AntUpload::UploadLayout& AntUpload::uploadLayout() const
             layout.fileItemRects.append(QRect(0, y, width(), itemH));
             y += itemH;
         }
-        layout.sizeHint = QSize(contentWidth, TriggerHeight + 16 + itemH * m_files.size());
-        layout.minimumSizeHint = QSize(TriggerMinWidth, TriggerHeight);
+        layout.sizeHint = QSize(m_files.isEmpty() ? buttonWidth : contentWidth,
+                                token.controlHeight + (m_files.isEmpty() ? 0 : 16 + itemH * m_files.size()));
+        layout.minimumSizeHint = QSize(buttonWidth, token.controlHeight);
     }
 
     layout.valid = true;

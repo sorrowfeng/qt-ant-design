@@ -12,7 +12,7 @@ unset(_qt_ant_design_default_widget_smoke)
 
 function(add_ant_test TEST_NAME)
     add_executable(${TEST_NAME} ${TEST_NAME}.cpp)
-    target_link_libraries(${TEST_NAME} PRIVATE qt-ant-design Qt${QT_VERSION_MAJOR}::Test)
+    target_link_libraries(${TEST_NAME} PRIVATE ${ARGN} qt-ant-design Qt${QT_VERSION_MAJOR}::Test)
     add_test(NAME ${TEST_NAME} COMMAND ${TEST_NAME} -o -,txt)
     # Default timeout caps hangs from event loops, popups, or blocking
     # animations so a stuck test fails fast instead of stalling the CI job.
@@ -97,6 +97,7 @@ if(QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS)
         "AntIcon|AntIcon.h|new AntIcon()"
         "AntImage|AntImage.h|new AntImage()"
         "AntInput|AntInput.h|new AntInput()"
+        "AntInputOTP|AntInput.h|new AntInputOTP()"
         "AntInputDialog|AntInputDialog.h|new AntInputDialog()"
         "AntInputNumber|AntInputNumber.h|new AntInputNumber()"
         "AntLayout|AntLayout.h|new AntLayout()"
@@ -342,6 +343,11 @@ add_test(NAME TestAntNoStyleSheetUsage
         -DANT_SOURCE_DIR=${PROJECT_SOURCE_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/TestAntNoStyleSheetUsage.cmake
 )
+
+if(TARGET qt-ant-design-website-pages)
+    add_ant_test(TestAntWebsite qt-ant-design-website-pages)
+    target_sources(TestAntWebsite PRIVATE ../examples/website/website.qrc)
+endif()
 
 if(TARGET qt-ant-design-example)
     if(WIN32)

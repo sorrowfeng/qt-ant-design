@@ -6,6 +6,7 @@
 #include <QStyleOption>
 
 #include "styles/AntIconPainter.h"
+#include "styles/AntIconSvgRenderer.h"
 #include "widgets/AntSteps.h"
 
 AntStepsStyle::AntStepsStyle(QStyle* style)
@@ -82,7 +83,7 @@ void AntStepsStyle::drawSteps(const QStyleOption* option, QPainter* painter, con
         const QColor color = steps->statusColor(status);
         const AntStepItem step = steps->stepAt(i);
         const bool disabled = step.disabled;
-        const QFont titleFontForItem = AntStyleBase::withPixelSize(painter->font(), m.titleFontSize, status == Ant::StepStatus::Process ? QFont::DemiBold : QFont::Normal);
+        const QFont titleFontForItem = AntStyleBase::withPixelSize(painter->font(), m.titleFontSize, QFont::Normal);
         const QFont descFontForItem = AntStyleBase::withPixelSize(painter->font(), m.descFontSize, QFont::Normal);
 
         // Tail line（navigation 类型省略连接线）
@@ -90,19 +91,20 @@ void AntStepsStyle::drawSteps(const QStyleOption* option, QPainter* painter, con
         {
             if (steps->direction() == Ant::Orientation::Horizontal)
             {
-                const int y = circle.center().y();
+                const qreal y = circle.top() + circle.height() / 2.0 + 0.5;
                 int headerWidth = QFontMetrics(titleFontForItem).horizontalAdvance(step.title);
                 if (!step.subTitle.isEmpty())
                 {
                     headerWidth += token.marginXS + QFontMetrics(descFontForItem).horizontalAdvance(step.subTitle);
                 }
                 const int x1 = textArea.left() + headerWidth + token.margin;
-                const int x2 = itemRect.right() - token.marginXS;
-                painter->setPen(QPen(i < steps->currentIndex() ? token.colorPrimary : token.colorSplit,
-                                    m.tailThickness, Qt::SolidLine, Qt::RoundCap));
+                const int x2 = itemRect.right() + 1 - token.margin;
+                const QColor line = steps->effectiveStatus(i + 1) == Ant::StepStatus::Error ? token.colorError
+                    : i < steps->currentIndex() ? token.colorPrimary : token.colorTextDisabled;
+                painter->setPen(QPen(line, m.tailThickness, Qt::SolidLine, Qt::FlatCap));
                 if (x2 > x1)
                 {
-                    painter->drawLine(QPoint(x1, y), QPoint(x2, y));
+                    painter->drawLine(QPointF(x1, y), QPointF(x2, y));
                 }
             }
             else
@@ -135,7 +137,6 @@ void AntStepsStyle::drawSteps(const QStyleOption* option, QPainter* painter, con
         else
         {
             QColor fill = Qt::transparent;
-            QColor border = color;
             QColor numberColor = color;
             if (status == Ant::StepStatus::Process)
             {
@@ -145,22 +146,19 @@ void AntStepsStyle::drawSteps(const QStyleOption* option, QPainter* painter, con
             else if (status == Ant::StepStatus::Finish)
             {
                 fill = token.colorPrimaryBg;
-                border = token.colorPrimaryBg;
             }
             else if (status == Ant::StepStatus::Error)
             {
                 fill = token.colorError;
-                border = token.colorError;
                 numberColor = token.colorTextLightSolid;
             }
             else
             {
-                fill = token.colorFillQuaternary;
-                border = disabled ? token.colorBorderDisabled : token.colorBorder;
-                numberColor = disabled ? token.colorTextDisabled : token.colorTextTertiary;
+                fill = token.colorFillTertiary;
+                numberColor = disabled ? token.colorTextDisabled : token.colorTextSecondary;
             }
 
-            painter->setPen(QPen(border, 2));
+            painter->setPen(Qt::NoPen);
             painter->setBrush(fill);
             painter->drawEllipse(circle);
 
@@ -169,11 +167,15 @@ void AntStepsStyle::drawSteps(const QStyleOption* option, QPainter* painter, con
             {
                 const Ant::IconType iconType = status == Ant::StepStatus::Error ? Ant::IconType::Close : Ant::IconType::Check;
                 const QColor iconColor = status == Ant::StepStatus::Finish ? token.colorPrimary : token.colorTextLightSolid;
-                AntIconPainter::drawIcon(*painter, iconType, QRectF(circle).adjusted(8, 8, -8, -8), iconColor);
+                const auto name = status == Ant::StepStatus::Error ? QStringLiteral("CloseOutlined")
+                                                                   : QStringLiteral("CheckOutlined");
+                const QRectF icon = QRectF(circle).adjusted(9, 9, -9, -9);
+                if (!AntIconSvgRenderer::drawIcon(*painter, name, icon, iconColor))
+                    AntIconPainter::drawIcon(*painter, iconType, icon, iconColor);
             }
             else
             {
-                const QFont iconFont = AntStyleBase::withPixelSize(painter->font(), 14, QFont::DemiBold);
+                const QFont iconFont = AntStyleBase::withPixelSize(painter->font(), token.fontSize, QFont::Normal);
                 painter->setFont(iconFont);
                 painter->setPen(numberColor);
                 painter->drawText(circle, Qt::AlignCenter, steps->iconText(status, i));
@@ -182,7 +184,7 @@ void AntStepsStyle::drawSteps(const QStyleOption* option, QPainter* painter, con
 
         // Title
         painter->setFont(titleFontForItem);
-        painter->setPen(disabled ? token.colorTextDisabled : (status == Ant::StepStatus::Error ? token.colorError : (status == Ant::StepStatus::Wait ? token.colorTextSecondary : token.colorText)));
+        painter->setPen(disabled ? token.colorTextDisabled : (status == Ant::StepStatus::Error ? token.colorError : (status == Ant::StepStatus::Wait ? token.colorTextTertiary : token.colorText)));
         QRect titleRect = textArea;
         if (steps->direction() == Ant::Orientation::Horizontal)
         {
@@ -243,7 +245,7 @@ void AntStepsStyle::drawSteps(const QStyleOption* option, QPainter* painter, con
         if (!step.description.isEmpty())
         {
             painter->setFont(descFontForItem);
-            painter->setPen(disabled ? token.colorTextDisabled : (status == Ant::StepStatus::Error ? token.colorError : token.colorTextSecondary));
+            painter->setPen(disabled ? token.colorTextDisabled : (status == Ant::StepStatus::Process ? token.colorText : token.colorTextTertiary));
             QRect descRect = textArea;
             if (steps->direction() == Ant::Orientation::Horizontal)
             {
@@ -253,7 +255,7 @@ void AntStepsStyle::drawSteps(const QStyleOption* option, QPainter* painter, con
                 }
                 else
                 {
-                    descRect.setTop(titleRect.bottom());
+                    descRect.setTop(titleRect.bottom() + 1);
                 }
             }
             else

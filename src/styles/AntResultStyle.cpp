@@ -74,7 +74,7 @@ void AntResultStyle::drawResult(const QStyleOption* option, QPainter* painter, c
         painter->drawPixmap(layout.iconRect, result->statusIconPixmap(result->devicePixelRatioF()));
     }
 
-    const QFont titleFont = AntStyleBase::withPixelSize(widgetFont, layout.metrics.titleFontSize, QFont::DemiBold);
+    const QFont titleFont = AntStyleBase::withPixelSize(widgetFont, layout.metrics.titleFontSize, QFont::Normal);
     painter->setFont(titleFont);
     painter->setPen(layout.titleColor);
     painter->drawText(layout.titleRect, Qt::AlignCenter | Qt::TextWordWrap, layout.title);

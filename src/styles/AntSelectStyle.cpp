@@ -11,6 +11,7 @@
 #include "core/AntSpinner.h"
 #include "styles/AntFieldStyle_p.h"
 #include "AntIconPainter.h"
+#include "AntIconSvgRenderer.h"
 #include "widgets/AntSelect.h"
 
 namespace
@@ -130,6 +131,13 @@ void AntSelectStyle::drawSelect(const QStyleOption* option, QPainter* painter, c
     }
 
     painter->setFont(AntStyleBase::withPixelSize(select->font(), metrics.fontSize));
+    if (!select->prefixIconName().isEmpty())
+    {
+        const qreal side = metrics.fontSize;
+        AntIconSvgRenderer::drawIcon(*painter, select->prefixIconName(),
+            QRectF(control.left() + metrics.paddingX, control.center().y() - side / 2, side, side),
+            disabled ? token.colorTextDisabled : token.colorText);
+    }
     if (multiMode && !select->m_selectedIndices.isEmpty())
     {
         QList<AntSelect::TagLayout> tags;
@@ -152,7 +160,8 @@ void AntSelectStyle::drawSelect(const QStyleOption* option, QPainter* painter, c
         const QString text = hasValue ? select->currentText() : select->placeholderText();
         const bool dim = !hasValue || select->isOpen();
         painter->setPen(disabled || dim ? AntFieldStyle::mutedText() : token.colorText);
-        const QRectF textRect = control.adjusted(metrics.paddingX, 0, -(metrics.arrowWidth + metrics.paddingX), 0);
+        const QRectF textRect = control.adjusted(metrics.paddingX + select->prefixWidth(), 0,
+                                                 -(metrics.arrowWidth + metrics.paddingX), 0);
         painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft,
                           painter->fontMetrics().elidedText(text, Qt::ElideRight, qFloor(textRect.width())));
     }

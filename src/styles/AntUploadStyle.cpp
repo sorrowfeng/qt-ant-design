@@ -1,4 +1,5 @@
 #include "AntUploadStyle.h"
+#include "AntFieldStyle_p.h"
 
 #include <QEvent>
 #include <QFontMetrics>
@@ -8,26 +9,9 @@
 
 #include "core/AntStyleBase.h"
 #include "styles/AntIconPainter.h"
+#include "styles/AntIconSvgRenderer.h"
 #include "styles/AntPalette.h"
 #include "widgets/AntUpload.h"
-
-namespace
-{
-constexpr int TriggerHeight = 32;
-constexpr int TriggerMinWidth = 160;
-constexpr int FileItemHeight = 28;
-constexpr int PictureItemHeight = 48;
-constexpr int CardSize = 100;
-constexpr int CardGap = 8;
-constexpr int GridColumns = 4;
-
-void drawDashedBorder(QPainter* painter, const QRect& rect, qreal radius, const QColor& color)
-{
-    QPen pen(color, 1, Qt::DashLine);
-    pen.setDashPattern({4, 4});
-    AntStyleBase::drawCrispRoundedRect(painter, rect, pen, Qt::NoBrush, radius, radius);
-}
-} // namespace
 
 AntUploadStyle::AntUploadStyle(QStyle* style)
     : AntStyleBase(style)
@@ -94,9 +78,9 @@ void AntUploadStyle::drawUpload(const QStyleOption* option, QPainter* painter, c
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
-    if (listType == Ant::UploadListType::PictureCard)
+    if (listType == Ant::UploadListType::PictureCard && !upload->isDraggerMode())
     {
-        const bool canAdd = !disabled && (upload->maxCount() <= 0 || files.size() < upload->maxCount());
+        const bool canAdd = upload->maxCount() <= 0 || files.size() < upload->maxCount();
 
         for (int i = 0; i < files.size(); ++i)
         {
@@ -106,7 +90,7 @@ void AntUploadStyle::drawUpload(const QStyleOption* option, QPainter* painter, c
 
         if (canAdd)
         {
-            drawTriggerArea(painter, upload->triggerRect(), upload->m_triggerHovered, false);
+            drawTriggerArea(painter, upload->triggerRect(), upload->m_triggerHovered, disabled, false, true);
         }
     }
     else
@@ -138,37 +122,42 @@ void AntUploadStyle::drawUpload(const QStyleOption* option, QPainter* painter, c
     painter->restore();
 }
 
-void AntUploadStyle::drawTriggerArea(QPainter* painter, const QRect& rect, bool hovered, bool disabled, bool dragger) const
+void AntUploadStyle::drawTriggerArea(QPainter* painter, const QRect& rect, bool hovered, bool disabled, bool dragger, bool pictureCard) const
 {
     const auto& token = antTheme->tokens();
 
-    if (rect.width() == CardSize && rect.height() == CardSize)
+    if (pictureCard)
     {
         const QColor borderColor = disabled ? token.colorBorderDisabled
                                             : (hovered ? token.colorPrimary : token.colorBorder);
-        drawDashedBorder(painter, rect, token.borderRadius, borderColor);
-
-        const QColor iconColor = disabled ? token.colorTextDisabled : token.colorTextTertiary;
-        drawPlusIcon(painter, rect.center(), 16, iconColor);
+        AntStyleBase::drawCrispRoundedRect(painter, rect, QPen(borderColor, token.lineWidth, Qt::DashLine),
+            token.colorFillQuaternary, token.borderRadiusLG, token.borderRadiusLG);
+        const QColor iconColor = disabled ? AntFieldStyle::mutedText() : token.colorText;
+        const int iconSize = token.fontSize;
+        const QRectF icon((rect.width() - iconSize) / 2 + rect.x(),
+                          (rect.height() - iconSize) / 2 + rect.y(), iconSize, iconSize);
+        if (!AntIconSvgRenderer::drawIcon(*painter, QStringLiteral("PlusOutlined"), icon, iconColor))
+            drawPlusIcon(painter, rect.center(), iconSize, iconColor);
         return;
     }
 
     const QColor borderColor = disabled ? token.colorBorderDisabled
-                                        : (hovered ? token.colorPrimary : token.colorBorder);
+                                        : (hovered ? (dragger ? token.colorPrimary : token.colorPrimaryHover)
+                                                   : token.colorBorder);
 
     if (dragger)
     {
         AntStyleBase::drawCrispRoundedRect(painter, rect, QPen(borderColor, token.lineWidth, Qt::DashLine),
-            hovered ? token.colorPrimaryBg : token.colorFillQuaternary, token.borderRadius, token.borderRadius);
+            token.colorFillQuaternary, token.borderRadiusLG, token.borderRadiusLG);
 
         AntIconPainter::drawIcon(*painter,
                                  Ant::IconType::CloudUpload,
                                  QRectF(rect.center().x() - 18, rect.top() + 22, 36, 36),
-                                 disabled ? token.colorTextDisabled : token.colorPrimary);
+                                 disabled ? AntFieldStyle::mutedText() : token.colorPrimary);
 
         const QFont titleFont = AntStyleBase::withPixelSize(painter->font(), token.fontSize);
         painter->setFont(titleFont);
-        painter->setPen(disabled ? token.colorTextDisabled : token.colorText);
+        painter->setPen(disabled ? AntFieldStyle::mutedText() : token.colorText);
         painter->drawText(QRect(rect.left() + 16, rect.top() + 72, rect.width() - 32, 22),
                           Qt::AlignCenter, QStringLiteral("Click or drag file to this area to upload"));
         return;
@@ -177,9 +166,9 @@ void AntUploadStyle::drawTriggerArea(QPainter* painter, const QRect& rect, bool 
     AntStyleBase::drawCrispRoundedRect(painter, rect, QPen(borderColor, token.lineWidth),
         disabled ? token.colorBgContainerDisabled : token.colorBgContainer, token.borderRadius, token.borderRadius);
 
-    const QColor iconColor = disabled ? token.colorTextDisabled : (hovered ? token.colorPrimary : token.colorText);
-    const int iconSize = 14;
-    const int textGap = 8;
+    const QColor iconColor = disabled ? AntFieldStyle::mutedText() : (hovered ? token.colorPrimaryHover : token.colorText);
+    const int iconSize = token.fontSize;
+    const int textGap = token.marginXS;
     const QString text = QStringLiteral("Click to Upload");
 
     const QFont font = AntStyleBase::withPixelSize(painter->font(), token.fontSize);
@@ -189,10 +178,9 @@ void AntUploadStyle::drawTriggerArea(QPainter* painter, const QRect& rect, bool 
     const int totalWidth = iconSize + textGap + textWidth;
     const int startX = rect.left() + (rect.width() - totalWidth) / 2;
 
-    AntIconPainter::drawIcon(*painter,
-                             Ant::IconType::CloudUpload,
-                             QRectF(startX, rect.center().y() - iconSize / 2, iconSize, iconSize),
-                             iconColor);
+    const QRectF icon(startX, rect.top() + (rect.height() - iconSize) / 2, iconSize, iconSize);
+    if (!AntIconSvgRenderer::drawIcon(*painter, QStringLiteral("UploadOutlined"), icon, iconColor))
+        drawUploadIcon(painter, icon.center().toPoint(), iconSize, iconColor);
 
     painter->setPen(iconColor);
     painter->drawText(QRect(startX + iconSize + textGap, rect.top(), textWidth, rect.height()),

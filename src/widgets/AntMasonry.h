@@ -29,12 +29,14 @@ Q_SIGNALS:
     void spacingChanged(int px);
 
 protected:
+    void childEvent(QChildEvent* event) override;
     void resizeEvent(QResizeEvent*) override;
 
 private:
     void relayout();
     void markLayoutDirty();
     void resetLayoutCache();
+    void placeInShortestColumn(QWidget* widget);
     int columnWidthFor(int layoutWidth) const;
     int itemHeightFor(QWidget* widget, int columnWidth);
     int shortestColumn() const;
@@ -46,7 +48,7 @@ private:
     void syncPerfCounters();
 
     int m_columns = 3;
-    int m_spacing = 8;
+    int m_spacing = 0;
     QList<QWidget*> m_items;
     QVector<int> m_columnHeights;
     int m_cachedWidth = -1;

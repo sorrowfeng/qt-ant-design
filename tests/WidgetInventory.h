@@ -171,6 +171,7 @@ inline QList<WidgetFactoryCase> allWidgetFactoryCases()
             {"AntIcon", [](QWidget* parent) { return new AntIcon(parent); }},
             {"AntImage", [](QWidget* parent) { return new AntImage(parent); }},
             {"AntInput", [](QWidget* parent) { return new AntInput(parent); }},
+            {"AntInputOTP", [](QWidget* parent) { return new AntInputOTP(parent); }},
             {"AntInputDialog", [](QWidget* parent) { return new AntInputDialog(parent); }},
             {"AntInputNumber", [](QWidget* parent) { return new AntInputNumber(parent); }},
             {"AntLayoutHeader", [](QWidget* parent) { return new AntLayoutHeader(parent); }},

@@ -80,6 +80,7 @@ private:
     void handleTargetLeave();
     void handlePopupEnter();
     void handlePopupLeave();
+    bool handleMenuKey(QKeyEvent* event);
     void setOpenInternal(bool open, bool hoverDriven);
 
     QStringList m_itemLabels;

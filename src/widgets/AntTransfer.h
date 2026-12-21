@@ -8,6 +8,8 @@
 #include <QWidget>
 
 class AntButton;
+class AntDropdown;
+class AntEmpty;
 class QMouseEvent;
 class QPaintEvent;
 class QResizeEvent;
@@ -37,6 +39,9 @@ Q_SIGNALS:
 private:
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+    void changeEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
 
@@ -64,6 +69,8 @@ private:
         bool valid = false;
     };
 
+    AntDropdown* createSelectionMenu(bool sourcePanel);
+    AntEmpty* createEmptyState(bool sourcePanel);
     void doTransfer(bool toTarget);
     void updateButtons();
     int rowAt(const QPoint& pos, bool sourcePanel) const;
@@ -77,7 +84,7 @@ private:
     int maxScrollOffset(bool sourcePanel) const;
     int scrollOffset(bool sourcePanel) const;
     void setScrollOffset(bool sourcePanel, int offset);
-    void togglePanelSelection(bool sourcePanel);
+    void togglePanelSelection(bool sourcePanel, bool invert = false);
     const QStringList& panelItems(bool sourcePanel) const;
     const PanelLayout& panelLayout(bool sourcePanel) const;
     void invalidatePanelLayout(bool sourcePanel) const;
@@ -87,6 +94,11 @@ private:
 
     AntButton* m_toTargetBtn = nullptr;
     AntButton* m_toSourceBtn = nullptr;
+    AntDropdown* m_sourceMenu = nullptr;
+    AntDropdown* m_targetMenu = nullptr;
+    AntEmpty* m_sourceEmpty = nullptr;
+    AntEmpty* m_targetEmpty = nullptr;
+    QPoint m_hoverPosition = QPoint(-1, -1);
     QStringList m_sourceItemsData;
     QStringList m_targetItemsData;
     QStringList m_selectedSourceItems;

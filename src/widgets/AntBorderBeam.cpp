@@ -26,7 +26,9 @@ AntBorderBeam::AntBorderBeam(QWidget* parent)
     connect(m_animation, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
         m_phase = value.toReal();
         Q_EMIT phaseChanged(m_phase);
-        update();
+        // Only the edge changes. A transparent beam can cover an entire page.
+        const int inset = qMin(resolvedBorderRadius(), qMin(width(), height()) / 2) + 2 * m_lineWidth;
+        update(QRegion(rect()).subtracted(QRegion(rect().adjusted(inset, inset, -inset, -inset))));
     });
     updateAnimationState();
 }
@@ -276,7 +278,7 @@ void AntBorderBeam::updateAnimationState()
 
 int AntBorderBeam::contentMargin() const
 {
-    return m_lineWidth + 4;
+    return m_lineWidth;
 }
 
 QColor AntBorderBeam::resolvedBeamColor() const

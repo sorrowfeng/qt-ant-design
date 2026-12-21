@@ -7,7 +7,6 @@
 #include <QInputMethodEvent>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPath>
 #include <QResizeEvent>
 #include <QSizePolicy>
 #include <QVBoxLayout>
@@ -27,7 +26,7 @@
 
 namespace
 {
-constexpr int kPopupShadowMargin = 32;
+constexpr int kPopupShadowMargin = AntPopupShadow::Margin;
 constexpr int kPopupInnerPadding = 4;
 constexpr int kTreeRowHeight = 28;
 
@@ -378,19 +377,9 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
 
-        const auto& token = antTheme->tokens();
-
-        QPainterPath path;
         const QRect panelRect = rect().adjusted(kPopupShadowMargin, m_topMargin,
                                                 -kPopupShadowMargin, -m_bottomMargin);
-        AntPopupShadow::draw(painter, rect().adjusted(0, m_topMargin - kPopupShadowMargin,
-            0, kPopupShadowMargin - m_bottomMargin), kPopupShadowMargin);
-        path.addRoundedRect(QRectF(panelRect).adjusted(0.5, 0.5, -0.5, -0.5),
-                            token.borderRadiusLG, token.borderRadiusLG);
-
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(token.colorBgElevated);
-        painter.drawPath(path);
+        AntPopupShadow::drawSurface(painter, panelRect, rect());
     }
 
     void hideEvent(QHideEvent* event) override

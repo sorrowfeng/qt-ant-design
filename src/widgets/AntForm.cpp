@@ -151,7 +151,6 @@ AntFormItem::AntFormItem(QWidget* parent)
     m_requiredLabel = new QLabel(QStringLiteral("*"), m_labelContainer);
     m_labelWidget = new QLabel(m_labelContainer);
     m_labelWidget->setWordWrap(true);
-    labelLayout->addStretch();
     labelLayout->addWidget(m_requiredLabel);
     labelLayout->addWidget(m_labelWidget);
 
@@ -622,7 +621,7 @@ void AntFormItem::rebuildLayout()
     m_fieldColumnLayout = nullptr;
 
     const auto& token = antTheme->tokens();
-    if (m_layoutMode == Ant::FormLayout::Horizontal)
+    if (m_layoutMode != Ant::FormLayout::Vertical)
     {
         m_rootLayout = new QHBoxLayout(this);
         m_rootLayout->setContentsMargins(0, 0, 0, 0);
@@ -639,7 +638,7 @@ void AntFormItem::rebuildLayout()
     m_fieldColumnLayout->setContentsMargins(0, 0, 0, 0);
     m_fieldColumnLayout->setSpacing(token.marginXS);
 
-    if (m_layoutMode == Ant::FormLayout::Horizontal)
+    if (m_layoutMode != Ant::FormLayout::Vertical)
     {
         m_rootLayout->addWidget(m_labelContainer, 0, Qt::AlignTop);
         m_rootLayout->addWidget(m_fieldColumn, 1);
@@ -679,7 +678,8 @@ void AntFormItem::updateLabelPresentation(bool countUpdate)
     }
     else
     {
-        m_labelContainer->setFixedWidth(QWIDGETSIZE_MAX);
+        m_labelContainer->setMinimumWidth(0);
+        m_labelContainer->setMaximumWidth(QWIDGETSIZE_MAX);
     }
 
     if (countUpdate)
@@ -721,11 +721,15 @@ void AntFormItem::updateTheme()
     QFont labelFont = font();
     labelFont.setPixelSize(token.fontSize);
     labelFont.setWeight(QFont::Normal);
+    const int labelHeight = m_layoutMode == Ant::FormLayout::Vertical
+        ? qRound(token.fontSize * token.lineHeight) : token.controlHeight;
+    m_labelWidget->setMinimumHeight(labelHeight);
+    m_requiredLabel->setMinimumHeight(labelHeight);
     m_labelWidget->setFont(labelFont);
     m_requiredLabel->setFont(labelFont);
 
     QPalette labelPalette = m_labelWidget->palette();
-    labelPalette.setColor(QPalette::WindowText, isEnabled() ? token.colorText : token.colorTextDisabled);
+    labelPalette.setColor(QPalette::WindowText, token.colorText);
     m_labelWidget->setPalette(labelPalette);
 
     QPalette reqPalette = m_requiredLabel->palette();
@@ -782,7 +786,8 @@ QString AntFormItem::effectiveLabelText() const
     {
         return QString();
     }
-    return m_colon ? QStringLiteral("%1:").arg(m_label) : m_label;
+    return m_colon && m_layoutMode != Ant::FormLayout::Vertical
+        ? QStringLiteral("%1:").arg(m_label) : m_label;
 }
 
 QColor AntFormItem::helpColor() const
@@ -804,8 +809,9 @@ AntForm::AntForm(QWidget* parent)
     : QWidget(parent)
 {
     installAntStyle<AntFormStyle>(this);
+    m_itemSpacing = antTheme->tokens().marginLG;
     m_layout = new QVBoxLayout(this);
-    m_layout->setContentsMargins(0, 0, 0, 0);
+    m_layout->setContentsMargins(0, 0, 0, m_formLayout == Ant::FormLayout::Inline ? 0 : m_itemSpacing);
     m_layout->setSpacing(m_itemSpacing);
     syncFormPerfCounters();
 }
@@ -819,8 +825,16 @@ void AntForm::setFormLayout(Ant::FormLayout layout)
         return;
     }
     m_formLayout = layout;
+    const int previousSpacing = m_itemSpacing;
+    if (!m_customItemSpacing)
+    {
+        const auto& token = antTheme->tokens();
+        m_itemSpacing = layout == Ant::FormLayout::Inline ? token.margin : token.marginLG;
+    }
     rebuildLayout();
     applyItemSettings();
+    if (previousSpacing != m_itemSpacing)
+        Q_EMIT itemSpacingChanged(m_itemSpacing);
     Q_EMIT formLayoutChanged(m_formLayout);
 }
 
@@ -881,6 +895,7 @@ int AntForm::itemSpacing() const { return m_itemSpacing; }
 
 void AntForm::setItemSpacing(int spacing)
 {
+    m_customItemSpacing = true;
     spacing = qMax(0, spacing);
     if (m_itemSpacing == spacing)
     {
@@ -889,6 +904,7 @@ void AntForm::setItemSpacing(int spacing)
     m_itemSpacing = spacing;
     if (m_layout)
     {
+        m_layout->setContentsMargins(0, 0, 0, m_formLayout == Ant::FormLayout::Inline ? 0 : m_itemSpacing);
         m_layout->setSpacing(m_itemSpacing);
     }
     ++m_spacingUpdateCount;
@@ -1116,7 +1132,7 @@ void AntForm::rebuildLayout()
     {
         m_layout = new QVBoxLayout(this);
     }
-    m_layout->setContentsMargins(0, 0, 0, 0);
+    m_layout->setContentsMargins(0, 0, 0, m_formLayout == Ant::FormLayout::Inline ? 0 : m_itemSpacing);
     m_layout->setSpacing(m_itemSpacing);
 
     for (const auto& guardedItem : std::as_const(m_items))
@@ -1126,7 +1142,7 @@ void AntForm::rebuildLayout()
         {
             continue;
         }
-        m_layout->addWidget(item, m_formLayout == Ant::FormLayout::Inline ? 0 : 0);
+        m_layout->addWidget(item);
     }
 
     if (m_formLayout == Ant::FormLayout::Inline)

@@ -1,11 +1,15 @@
 #include "AntBreadcrumb.h"
+#include "AntDropdown.h"
 
+#include <QCoreApplication>
 #include <QEvent>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QResizeEvent>
 
 #include <algorithm>
+#include <utility>
 
 #include "../styles/AntBreadcrumbStyle.h"
 #include "core/AntTheme.h"
@@ -16,6 +20,11 @@ AntBreadcrumb::AntBreadcrumb(QWidget* parent)
     installAntStyle<AntBreadcrumbStyle>(this);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    setAttribute(Qt::WA_MacShowFocusRect, false);
+    connect(antTheme, &AntTheme::themeChanged, this, [this]() {
+        updateBreadcrumbGeometry();
+        update();
+    });
     syncBreadcrumbPerfCounters();
 }
 
@@ -63,13 +72,62 @@ void AntBreadcrumb::clearItems()
 
 void AntBreadcrumb::setItems(const QVector<AntBreadcrumbItem>& items)
 {
+    for (const auto& dropdown : std::as_const(m_dropdowns))
+    {
+        if (!dropdown)
+            continue;
+        dropdown->disconnect(this);
+        dropdown->setOpen(false);
+        dropdown->hide();
+        dropdown->deleteLater();
+    }
+    m_dropdowns.clear();
     m_items = items;
-    for (auto& item : m_items)
+    for (int index = 0; index < m_items.size(); ++index)
+    {
+        auto& item = m_items[index];
         if (item.separatorOnly && item.separator.isEmpty())
             item.separator = m_separator;
-    m_hoveredIndex = -1;
+        if (item.disabled || item.separatorOnly || item.menuItems.isEmpty())
+            continue;
+        auto* dropdown = new AntDropdown(this);
+        dropdown->setItems(item.menuItems);
+        // The controller itself acts as the transparent hover target for this route.
+        dropdown->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+        dropdown->setTarget(dropdown);
+        dropdown->setAccessibleName(item.title);
+        dropdown->setCursor(Qt::PointingHandCursor);
+        m_dropdowns.insert(index, dropdown);
+        connect(dropdown, &AntDropdown::itemTriggered, this, [this, index](const QString& key) {
+            Q_EMIT itemMenuTriggered(index, key);
+        });
+        connect(dropdown, &AntDropdown::openChanged, this, [this, index]() {
+            update(itemDirtyRect(index));
+        });
+    }
+    m_hoveredIndex = m_keyboardIndex = -1;
     updateBreadcrumbGeometry();
     update();
+}
+
+AntDropdown* AntBreadcrumb::itemDropdown(int index) const
+{
+    return m_dropdowns.value(index);
+}
+
+void AntBreadcrumb::positionDropdowns()
+{
+    if (m_dropdowns.isEmpty())
+        return;
+    ensureBreadcrumbLayoutCache();
+    for (auto it = m_dropdowns.cbegin(); it != m_dropdowns.cend(); ++it)
+    {
+        if (it.value())
+        {
+            it.value()->setGeometry(m_cachedItemRects.at(it.key()));
+            it.value()->show();
+        }
+    }
 }
 
 int AntBreadcrumb::count() const { return static_cast<int>(m_items.size()); }
@@ -87,12 +145,12 @@ QSize AntBreadcrumb::sizeHint() const
 {
     const auto& token = antTheme->tokens();
     ensureBreadcrumbLayoutCache();
-    return QSize(std::max(m_cachedTotalWidth, 160), token.controlHeight);
+    return QSize(std::max(m_cachedTotalWidth, 160), qRound(token.fontSize * token.lineHeight));
 }
 
 QSize AntBreadcrumb::minimumSizeHint() const
 {
-    return QSize(120, antTheme->tokens().controlHeightSM);
+    return QSize(120, sizeHint().height());
 }
 
 void AntBreadcrumb::paintEvent(QPaintEvent* event)
@@ -105,6 +163,7 @@ void AntBreadcrumb::mouseMoveEvent(QMouseEvent* event)
     const int index = itemIndexAt(event->pos());
     if (m_hoveredIndex != index)
     {
+        setCursor(index < 0 ? Qt::ArrowCursor : Qt::PointingHandCursor);
         const QRect dirtyRect = itemDirtyRect(m_hoveredIndex).united(itemDirtyRect(index));
         m_hoveredIndex = index;
         if (dirtyRect.isValid())
@@ -129,15 +188,76 @@ void AntBreadcrumb::mousePressEvent(QMouseEvent* event)
         if (index >= 0)
         {
             const AntBreadcrumbItem item = m_items.at(index);
-            if (!item.disabled && !isLastRouteItem(index))
+            m_keyboardIndex = index;
+            event->accept();
+            if (auto* dropdown = itemDropdown(index))
             {
-                Q_EMIT itemClicked(index, item.title, item.href);
-                event->accept();
+                dropdown->setOpen(true);
+                return;
+            }
+            Q_EMIT itemClicked(index, item.title, item.href);
+            return;
+        }
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void AntBreadcrumb::keyPressEvent(QKeyEvent* event)
+{
+    const int key = event->key();
+    const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space;
+    auto* dropdown = itemDropdown(m_keyboardIndex);
+    if (dropdown && dropdown->isOpen())
+    {
+        if (key == Qt::Key_Escape)
+            return dropdown->setOpen(false);
+        if (key == Qt::Key_Down || key == Qt::Key_Up || enter)
+        {
+            QKeyEvent forwarded(QEvent::KeyPress, enter ? Qt::Key_Return : key, event->modifiers());
+            QCoreApplication::sendEvent(dropdown->menu(), &forwarded);
+            return;
+        }
+    }
+    if (key == Qt::Key_Left || key == Qt::Key_Right)
+    {
+        if (dropdown)
+            dropdown->setOpen(false);
+        const int step = key == Qt::Key_Right ? 1 : -1;
+        int i = m_keyboardIndex < 0 && step < 0 ? count() : m_keyboardIndex;
+        for (int n = 0; n < count(); ++n)
+        {
+            i = (i + step + count()) % count();
+            if (isInteractive(i))
+            {
+                m_keyboardIndex = i;
+                update();
                 return;
             }
         }
     }
-    QWidget::mousePressEvent(event);
+    if (dropdown && (key == Qt::Key_Down || enter))
+    {
+        dropdown->setOpen(true);
+        QKeyEvent first(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+        QCoreApplication::sendEvent(dropdown->menu(), &first);
+        return;
+    }
+    if (enter && isInteractive(m_keyboardIndex))
+    {
+        const auto item = itemAt(m_keyboardIndex);
+        Q_EMIT itemClicked(m_keyboardIndex, item.title, item.href);
+        return;
+    }
+    QWidget::keyPressEvent(event);
+}
+
+void AntBreadcrumb::focusOutEvent(QFocusEvent* event)
+{
+    if (auto* dropdown = itemDropdown(m_keyboardIndex))
+        dropdown->setOpen(false);
+    m_keyboardIndex = -1;
+    update();
+    QWidget::focusOutEvent(event);
 }
 
 void AntBreadcrumb::leaveEvent(QEvent* event)
@@ -174,6 +294,7 @@ void AntBreadcrumb::changeEvent(QEvent* event)
 void AntBreadcrumb::resizeEvent(QResizeEvent* event)
 {
     invalidateBreadcrumbLayoutCache();
+    positionDropdowns();
     QWidget::resizeEvent(event);
 }
 
@@ -190,15 +311,16 @@ int AntBreadcrumb::itemIndexAt(const QPoint& pos) const
     {
         if (m_cachedItemRects.at(i).contains(pos))
         {
-            const AntBreadcrumbItem& item = m_items.at(i);
-            if (item.separatorOnly || item.disabled || isLastRouteItem(i))
-            {
-                return -1;
-            }
-            return i;
+            return isInteractive(i) ? i : -1;
         }
     }
     return -1;
+}
+
+bool AntBreadcrumb::isInteractive(int index) const
+{
+    return index >= 0 && index < count() && !m_items.at(index).separatorOnly && !m_items.at(index).disabled
+        && (itemDropdown(index) || !isLastRouteItem(index));
 }
 
 bool AntBreadcrumb::isLastRouteItem(int index) const
@@ -222,7 +344,10 @@ int AntBreadcrumb::itemWidth(const AntBreadcrumbItem& item) const
     {
         return QFontMetrics(f).horizontalAdvance(item.separator.isEmpty() ? m_separator : item.separator) + token.marginXS * 2;
     }
-    return QFontMetrics(f).horizontalAdvance(item.title) + (item.iconText.isEmpty() ? 0 : 22);
+    const int icon = !item.iconName.isEmpty() ? token.fontSize + (item.title.isEmpty() ? 0 : token.paddingXXS)
+                                             : (item.iconText.isEmpty() ? 0 : 22);
+    const int arrow = item.menuItems.isEmpty() ? 0 : token.fontSizeSM + token.paddingXXS;
+    return QFontMetrics(f).horizontalAdvance(item.title) + icon + arrow;
 }
 
 QColor AntBreadcrumb::itemColor(const AntBreadcrumbItem& item, int index, bool hovered) const
@@ -236,12 +361,13 @@ QColor AntBreadcrumb::itemColor(const AntBreadcrumbItem& item, int index, bool h
     {
         return token.colorText;
     }
-    return hovered ? token.colorText : token.colorTextSecondary;
+    return hovered ? token.colorText : token.colorTextTertiary;
 }
 
 void AntBreadcrumb::updateBreadcrumbGeometry()
 {
     invalidateBreadcrumbLayoutCache();
+    positionDropdowns();
     ++m_geometryUpdateCount;
     syncBreadcrumbPerfCounters();
     updateGeometry();
@@ -276,7 +402,7 @@ void AntBreadcrumb::ensureBreadcrumbLayoutCache() const
 
     QFontMetrics fm(f);
     const int separatorWidth = fm.horizontalAdvance(m_separator) + token.marginXS * 2;
-    int x = token.paddingXS;
+    int x = 0;
 
     m_cachedItemRects.clear();
     m_cachedItemWidths.clear();
@@ -286,21 +412,12 @@ void AntBreadcrumb::ensureBreadcrumbLayoutCache() const
     for (int i = 0; i < m_items.size(); ++i)
     {
         const AntBreadcrumbItem& item = m_items.at(i);
-        int w = 0;
-        if (item.separatorOnly)
-        {
-            const QString sep = item.separator.isEmpty() ? m_separator : item.separator;
-            w = fm.horizontalAdvance(sep) + token.marginXS * 2;
-        }
-        else
-        {
-            w = fm.horizontalAdvance(item.title) + (item.iconText.isEmpty() ? 0 : 22);
-        }
+        const int w = itemWidth(item);
 
         m_cachedItemWidths.append(w);
         m_cachedItemRects.append(QRect(x, 0, w, h));
         x += w;
-        if (i < m_items.size() - 1 && !item.separatorOnly)
+        if (i < m_items.size() - 1 && !item.separatorOnly && !m_items.at(i + 1).separatorOnly)
         {
             x += separatorWidth;
         }

@@ -98,12 +98,12 @@ void AntAlertStyle::drawAlert(const QStyleOption* option, QPainter* painter, con
     }
 
     // Title
-    const QFont titleFont = AntStyleBase::withPixelSize(painter->font(), m.titleFontSize, layout.hasDescription ? QFont::DemiBold : QFont::Normal);
+    const QFont titleFont = AntStyleBase::withPixelSize(painter->font(), m.titleFontSize, QFont::Normal);
     painter->setFont(titleFont);
     painter->setPen(alert->titleColor());
 
     painter->drawText(layout.titleRect,
-                      Qt::AlignLeft | (layout.hasDescription ? Qt::AlignTop : Qt::AlignVCenter),
+                      Qt::AlignLeft | Qt::AlignVCenter,
                       alert->title());
 
     // Description
@@ -112,7 +112,9 @@ void AntAlertStyle::drawAlert(const QStyleOption* option, QPainter* painter, con
         const QFont descFont = AntStyleBase::withPixelSize(painter->font(), m.descFontSize, QFont::Normal);
         painter->setFont(descFont);
         painter->setPen(alert->descriptionColor());
-        painter->drawText(layout.descriptionRect, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, alert->description());
+        const int inset = qMax(0, (qRound(m.descFontSize * token.lineHeight) - painter->fontMetrics().height()) / 2);
+        painter->drawText(layout.descriptionRect.adjusted(0, inset, 0, 0),
+                          Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, alert->description());
     }
 
     painter->restore();

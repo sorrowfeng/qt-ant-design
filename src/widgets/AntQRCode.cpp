@@ -80,6 +80,16 @@ void AntQRCode::setErrorLevel(Ant::QRCodeErrorLevel level)
         Q_EMIT errorLevelChanged(m_errorLevel);
 }
 
+void AntQRCode::setBoostLevel(bool boost)
+{
+    if (m_boostLevel == boost)
+        return;
+    m_boostLevel = boost;
+    regenerateMatrix();
+    update();
+    Q_EMIT boostLevelChanged(boost);
+}
+
 QIcon AntQRCode::icon() const { return m_icon; }
 
 void AntQRCode::setIcon(const QIcon& icon)
@@ -214,7 +224,31 @@ void AntQRCode::mousePressEvent(QMouseEvent* event)
 
 void AntQRCode::regenerateMatrix()
 {
-    const auto result = Ant::AntQRGenerator::tryGenerate(m_value, m_errorLevel);
+    using Generator = Ant::AntQRGenerator;
+    using Level = Ant::QRCodeErrorLevel;
+    Level level = m_errorLevel;
+    if (m_boostLevel && !m_value.isEmpty() && Generator::isSupportedErrorLevel(level) &&
+        m_value.size() <= Generator::maximumDataBytes(Generator::MaximumSupportedVersion, level))
+    {
+        // Select the version at the requested level before trying stronger
+        // levels. The standalone generator always honors its explicit level.
+        const int bytes = m_value.toUtf8().size();
+        for (int version = Generator::MinimumSupportedVersion; version <= Generator::MaximumSupportedVersion; ++version)
+        {
+            if (bytes > Generator::maximumDataBytes(version, level))
+                continue;
+            for (Level candidate : {Level::H, Level::Q, Level::M})
+            {
+                if (candidate > level && bytes <= Generator::maximumDataBytes(version, candidate))
+                {
+                    level = candidate;
+                    break;
+                }
+            }
+            break;
+        }
+    }
+    const auto result = Generator::tryGenerate(m_value, level);
     m_qrMatrix = result.matrix;
     ++m_matrixRevision;
     invalidateQrPixmapCache();

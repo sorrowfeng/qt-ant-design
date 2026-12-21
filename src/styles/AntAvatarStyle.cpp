@@ -13,16 +13,6 @@
 namespace
 {
 
-int avatarTextFontSize(const AntAvatar* avatar)
-{
-    const auto& token = antTheme->tokens();
-    if (avatar->avatarSize() == Ant::Size::Small)
-    {
-        return token.fontSizeSM;
-    }
-    return token.fontSize;
-}
-
 int avatarIconFontSize(const AntAvatar* avatar)
 {
     const auto& token = antTheme->tokens();
@@ -157,6 +147,12 @@ void AntAvatarStyle::drawAvatar(const QStyleOption* option, QPainter* painter, c
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
     const QPainterPath path = avatarClipPath(avatar, avatarRect);
+    if (qobject_cast<const AntAvatarGroup*>(avatar->parentWidget()))
+    {
+        painter->setPen(QPen(token.colorBgContainer, token.lineWidth * 2));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPath(path);
+    }
 
     const QPixmap pixmap = avatar->cachedImagePixmap(widget->devicePixelRatioF(), avatarRect.size());
     if (!pixmap.isNull())
@@ -167,13 +163,15 @@ void AntAvatarStyle::drawAvatar(const QStyleOption* option, QPainter* painter, c
     }
 
     const bool enabled = option->state & QStyle::State_Enabled;
-    QColor avatarBg = avatar->backgroundColor();
-    if (!avatarBg.isValid())
+    QBrush avatarBg = avatar->backgroundBrush();
+    if (avatarBg.style() == Qt::NoBrush)
     {
-        avatarBg = token.colorTextPlaceholder;
+        QColor fill = antTheme->isDarkMode() ? token.colorTextLightSolid : QColor(Qt::black);
+        fill.setAlphaF(0.25);
+        avatarBg = fill;
     }
     painter->setPen(Qt::NoPen);
-    painter->setBrush(enabled ? avatarBg : token.colorBgContainerDisabled);
+    painter->setBrush(enabled ? avatarBg : QBrush(token.colorBgContainerDisabled));
     painter->drawPath(path);
 
     const QString iconText = avatar->iconText();
@@ -186,8 +184,10 @@ void AntAvatarStyle::drawAvatar(const QStyleOption* option, QPainter* painter, c
     }
 
     QFont f = painter->font();
-    f.setPixelSize(!iconText.isEmpty() ? avatarIconFontSize(avatar) : avatarTextFontSize(avatar));
-    f.setWeight(QFont::DemiBold);
+    f.setPixelSize(!iconText.isEmpty() ? avatarIconFontSize(avatar) : token.fontSize);
+    f.setWeight(QFont::Normal);
+    if (iconText.isEmpty() && avatar->customSize() > 0)
+        f.setPixelSize(qMax(token.fontSize, qRound(avatar->customSize() * 0.4)));
     if (iconText.isEmpty())
     {
         const int gap = avatar->gap();
@@ -201,7 +201,8 @@ void AntAvatarStyle::drawAvatar(const QStyleOption* option, QPainter* painter, c
     }
 
     painter->setFont(f);
-    painter->setPen(enabled ? token.colorTextLightSolid : token.colorTextDisabled);
+    const QColor foreground = avatar->textColor().isValid() ? avatar->textColor() : token.colorTextLightSolid;
+    painter->setPen(enabled ? foreground : token.colorTextDisabled);
     if (!iconText.isEmpty() && iconText.compare(QStringLiteral("user"), Qt::CaseInsensitive) == 0)
     {
         drawAvatarUserIcon(painter, avatarRect, enabled ? token.colorTextLightSolid : token.colorTextDisabled);

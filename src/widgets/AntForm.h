@@ -252,7 +252,8 @@ private:
     bool m_colon = true;
     bool m_requiredMark = true;
     int m_labelWidth = 96;
-    int m_itemSpacing = 16;
+    int m_itemSpacing = 0;
+    bool m_customItemSpacing = false;
     QBoxLayout* m_layout = nullptr;
     // QObject avoids a typed QPointer downcast while Qt5 emits destroyed().
     QList<QPointer<QObject>> m_items;

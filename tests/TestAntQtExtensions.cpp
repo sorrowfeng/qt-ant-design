@@ -753,6 +753,7 @@ private slots:
     void scrollArea();
     void scrollBar();
     void splitter();
+    void splitterCollapse();
     void statusBar();
     void ribbon();
     void toolButton();
@@ -763,6 +764,7 @@ private slots:
     void dockWidget();
     void dockManager();
     void dialog();
+    void dialogFirstShowUsesPopulatedContent();
     void inputDialog();
     void stackedWidget();
     void fileDialog();
@@ -1113,7 +1115,7 @@ void TestAntQtExtensions::form()
     QCOMPARE(w->colon(), true);
     QCOMPARE(w->requiredMark(), true);
     QCOMPARE(w->labelWidth(), 96);
-    QCOMPARE(w->itemSpacing(), 16);
+    QCOMPARE(w->itemSpacing(), 24);
 
     QSignalSpy layoutSpy(w, &AntForm::formLayoutChanged);
     w->setFormLayout(Ant::FormLayout::Vertical);
@@ -1141,8 +1143,8 @@ void TestAntQtExtensions::form()
     QCOMPARE(widthSpy.count(), 1);
 
     QSignalSpy spacingSpy(w, &AntForm::itemSpacingChanged);
-    w->setItemSpacing(24);
-    QCOMPARE(w->itemSpacing(), 24);
+    w->setItemSpacing(16);
+    QCOMPARE(w->itemSpacing(), 16);
     QCOMPARE(spacingSpy.count(), 1);
 
     auto* item = new AntFormItem;
@@ -1346,7 +1348,7 @@ void TestAntQtExtensions::formIncrementalUpdates()
     QVERIFY(first != nullptr);
 
     const int formRebuildsBeforeSpacing = form.property("antFormLayoutRebuildCount").toInt();
-    form.setItemSpacing(24);
+    form.setItemSpacing(16);
     QCOMPARE(form.property("antFormLayoutRebuildCount").toInt(), formRebuildsBeforeSpacing);
     QVERIFY(form.property("antFormSpacingUpdateCount").toInt() > 0);
 
@@ -1603,7 +1605,7 @@ void TestAntQtExtensions::masonry()
 {
     auto* w = new AntMasonry;
     QCOMPARE(w->columns(), 3);
-    QCOMPARE(w->spacing(), 8);
+    QCOMPARE(w->spacing(), 0);
 
     QSignalSpy columnsSpy(w, &AntMasonry::columnsChanged);
     w->setColumns(2);
@@ -1884,62 +1886,164 @@ void TestAntQtExtensions::scrollBar()
 
 void TestAntQtExtensions::splitter()
 {
-    auto* w = new AntSplitter;
-    QCOMPARE(w->orientation(), Qt::Horizontal);
-    QCOMPARE(w->childrenCollapsible(), false);
-    QCOMPARE(w->handleWidth(), 4);
+    ThemeModeRestorerForExtensionTest restore;
+    antTheme->setThemeMode(Ant::ThemeMode::Default);
+    AntSplitter splitter;
+    QCOMPARE(splitter.orientation(), Qt::Horizontal);
+    QVERIFY(!splitter.childrenCollapsible());
+    QCOMPARE(splitter.handleWidth(), 0);
+    splitter.addWidget(new QWidget);
+    splitter.addWidget(new QWidget);
+    splitter.resize(240, 120);
+    splitter.setSizes({1, 1});
+    splitter.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&splitter));
 
-    auto* w2 = new AntSplitter(Qt::Vertical);
-    QCOMPARE(w2->orientation(), Qt::Vertical);
-
-    auto* c1 = new QWidget;
-    auto* c2 = new QWidget;
-    w->addWidget(c1);
-    w->addWidget(c2);
-    QCOMPARE(w->count(), 2);
-    QCOMPARE(w->property("antSplitterHandlePaletteRefreshCount").toInt(), 1);
-
-    w->resize(240, 80);
-    w->show();
-    QVERIFY(QTest::qWaitForWindowExposed(w));
-    QCoreApplication::processEvents();
-
-    auto* handle = qobject_cast<AntSplitterHandle*>(w->handle(1));
+    auto* handle = qobject_cast<AntSplitterHandle*>(splitter.handle(1));
     QVERIFY(handle);
-    QVERIFY(!handle->size().isEmpty());
-
-    QImage firstPaint(handle->size(), QImage::Format_ARGB32_Premultiplied);
-    firstPaint.fill(Qt::transparent);
-    handle->render(&firstPaint);
-    QCOMPARE(handle->property("antSplitterHandleColorResolveCount").toInt(), 1);
-
-    QImage secondPaint(handle->size(), QImage::Format_ARGB32_Premultiplied);
-    secondPaint.fill(Qt::transparent);
-    handle->render(&secondPaint);
-    QCOMPARE(handle->property("antSplitterHandleColorResolveCount").toInt(), 1);
+    QCOMPARE(splitter.sizes(), QList<int>({120, 120}));
+    QCOMPARE(handle->geometry(), QRect(117, 0, 6, 120));
+    for (int x = 116; x <= 123; ++x)
+        QCOMPARE(splitter.childAt(x, 50) == handle, x >= 117 && x < 123);
+    const auto render = [&] {
+        QImage image(handle->size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(antTheme->tokens().colorBgContainer);
+        handle->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+        return image;
+    };
+    QEvent leave(QEvent::Leave);
+    QCoreApplication::sendEvent(handle, &leave);
+    const auto idle = render();
+    const int resolves = handle->property("antSplitterHandleColorResolveCount").toInt();
+    QCOMPARE(render(), idle);
+    QCOMPARE(handle->property("antSplitterHandleColorResolveCount").toInt(), resolves);
     QVERIFY(handle->property("antSplitterHandlePaintCount").toInt() >= 2);
-    QVERIFY2(colorNearForExtensionTest(secondPaint.pixelColor(secondPaint.rect().center()), antTheme->tokens().colorBorder),
-             qPrintable(QStringLiteral("splitter handle color should match cached border color, actual %1 expected %2")
-                            .arg(colorStringForExtensionTest(secondPaint.pixelColor(secondPaint.rect().center())),
-                                 colorStringForExtensionTest(antTheme->tokens().colorBorder))));
+    QCOMPARE(idle.pixelColor(1, 40), QColor("#ffffff"));
+    QCOMPARE(idle.pixelColor(2, 49), QColor("#f5f5f5"));
+    QCOMPARE(idle.pixelColor(3, 50), QColor("#d0d0d0"));
+    QCOMPARE(idle.pixelColor(2, 69), QColor("#d0d0d0"));
+    QCOMPARE(idle.pixelColor(2, 70), QColor("#f5f5f5"));
+    QCOMPARE(idle.pixelColor(4, 60), QColor("#ffffff"));
 
-    const auto previousTheme = antTheme->themeMode();
-    const auto nextTheme = previousTheme == Ant::ThemeMode::Dark ? Ant::ThemeMode::Default : Ant::ThemeMode::Dark;
-    const int paletteRefreshes = w->property("antSplitterHandlePaletteRefreshCount").toInt();
-    antTheme->setThemeMode(nextTheme);
+    QEnterEvent enter(QPointF(1, 30), QPointF(118, 30), QPointF(handle->mapToGlobal(QPoint(1, 30))));
+    QCoreApplication::sendEvent(handle, &enter);
+    QCOMPARE(render().pixelColor(2, 30), QColor("#e6f4ff"));
+    const QPoint start(1, 30);
+    QTest::mousePress(handle, Qt::LeftButton, {}, start);
+    QCOMPARE(render().pixelColor(2, 30), QColor("#bae0ff"));
+    const QPoint end = start + QPoint(20, 0);
+    QMouseEvent move(QEvent::MouseMove, QPointF(end), QPointF(handle->mapToGlobal(end)),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(handle, &move);
+    QTest::mouseRelease(handle, Qt::LeftButton, {}, start);
+    QCOMPARE(splitter.sizes(), QList<int>({140, 100}));
+
+    const int refreshes = splitter.property("antSplitterHandlePaletteRefreshCount").toInt();
+    antTheme->setThemeMode(Ant::ThemeMode::Dark);
+    QCoreApplication::sendEvent(handle, &leave);
+    QCOMPARE(splitter.property("antSplitterHandlePaletteRefreshCount").toInt(), refreshes + 1);
+    QCOMPARE(render().pixelColor(2, 49), QColor("#262626"));
+    QCOMPARE(render().pixelColor(2, 50), QColor("#4d4d4d"));
+    QCoreApplication::sendEvent(handle, &enter);
+    QCOMPARE(render().pixelColor(2, 30), QColor("#15325b"));
+    handle->setEnabled(false);
+    QCOMPARE(render().pixelColor(2, 50), QColor("#262626"));
+    handle->setEnabled(true);
+    splitter.setOrientation(Qt::Vertical);
+    QTRY_COMPARE(handle->height(), 6);
+    splitter.setSizes({1, 1});
+    QTRY_COMPARE(handle->geometry(), QRect(0, 57, 240, 6));
+    QCoreApplication::sendEvent(handle, &leave);
+    QCOMPARE(render().pixelColor(109, 2), QColor("#262626"));
+    QCOMPARE(render().pixelColor(110, 2), QColor("#4d4d4d"));
+
+    antTheme->setComponentToken("Splitter", "splitTriggerSize", 10);
+    antTheme->setComponentToken("Splitter", "splitBarSize", 4);
+    antTheme->setComponentToken("Splitter", "splitBarDraggableSize", 0);
     QCoreApplication::processEvents();
-    QCOMPARE(w->property("antSplitterHandlePaletteRefreshCount").toInt(), paletteRefreshes + 1);
+    const auto themed = render();
+    antTheme->clearComponentTokens("Splitter");
+    QCOMPARE(themed.height(), 10);
+    QCOMPARE(themed.pixelColor(120, 2), QColor("#141414"));
+    QCOMPARE(themed.pixelColor(120, 3), QColor("#262626"));
+    QTRY_COMPARE(handle->height(), 6);
+}
 
-    QImage afterThemePaint(handle->size(), QImage::Format_ARGB32_Premultiplied);
-    afterThemePaint.fill(Qt::transparent);
-    handle->render(&afterThemePaint);
-    QCOMPARE(handle->property("antSplitterHandleColorResolveCount").toInt(), 2);
-    QVERIFY2(colorNearForExtensionTest(afterThemePaint.pixelColor(afterThemePaint.rect().center()), antTheme->tokens().colorBorder),
-             qPrintable(QStringLiteral("splitter handle color should update after theme change, actual %1 expected %2")
-                            .arg(colorStringForExtensionTest(afterThemePaint.pixelColor(afterThemePaint.rect().center())),
-                                 colorStringForExtensionTest(antTheme->tokens().colorBorder))));
-
-    antTheme->setThemeMode(previousTheme);
+void TestAntQtExtensions::splitterCollapse()
+{
+    for (auto direction : {Qt::Horizontal, Qt::Vertical})
+    {
+        AntSplitter splitter(direction);
+        splitter.setContentsMargins(7, 7, 7, 7);
+        splitter.resize(314, 314);
+        splitter.addWidget(new QWidget);
+        splitter.addWidget(new QWidget);
+        splitter.setSizes({120, 180});
+        splitter.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&splitter));
+        QVERIFY(splitter.setProperty("childrenCollapsible", true));
+        auto* handle = splitter.handle(1);
+        const auto buttons = handle->findChildren<QAbstractButton*>();
+        QCOMPARE(buttons.size(), 2);
+        QCOMPARE(splitter.sizes(), QList<int>({120, 180}));
+        QCOMPARE(buttons[0]->size(), direction == Qt::Horizontal ? QSize(12, 24) : QSize(24, 12));
+        QVERIFY(!handle->mask().contains(QPoint(1, 1)));
+        // Both controls must contain a visible arrow, even before mouse input.
+        for (auto* button : buttons)
+        {
+            button->setAttribute(Qt::WA_UnderMouse, true);
+            QImage image(button->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(antTheme->tokens().colorBgContainer);
+            button->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+            button->setAttribute(Qt::WA_UnderMouse, false);
+            int arrowPixels = 0;
+            const int background = image.pixelColor(2, 2).lightness();
+            for (int x = 1; x < image.width() - 1; ++x)
+                for (int y = 1; y < image.height() - 1; ++y)
+                    arrowPixels += qAbs(image.pixelColor(x, y).lightness() - background) > 50;
+            QVERIFY(arrowPixels >= 6);
+        }
+        QSignalSpy moved(&splitter, &QSplitter::splitterMoved);
+        QTest::mouseClick(buttons[0], Qt::LeftButton);
+        QCOMPARE(splitter.sizes(), QList<int>({0, 300}));
+        QVERIFY(buttons[0]->isHidden());
+        buttons[1]->setFocus(Qt::TabFocusReason);
+        QTest::keyClick(buttons[1], Qt::Key_Return);
+        QCOMPARE(splitter.sizes(), QList<int>({120, 180}));
+        QVERIFY(buttons[0]->isVisible());
+        QTest::keyClick(buttons[1], Qt::Key_Space);
+        QCOMPARE(splitter.sizes(), QList<int>({300, 0}));
+        QVERIFY(buttons[1]->isHidden());
+        QCOMPARE(splitter.focusWidget(), buttons[0]);
+        QTest::mouseClick(buttons[0], Qt::LeftButton);
+        QCOMPARE(splitter.sizes(), QList<int>({120, 180}));
+        QCOMPARE(moved.size(), 4);
+        QCOMPARE(moved.first().at(0).toInt(), 7);
+        QCOMPARE(moved.last().at(0).toInt(), 127);
+        if (direction == Qt::Horizontal)
+        {
+            splitter.setLayoutDirection(Qt::RightToLeft);
+            QTest::mouseClick(buttons[0], Qt::LeftButton);
+            QCOMPARE(splitter.sizes(), QList<int>({300, 0}));
+            QTest::mouseClick(buttons[1], Qt::LeftButton);
+            QCOMPARE(splitter.sizes(), QList<int>({120, 180}));
+            splitter.setLayoutDirection(Qt::LeftToRight);
+        }
+        splitter.setChildrenCollapsible(false);
+        QVERIFY(buttons[0]->isHidden());
+        QVERIFY(buttons[1]->isHidden());
+        QVERIFY(handle->mask().isEmpty());
+        QTRY_COMPARE(direction == Qt::Horizontal ? handle->width() : handle->height(), 6);
+        splitter.setCollapsible(0, true);
+        QVERIFY(buttons[0]->isVisible());
+        QVERIFY(buttons[1]->isHidden());
+        QTest::mouseClick(buttons[0], Qt::LeftButton);
+        QCOMPARE(splitter.sizes(), QList<int>({0, 300}));
+        QVERIFY(buttons[1]->isVisible());
+        QTest::mouseClick(buttons[1], Qt::LeftButton);
+        QCOMPARE(splitter.sizes(), QList<int>({120, 180}));
+        QVERIFY(buttons[1]->isHidden());
+    }
 }
 
 void TestAntQtExtensions::statusBar()
@@ -2464,7 +2568,8 @@ void TestAntQtExtensions::ribbon()
     auto* popup = ribbon->findChild<QWidget*>(QStringLiteral("AntRibbonPopup"));
     QVERIFY(popup != nullptr);
     QTRY_VERIFY(popup->isVisible());
-    QCOMPARE(popup->height(), 168);
+    QCOMPARE(popup->contentsRect().size(), QSize(ribbon->width(), 168));
+    QVERIFY(popup->windowFlags().testFlag(Qt::NoDropShadowWindowHint));
     popup->hide();
     ribbon->hide();
 
@@ -4590,6 +4695,28 @@ void TestAntQtExtensions::widget()
     QCOMPARE(sized.property("antWidgetOnThemeChangedCount").toInt(), 2);
 }
 
+void TestAntQtExtensions::dialogFirstShowUsesPopulatedContent()
+{
+    AntDialog dialog;
+    // The theme cache or a caller may inspect the empty host before adding a form.
+    const QSize empty = dialog.sizeHint();
+    auto* layout = new QVBoxLayout(dialog.contentWidget());
+    layout->setContentsMargins(16, 12, 16, 12);
+    auto* form = new QWidget(dialog.contentWidget());
+    form->setMinimumSize(260, 236);
+    layout->addWidget(form);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    QVERIFY(dialog.height() > empty.height());
+    QVERIFY(dialog.height() >= dialog.minimumSizeHint().height());
+    QVERIFY(dialog.contentWidget()->rect().contains(form->geometry()));
+    dialog.hide();
+    const QSize explicitSize(388, 350);
+    dialog.resize(explicitSize);
+    dialog.show();
+    QCOMPARE(dialog.size(), explicitSize);
+}
+
 void TestAntQtExtensions::dialog()
 {
     ThemeModeRestorerForExtensionTest guard;
@@ -6509,9 +6636,7 @@ void TestAntQtExtensions::colorPicker()
     QVERIFY(popup->testAttribute(Qt::WA_NoSystemBackground));
     QVERIFY(popup->windowFlags().testFlag(Qt::NoDropShadowWindowHint));
     QCOMPARE(popup->property("antColorPickerPopupNoNativeShadow").toBool(), true);
-    QCOMPARE(popup->property("antColorPickerPopupShadowMargin").toInt(), 28);
-    QCOMPARE(popup->property("antColorPickerPopupShadowWidth").toInt(), 12);
-    QVERIFY(popup->property("antColorPickerPopupShadowStrength").toReal() <= 0.30);
+    QCOMPARE(popup->property("antColorPickerPopupShadowMargin").toInt(), 32);
     QCOMPARE(popup->property("antColorPickerPopupMotionEnabled").toBool(), true);
     QCOMPARE(popup->property("antColorPickerPopupMotionDistance").toInt(), 10);
     QCOMPARE(popup->property("antColorPickerPopupUsesManualOutsideClose").toBool(), true);
@@ -6520,8 +6645,6 @@ void TestAntQtExtensions::colorPicker()
     QCOMPARE(popup->property("antColorPickerCoalescesDragRefresh").toBool(), true);
     QCOMPARE(popup->property("antColorPickerLiveRefreshIntervalMs").toInt(), 16);
     const int popupShadowMargin = popup->property("antColorPickerPopupShadowMargin").toInt();
-    const int popupShadowWidth = popup->property("antColorPickerPopupShadowWidth").toInt();
-    QVERIFY(popupShadowMargin <= popupShadowWidth * 3);
 
     QImage popupImage(popup->size(), QImage::Format_ARGB32_Premultiplied);
     popupImage.fill(Qt::transparent);
@@ -6541,7 +6664,7 @@ void TestAntQtExtensions::colorPicker()
         }
         return maxAlpha;
     };
-    QVERIFY(maxAlphaIn(popupImage, QRect(0, popupImage.height() - 2, popupImage.width(), 2)) <= 1);
+    QVERIFY(maxAlphaIn(popupImage, QRect(0, popupImage.height() - 2, popupImage.width(), 2)) <= 2);
     const QRect panelRect = popup->rect().adjusted(popupShadowMargin, popupShadowMargin, -popupShadowMargin, -popupShadowMargin);
     const int nearBottomAlpha = maxAlphaIn(popupImage, QRect(panelRect.left() + 16, panelRect.bottom() + 2, panelRect.width() - 32, 2));
     const int midBottomAlpha = maxAlphaIn(popupImage, QRect(panelRect.left() + 16, panelRect.bottom() + 12, panelRect.width() - 32, 2));

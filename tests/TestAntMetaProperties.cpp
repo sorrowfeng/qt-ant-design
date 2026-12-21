@@ -1,3 +1,4 @@
+#include <QBrush>
 #include <QColor>
 #include <QDate>
 #include <QMetaEnum>
@@ -78,6 +79,8 @@ QVariant representativeValue(const QMetaProperty& property, const QVariant& curr
         return qFuzzyCompare(current.toDouble(), 0.5) ? 0.75 : 0.5;
     if (metaTypeId == qMetaTypeId<QColor>())
         return current.value<QColor>() == QColor(Qt::red) ? QColor(Qt::blue) : QColor(Qt::red);
+    if (metaTypeId == qMetaTypeId<QBrush>())
+        return QBrush(current.value<QBrush>().color() == QColor(Qt::red) ? Qt::blue : Qt::red);
     if (metaTypeId == qMetaTypeId<QDate>())
         return current.toDate() == QDate(2026, 1, 2) ? QDate(2026, 1, 3) : QDate(2026, 1, 2);
     if (metaTypeId == qMetaTypeId<QPoint>())

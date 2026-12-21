@@ -207,7 +207,6 @@ void AntStyleBase::drawEmptyIllustration(QPainter* painter, const QRectF& target
     }
 
     const auto& token = antTheme->tokens();
-    const bool isDark = antTheme->isDarkMode();
     Q_UNUSED(extraLine) // Retained for callers of the legacy simple illustration.
 
     painter->save();
@@ -262,17 +261,12 @@ void AntStyleBase::drawEmptyIllustration(QPainter* painter, const QRectF& target
     {
         painter->scale(targetRect.width() / 184.0, targetRect.height() / 152.0);
 
-        const qreal themeOpacity = isDark ? 0.65 : 1.0;
-        const auto color = [themeOpacity](int red, int green, int blue, qreal alpha = 1.0) {
-            QColor c(red, green, blue);
-            c.setAlphaF(qBound<qreal>(0.0, alpha * themeOpacity, 1.0));
-            return c;
-        };
-        const QColor shadow = color(245, 245, 247, 0.8);
-        const QColor trayBack = color(174, 184, 194);
-        const QColor paper = color(245, 245, 247);
-        const QColor ink = color(220, 224, 230);
-        const QColor white = color(255, 255, 255);
+        QColor shadow = token.colorFillSecondary;
+        shadow.setAlphaF(0.8);
+        const QColor trayBack = token.colorTextDisabled;
+        const QColor paper = token.colorFillTertiary;
+        const QColor ink = token.colorFill;
+        const QColor white = token.colorBgContainer;
 
         painter->setPen(Qt::NoPen);
 

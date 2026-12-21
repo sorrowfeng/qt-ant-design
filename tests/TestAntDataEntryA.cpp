@@ -45,6 +45,8 @@ private slots:
     void sliderRangeDragDoesNotPaintPhantomMinimumHandle();
     void segmentedClicksUseFullVisualTrack();
     void rateSelectionStartsScaleAnimation();
+    void rateStarBoundsAndDisabledValue();
+    void autoCompleteUsesInputHeightAndTheme();
     void autoCompleteReusesPopupItemsAndScopesHighlight();
 };
 
@@ -631,17 +633,19 @@ void TestAntDataEntryA::inputNumberLineEditPaletteTracksDarkTheme()
 
     const auto& token = antTheme->tokens();
     const QPalette palette = edit->palette();
+    QColor muted(Qt::white);
+    muted.setAlphaF(0.25);
     QCOMPARE(palette.color(QPalette::Active, QPalette::Text), token.colorText);
     QCOMPARE(palette.color(QPalette::Inactive, QPalette::Text), token.colorText);
-    QCOMPARE(palette.color(QPalette::Disabled, QPalette::Text), token.colorTextDisabled);
+    QCOMPARE(palette.color(QPalette::Disabled, QPalette::Text), muted);
 #if QT_VERSION >= QT_VERSION_CHECK(5, 12, 0)
-    QCOMPARE(palette.color(QPalette::Active, QPalette::PlaceholderText), token.colorTextPlaceholder);
-    QCOMPARE(palette.color(QPalette::Disabled, QPalette::PlaceholderText), token.colorTextDisabled);
+    QCOMPARE(palette.color(QPalette::Active, QPalette::PlaceholderText), muted);
+    QCOMPARE(palette.color(QPalette::Disabled, QPalette::PlaceholderText), muted);
 #endif
 
     input.setEnabled(false);
     QCoreApplication::processEvents();
-    QCOMPARE(edit->palette().color(QPalette::Disabled, QPalette::Text), token.colorTextDisabled);
+    QCOMPARE(edit->palette().color(QPalette::Disabled, QPalette::Text), muted);
 
     antTheme->setThemeMode(previousMode);
 }
@@ -931,7 +935,7 @@ void TestAntDataEntryA::sliderBubbleFloatsAboveMarkedHandle()
     QTRY_VERIFY_WITH_TIMEOUT(valueBubble->isVisible(), 100);
     QVERIFY(valueBubble->testAttribute(Qt::WA_TransparentForMouseEvents));
     const QPoint visualHandleGlobal = slider.mapToGlobal(visualHandleCenter);
-    QVERIFY(valueBubble->geometry().bottom() <= visualHandleGlobal.y() - 4);
+    QVERIFY(valueBubble->geometry().bottom() - 32 <= visualHandleGlobal.y() - 4);
 
     QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, visualHandleCenter);
 }
@@ -959,7 +963,7 @@ void TestAntDataEntryA::sliderBubbleArrowJoinsSurface()
     QTest::mouseRelease(&slider, Qt::LeftButton, Qt::NoModifier, QPoint(slider.width() / 2, slider.height() / 2));
 
     const int centerX = image.width() / 2;
-    const int joinY = image.height() - 7;
+    const int joinY = image.height() - 32 - 7;
     const QColor body = image.pixelColor(centerX, joinY - 3);
     QVERIFY2(body.alpha() > 240, "value bubble body should be opaque at the arrow center");
 
@@ -1105,6 +1109,40 @@ void TestAntDataEntryA::autoCompleteReusesPopupItemsAndScopesHighlight()
                                       Qt::DirectConnection,
                                       Q_ARG(QString, editor->text())));
     QVERIFY(autoComplete.property("antAutoCompletePopupGeometrySkipCount").toInt() > geometrySkipsBefore);
+}
+
+void TestAntDataEntryA::rateStarBoundsAndDisabledValue()
+{
+    AntRate rate;
+    rate.setAllowHalf(true);
+    rate.setValue(3.5);
+    QCOMPARE(rate.sizeHint(), QSize(5 * 20 + 4 * 8, 20));
+    rate.resize(rate.sizeHint());
+    const QImage active = renderWidgetImage(rate);
+    rate.setDisabled(true);
+    QCOMPARE(renderWidgetImage(rate), active);
+    rate.setDisabled(false);
+    QTest::mouseClick(&rate, Qt::LeftButton, Qt::NoModifier, QPoint(1, 10));
+    QCOMPARE(rate.value(), 0.5);
+    QTest::mouseClick(&rate, Qt::LeftButton, Qt::NoModifier, QPoint(130, 10));
+    QCOMPARE(rate.value(), 5.);
+}
+
+void TestAntDataEntryA::autoCompleteUsesInputHeightAndTheme()
+{
+    AntAutoComplete field;
+    auto* editor = field.findChild<QLineEdit*>();
+    QVERIFY(editor);
+    QCOMPARE(field.focusProxy(), editor);
+    QCOMPARE(field.sizeHint().height(), antTheme->tokens().controlHeight);
+    const auto initial = antTheme->themeMode();
+    const auto placeholder = editor->palette().color(QPalette::Active, QPalette::PlaceholderText);
+    antTheme->setThemeMode(initial == Ant::ThemeMode::Dark ? Ant::ThemeMode::Default : Ant::ThemeMode::Dark);
+    const auto updated = editor->palette();
+    antTheme->setThemeMode(initial);
+    QVERIFY(placeholder != updated.color(QPalette::Active, QPalette::PlaceholderText));
+    QCOMPARE(updated.color(QPalette::Disabled, QPalette::Text),
+             updated.color(QPalette::Active, QPalette::PlaceholderText));
 }
 
 QTEST_MAIN(TestAntDataEntryA)

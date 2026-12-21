@@ -48,3 +48,5 @@ if(MSVC)
             "/MANIFEST:NO"
     )
 endif()
+
+add_subdirectory(website)

@@ -219,7 +219,10 @@ void AntTheme::drawEffectShadow(QPainter* painter, const QRect& rect, int shadow
         }
 
         const QRectF layerRect = sourceRect.translated(0.0, yOffset);
-        const int steps = qMax(1, static_cast<int>(std::ceil(spread * 4.0)));
+        // Subpixel rings at low opacity fall below the rasterizer's 8-bit
+        // coverage threshold. Use wider rings for translucent shadow colors.
+        const qreal samples = qMax<qreal>(1.0, 4.0 * shadowBase.alphaF());
+        const int steps = qMax(1, static_cast<int>(std::ceil(spread * samples)));
         const qreal stepSize = spread / steps;
 
         for (int step = steps; step > 0; --step)
@@ -244,7 +247,7 @@ void AntTheme::drawEffectShadow(QPainter* painter, const QRect& rect, int shadow
             }
 
             QColor shadow = shadowBase;
-            shadow.setAlphaF(opacity);
+            shadow.setAlphaF(shadowBase.alphaF() * opacity);
 
             QPainterPath outerPath;
             const QRectF outerRect = layerRect.adjusted(-outerDistance,
@@ -311,6 +314,7 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
     if (dark)
     {
         t.colorPrimaryBg = QColor("#15325b");
+        t.colorPrimaryBgHover = QColor("#15417e");
         t.colorPrimaryBorder = QColor("#15325b");
         t.colorPrimaryBorderHover = QColor("#15417e");
         t.colorPrimaryHover = QColor("#3c89e8");
@@ -318,17 +322,20 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
         t.colorPrimaryActive = QColor("#1554ad");
 
         t.colorSuccessBg = QColor("#162312");
+        t.colorSuccessBorder = QColor("#274916");
         t.colorSuccessHover = QColor("#306317");
         t.colorSuccess = QColor("#49aa19");
         t.colorSuccessActive = QColor("#3c8618");
 
         t.colorWarningBg = QColor("#2b2111");
+        t.colorWarningBorder = QColor("#594214");
         t.colorWarningBgHover = QColor("#443111");
         t.colorWarningHover = QColor("#7c5914");
         t.colorWarning = QColor("#d89614");
         t.colorWarningActive = QColor("#aa7714");
 
         t.colorErrorBg = QColor("#2c1618");
+        t.colorErrorBorder = QColor("#5b2526");
         t.colorErrorBgHover = QColor("#451d1f");
         t.colorErrorBorderHover = QColor("#7e2e2f");
         t.colorErrorHover = QColor("#e86e6b");
@@ -338,6 +345,7 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
     else
     {
         t.colorPrimaryBg = QColor("#e6f4ff");
+        t.colorPrimaryBgHover = QColor("#bae0ff");
         t.colorPrimaryBorder = QColor("#91caff");
         t.colorPrimaryBorderHover = QColor("#69b1ff");
         t.colorPrimaryHover = QColor("#4096ff");
@@ -345,17 +353,20 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
         t.colorPrimaryActive = QColor("#0958d9");
 
         t.colorSuccessBg = QColor("#f6ffed");
+        t.colorSuccessBorder = QColor("#b7eb8f");
         t.colorSuccessHover = QColor("#95de64");
         t.colorSuccess = QColor("#52c41a");
         t.colorSuccessActive = QColor("#389e0d");
 
         t.colorWarningBg = QColor("#fffbe6");
+        t.colorWarningBorder = QColor("#ffe58f");
         t.colorWarningBgHover = QColor("#fff1b8");
         t.colorWarningHover = QColor("#ffd666");
         t.colorWarning = QColor("#faad14");
         t.colorWarningActive = QColor("#d48806");
 
         t.colorErrorBg = QColor("#fff2f0");
+        t.colorErrorBorder = QColor("#ffccc7");
         t.colorErrorBgHover = QColor("#fff1f0");
         t.colorErrorBorderHover = QColor("#ffa39e");
         t.colorErrorHover = QColor("#ff7875");
@@ -365,6 +376,8 @@ AntThemeTokens AntTheme::createTokens(Ant::ThemeMode mode)
 
     t.colorLink = t.colorPrimary;
     t.colorInfo = t.colorPrimary;
+    t.colorInfoBg = dark ? QColor("#111a2c") : t.colorPrimaryBg;
+    t.colorInfoBorder = t.colorPrimaryBorder;
     t.colorLinkHover = t.colorPrimaryHover;
     t.colorLinkActive = t.colorPrimaryActive;
 
@@ -445,7 +458,9 @@ void AntTheme::applyTokenOverrides(AntThemeTokens& tokens,
         tokens.colorPrimaryHover = AntPalette::hoverColor(primaryColor, mode);
         tokens.colorPrimaryActive = AntPalette::activeColor(primaryColor, mode);
         tokens.colorPrimaryBorder = AntPalette::borderColor(primaryColor, mode);
-        tokens.colorPrimaryBorderHover = AntPalette::generate(primaryColor, mode).at(mode == Ant::ThemeMode::Dark ? 4 : 3);
+        const auto primaryPalette = AntPalette::generate(primaryColor, mode);
+        tokens.colorPrimaryBorderHover = primaryPalette.at(mode == Ant::ThemeMode::Dark ? 4 : 3);
+        tokens.colorPrimaryBgHover = primaryPalette.at(mode == Ant::ThemeMode::Dark ? 4 : 1);
         tokens.colorPrimaryBg = mode == Ant::ThemeMode::Dark
             ? tokens.colorPrimaryBorder : AntPalette::backgroundColor(primaryColor, mode);
         tokens.colorLink = tokens.colorPrimary;

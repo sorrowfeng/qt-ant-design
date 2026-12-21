@@ -4,9 +4,6 @@
 
 #include <QWidget>
 
-class QHBoxLayout;
-class QVBoxLayout;
-
 class QT_ANT_DESIGN_EXPORT AntFlex : public QWidget
 {
     Q_OBJECT
@@ -38,8 +35,7 @@ private:
     void rebuildLayout();
 
     bool m_vertical = false;
-    int m_gap = 8;
+    int m_gap = 0;
     bool m_wrap = false;
-    QList<QWidget*> m_children;
     QLayout* m_layout = nullptr;
 };

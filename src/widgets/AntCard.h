@@ -28,6 +28,8 @@ class QT_ANT_DESIGN_EXPORT AntCard : public QFrame
     Q_PROPERTY(QString extra READ extra WRITE setExtra NOTIFY extraChanged)
     Q_PROPERTY(bool extraClickable READ isExtraClickable WRITE setExtraClickable NOTIFY extraClickableChanged)
     Q_PROPERTY(bool bordered READ isBordered WRITE setBordered NOTIFY borderedChanged)
+    Q_PROPERTY(bool elevated READ isElevated WRITE setElevated NOTIFY elevatedChanged)
+    Q_PROPERTY(int bodyPadding READ bodyPadding WRITE setBodyPadding NOTIFY bodyPaddingChanged)
     Q_PROPERTY(Ant::Variant variant READ variant WRITE setVariant NOTIFY variantChanged)
     Q_PROPERTY(bool hoverable READ isHoverable WRITE setHoverable NOTIFY hoverableChanged)
     Q_PROPERTY(bool loading READ isLoading WRITE setLoading NOTIFY loadingChanged)
@@ -45,6 +47,11 @@ public:
     void setExtraClickable(bool clickable);
     bool isBordered() const;
     void setBordered(bool bordered);
+    bool isElevated() const;
+    void setElevated(bool elevated);
+    int bodyPadding() const;
+    // Pass -1 to restore the card size / theme default.
+    void setBodyPadding(int padding);
     // 对应上游 v6 的 variant 语义：Outlined（带边框）/ Borderless（无边框）。
     // bordered 属性保留为兼容别名。
     Ant::Variant variant() const;
@@ -78,6 +85,8 @@ Q_SIGNALS:
     void extraClickableChanged(bool clickable);
     void extraClicked();
     void borderedChanged(bool bordered);
+    void elevatedChanged(bool elevated);
+    void bodyPaddingChanged(int padding);
     void variantChanged(Ant::Variant variant);
     void hoverableChanged(bool hoverable);
     void loadingChanged(bool loading);
@@ -148,6 +157,8 @@ private:
     QString m_extra;
     bool m_extraClickable = false;
     bool m_bordered = true;
+    bool m_elevated = false;
+    int m_bodyPadding = -1;
     bool m_hoverable = false;
     bool m_loading = false;
     bool m_hovered = false;

@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "core/AntTheme.h"
+#include "styles/AntIconSvgRenderer.h"
 #include "widgets/AntIcon.h"
 
 class TestAntIcon : public QObject
@@ -19,6 +20,7 @@ private slots:
     void resourceIconRasterReferenceMatchesWidgetRender();
     void resourceIconHighDpiCacheUsesFullPixmapSource();
     void renderPixmapHelperTintsAndCaches();
+    void svgRendererPreservesAlphaAndPainterOpacity();
 };
 
 void TestAntIcon::propertiesAndSignals()
@@ -56,6 +58,8 @@ void TestAntIcon::propertiesAndSignals()
     QCOMPARE(w->rotate(), 0);
     QCOMPARE(w->isSpin(), false);
 
+    QCOMPARE(AntIcon(QStringLiteral("search")).resolvedIconName(), QStringLiteral("SearchOutlined"));
+    QCOMPARE(AntIcon(QStringLiteral("file-text")).resolvedIconName(), QStringLiteral("FileTextOutlined"));
     QSignalSpy typeSpy(w, &AntIcon::iconTypeChanged);
     QSignalSpy nameSpy(w, &AntIcon::iconNameChanged);
     w->setIconType(Ant::IconType::Search);
@@ -427,6 +431,37 @@ void TestAntIcon::renderPixmapHelperTintsAndCaches()
 
     // 未知名称返回空 pixmap
     QVERIFY(AntIcon::renderPixmap(QStringLiteral("NoSuchIcon"), 16, color).isNull());
+}
+
+void TestAntIcon::svgRendererPreservesAlphaAndPainterOpacity()
+{
+    const auto maxAlpha = [](const QImage& image) {
+        int maximum = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                maximum = qMax(maximum, qAlpha(image.pixel(x, y)));
+        return maximum;
+    };
+    const QString icon = QStringLiteral("PlusOutlined");
+    const QColor muted(255, 255, 255, 64);
+    QImage image(32, 32, QImage::Format_ARGB32_Premultiplied);
+    // Reuse the same shape, RGB and size to exercise cache key separation.
+    for (const QColor& color : {QColor(Qt::white), muted, QColor(Qt::white)})
+    {
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setOpacity(0.5);
+        QVERIFY(AntIconSvgRenderer::drawIcon(painter, icon, image.rect(), color));
+        QCOMPARE(painter.opacity(), 0.5);
+        painter.end();
+        QVERIFY(qAbs(maxAlpha(image) - color.alpha() / 2) <= 1);
+    }
+    const auto pixmap = AntIconSvgRenderer::renderIconPixmap(icon, 32, muted, 2.0);
+    QCOMPARE(pixmap.size(), QSize(64, 64));
+    QCOMPARE(maxAlpha(pixmap.toImage()), 64);
+    const auto layer = AntIconSvgRenderer::renderIconPixmap(QStringLiteral("CheckCircleTwoTone"),
+                                                             32, Qt::transparent, 1, muted);
+    QCOMPARE(maxAlpha(layer.toImage()), 64);
 }
 
 QTEST_MAIN(TestAntIcon)

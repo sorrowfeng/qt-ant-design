@@ -1,4 +1,5 @@
 #include "AntRadioStyle.h"
+#include "AntFieldStyle_p.h"
 
 #include <QEvent>
 #include <QPainter>
@@ -50,7 +51,7 @@ void AntRadioStyle::drawControl(ControlElement element, const QStyleOption* opti
             {
                 border = token.colorBorderDisabled;
                 bg = token.colorBgContainerDisabled;
-                text = token.colorTextDisabled;
+                text = AntFieldStyle::mutedText();
             }
             else if (radio->isChecked())
             {
@@ -94,14 +95,14 @@ void AntRadioStyle::drawControl(ControlElement element, const QStyleOption* opti
         {
             const qreal dotSize = qMax(0, token.fontSizeLG - (token.paddingXXS + token.lineWidth) * 2) * progress;
             painter->setPen(Qt::NoPen);
-            painter->setBrush(enabled ? token.colorTextLightSolid : token.colorTextDisabled);
+            painter->setBrush(enabled ? token.colorTextLightSolid : AntFieldStyle::mutedText());
             painter->drawEllipse(circle.center(), dotSize / 2, dotSize / 2);
         }
 
         if (!radio->text().isEmpty())
         {
             painter->setFont(radio->radioFont());
-            painter->setPen(enabled ? token.colorText : token.colorTextDisabled);
+            painter->setPen(enabled ? token.colorText : AntFieldStyle::mutedText());
             painter->drawText(radio->textRect(), (radio->isRightToLeft() ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, radio->text());
         }
         painter->restore();

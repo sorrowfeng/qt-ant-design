@@ -72,7 +72,9 @@ void AntDialogStyle::drawDialog(AntDialog* dialog, QPainter* painter) const
         return;
     }
 
-    const QRect surface = dialog->surfaceRect().adjusted(0, 0, -1, -1);
+    // The chrome insets its own stroke. Shrinking the fill would leave a
+    // transparent strip along the right and bottom of a translucent window.
+    const QRect surface = dialog->surfaceRect();
     if (!surface.isValid())
     {
         return;
@@ -96,9 +98,10 @@ void AntDialogStyle::drawDialog(AntDialog* dialog, QPainter* painter) const
     chrome.icon = dialog->windowIcon();
     chrome.cornerRadius = radius;
     const bool nativeFrame = dialog->property("antDialogUsesNativeCaptionFrame").toBool();
-    chrome.drawSurfaceBorder = !nativeFrame && !dialog->usesLegacyOpaquePath();
+    const bool outline = !antTheme->isDarkMode();
+    chrome.drawSurfaceBorder = outline && !nativeFrame && !dialog->usesLegacyOpaquePath();
     chrome.surfaceBorderColor = antTheme->tokens().colorBorderSecondary;
-    chrome.drawLegacyOutline = dialog->usesLegacyOpaquePath();
+    chrome.drawLegacyOutline = outline && dialog->usesLegacyOpaquePath();
 
     if (dialog->isTitleBarVisible() && dialog->isCloseButtonVisible())
     {

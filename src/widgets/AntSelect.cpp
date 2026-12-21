@@ -289,6 +289,26 @@ void AntSelect::setVariant(Ant::Variant variant)
 
 QString AntSelect::placeholderText() const { return m_placeholderText; }
 
+int AntSelect::prefixWidth() const
+{
+    if (m_prefixIconName.isEmpty())
+        return 0;
+    const auto m = metrics();
+    return m.fontSize + m.paddingX / 2;
+}
+
+void AntSelect::setPrefixIconName(const QString& name)
+{
+    const auto trimmed = name.trimmed();
+    if (trimmed == m_prefixIconName)
+        return;
+    m_prefixIconName = trimmed;
+    layoutEditor();
+    updateGeometry();
+    update();
+    Q_EMIT prefixIconNameChanged(m_prefixIconName);
+}
+
 void AntSelect::setPlaceholderText(const QString& text)
 {
     if (m_placeholderText == text)
@@ -973,24 +993,46 @@ int AntSelect::layoutTags(int availableWidth, QList<TagLayout>* tags, QRect* edi
     const int right = gap + token.lineWidth;
     const int icon = qMax(1, token.fontSizeSM - 2 * token.lineWidth);
     const int end = availableWidth - m.paddingX - token.fontSizeSM - gap;
-    if (end <= gap + left + right || tagHeight <= 0)
+    const int startX = m_prefixIconName.isEmpty() ? gap : m.paddingX + prefixWidth();
+    if (end <= startX + left + right || tagHeight <= 0)
         return m.height;
     const QFontMetricsF fm(AntStyleBase::withPixelSize(font(), m.fontSize));
     const int count = m_selectedIndices.size();
-    const int shown = m_maxTagCount > 0 ? qMin(count, m_maxTagCount) : count;
-    qreal x = gap;
+    int shown = m_maxTagCount > 0 ? qMin(count, m_maxTagCount) : count;
+    const auto overflowLabel = [count](int visible) {
+        return QStringLiteral("+ %1 ...").arg(count - visible);
+    };
+    if (m_responsiveTagCount && shown)
+    {
+        const int inset = left + (isEnabled() ? gap + icon + right : left);
+        qreal used = startX;
+        if (m_editable && m_editField)
+            used += fm.horizontalAdvance(m_editField->text() + m_preedit) + gap + 5;
+        int fit = 0;
+        for (int i = 1; i <= shown; ++i)
+        {
+            used += fm.horizontalAdvance(m_options.at(m_selectedIndices.at(i - 1)).label) + inset;
+            if (used > end)
+                break;
+            if (i == count || used + gap + fm.horizontalAdvance(overflowLabel(i)) + 2 * left <= end)
+                fit = i;
+            used += gap;
+        }
+        shown = fit;
+    }
+    qreal x = startX;
     int y = gap;
     for (int i = 0; i < shown + int(shown < count); ++i)
     {
         const int index = i < shown ? m_selectedIndices.at(i) : -1;
-        const QString text = index < 0 ? QStringLiteral("+ %1 ...").arg(count - shown)
+        const QString text = index < 0 ? overflowLabel(shown)
                                        : m_options.at(index).label;
         const bool closable = index >= 0 && isEnabled();
         const int inset = left + (closable ? gap + icon + right : left);
-        const qreal w = qMin<qreal>(end - gap, fm.horizontalAdvance(text) + inset);
-        if (x > gap && x + w > end)
+        const qreal w = qMin<qreal>(end - startX, fm.horizontalAdvance(text) + inset);
+        if (x > startX && x + w > end)
         {
-            x = gap;
+            x = startX;
             y += tagHeight + gap;
         }
         if (tags)
@@ -1009,14 +1051,14 @@ int AntSelect::layoutTags(int availableWidth, QList<TagLayout>* tags, QRect* edi
     {
         const int inset = 2; // QLineEdit's native horizontal text margin.
         const qreal ideal = fm.horizontalAdvance(m_editField->text() + m_preedit) + 2 * inset + 1;
-        if (x > gap && x + ideal > end)
+        if (x > startX && x + ideal > end)
         {
-            x = gap;
+            x = startX;
             y += tagHeight + gap;
         }
         if (editor)
         {
-            const int start = shown ? qMax(gap, qCeil(x) - inset) : m.paddingX - inset;
+            const int start = count ? qMax(startX, qCeil(x) - inset) : m.paddingX + prefixWidth() - inset;
             *editor = QRect(start, y, qMax(1, end - start), tagHeight);
         }
     }
@@ -1032,8 +1074,8 @@ void AntSelect::layoutEditor()
     QRect box;
     if (m_selectMode == Ant::SelectMode::Single)
     {
-        const int inset = m.paddingX - 2;
-        box = rect().adjusted(inset, 1, -m.arrowWidth, -1);
+        const int inset = m.paddingX + prefixWidth() - 2;
+        box = rect().adjusted(inset, 1, -(m.arrowWidth + m.paddingX), -1);
     }
     else
         layoutTags(width(), nullptr, &box);
@@ -1258,7 +1300,8 @@ AntSelect::Metrics AntSelect::metrics() const
     m.fontSize = token.fontSize;
     m.radius = token.borderRadius;
     m.paddingX = token.paddingSM;
-    m.arrowWidth = token.fontSize + token.paddingXS * 2;
+    // Ant Design's showArrowPaddingInlineEnd includes both suffix and gap.
+    m.arrowWidth = qCeil(token.fontSize * 1.25);
     m.optionHeight = token.controlHeight;
 
     if (m_size == Ant::Size::Large)
@@ -1708,6 +1751,17 @@ bool AntSelect::isOptionEnabled(int index) const
 }
 
 int AntSelect::maxTagCount() const { return m_maxTagCount; }
+
+void AntSelect::setResponsiveTagCount(bool responsive)
+{
+    if (m_responsiveTagCount == responsive)
+        return;
+    m_responsiveTagCount = responsive;
+    layoutEditor();
+    updateGeometry();
+    update();
+    Q_EMIT responsiveTagCountChanged(responsive);
+}
 
 void AntSelect::setMaxTagCount(int count)
 {

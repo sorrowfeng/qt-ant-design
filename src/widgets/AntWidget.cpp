@@ -1,6 +1,8 @@
 #include "AntWidget.h"
 
 #include <QApplication>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPalette>
 #include <QStyle>
 
@@ -23,6 +25,64 @@ const AntThemeTokens& AntWidget::tokens() const
 Ant::ThemeMode AntWidget::currentTheme() const
 {
     return antTheme->themeMode();
+}
+
+void AntWidget::setBackgroundBrush(const QBrush& brush)
+{
+    if (m_background == brush)
+        return;
+    m_background = brush;
+    update();
+}
+
+void AntWidget::setCornerRadius(int radius)
+{
+    radius = qMax(0, radius);
+    if (m_radius == radius)
+        return;
+    m_radius = radius;
+    if (m_clipChildren)
+        updateClip();
+    update();
+}
+
+void AntWidget::setClipChildren(bool clip)
+{
+    if (m_clipChildren == clip)
+        return;
+    m_clipChildren = clip;
+    updateClip();
+}
+
+void AntWidget::updateClip()
+{
+    if (!m_clipChildren || !m_radius)
+    {
+        clearMask();
+        return;
+    }
+    QPainterPath path;
+    path.addRoundedRect(rect(), m_radius, m_radius);
+    setMask(QRegion(path.toFillPolygon().toPolygon()));
+}
+
+void AntWidget::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    if (m_clipChildren && m_radius)
+        updateClip();
+}
+
+void AntWidget::paintEvent(QPaintEvent* event)
+{
+    QWidget::paintEvent(event);
+    if (m_background.style() == Qt::NoBrush)
+        return;
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(m_background);
+    painter.drawRoundedRect(rect(), m_radius, m_radius);
 }
 
 void AntWidget::onThemeChanged(Ant::ThemeMode mode)

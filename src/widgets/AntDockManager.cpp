@@ -37,6 +37,7 @@
 #include "AntMenu.h"
 #include "core/AntTheme.h"
 #include "styles/AntDockStyle.h"
+#include "styles/AntPopupShadow_p.h"
 #include "../private/AntDockLayoutSerializer.h"
 #include "../private/AntDockPerspectiveRestorer.h"
 
@@ -46,11 +47,10 @@
 
 namespace
 {
-constexpr int kDockContextMenuShadowMargin = 24;
+constexpr int kDockContextMenuShadowMargin = AntPopupShadow::Margin;
 constexpr int kDockContextMenuInnerPadding = 4;
 constexpr int kDockContextMenuMinWidth = 176;
 constexpr int kDockContextMenuMaxWidth = 280;
-constexpr int kDockContextMenuShadowSpread = 14;
 
 class ScopedWidgetUpdateBlocker
 {
@@ -486,63 +486,6 @@ QRect availableScreenGeometryForPopup(const QPoint& globalPos, const QWidget* fa
     return QRect(0, 0, 1280, 720);
 }
 
-void drawDockContextMenuShadow(QPainter* painter, const QRect& panel, int radius)
-{
-    if (!painter || panel.isEmpty())
-    {
-        return;
-    }
-
-    painter->save();
-    painter->setRenderHint(QPainter::Antialiasing, true);
-
-    const auto& token = antTheme->tokens();
-    const QRectF sourceRect(panel);
-    const QColor shadowBase = token.colorShadow;
-    const qreal maxOpacity = antTheme->isDarkMode() ? 0.14 : 0.10;
-
-    for (int step = kDockContextMenuShadowSpread; step > 0; --step)
-    {
-        const qreal outerDistance = static_cast<qreal>(step);
-        const qreal innerDistance = static_cast<qreal>(step - 1);
-        const qreal proximity = 1.0 - outerDistance / static_cast<qreal>(kDockContextMenuShadowSpread);
-        const qreal eased = proximity * proximity * (3.0 - 2.0 * proximity);
-        const qreal opacity = maxOpacity * eased;
-        if (opacity <= 0.0)
-        {
-            continue;
-        }
-
-        QColor shadow = shadowBase;
-        shadow.setAlphaF(opacity);
-
-        QPainterPath outerPath;
-        const QRectF outerRect = sourceRect.adjusted(-outerDistance,
-                                                     -outerDistance,
-                                                     outerDistance,
-                                                     outerDistance);
-        outerPath.addRoundedRect(outerRect, radius + outerDistance, radius + outerDistance);
-
-        QPainterPath innerPath;
-        if (innerDistance <= 0.0)
-        {
-            innerPath.addRoundedRect(sourceRect, radius, radius);
-        }
-        else
-        {
-            const QRectF innerRect = sourceRect.adjusted(-innerDistance,
-                                                         -innerDistance,
-                                                         innerDistance,
-                                                         innerDistance);
-            innerPath.addRoundedRect(innerRect, radius + innerDistance, radius + innerDistance);
-        }
-
-        painter->fillPath(outerPath.subtracted(innerPath), shadow);
-    }
-
-    painter->restore();
-}
-
 class AntDockContextMenuPopup : public QFrame
 {
 public:
@@ -585,11 +528,9 @@ public:
     void popupAt(const QPoint& globalPos)
     {
         rebuildGeometry();
-        QRect geometry(globalPos, size());
+        const QPoint inset(AntPopupShadow::Margin, AntPopupShadow::Margin);
         const QRect screenRect = availableScreenGeometryForPopup(globalPos, parentWidget());
-        geometry.moveLeft(qBound(screenRect.left() + 4, geometry.left(), screenRect.right() - geometry.width() - 4));
-        geometry.moveTop(qBound(screenRect.top() + 4, geometry.top(), screenRect.bottom() - geometry.height() - 4));
-        setGeometry(geometry);
+        setGeometry(AntPopupShadow::fitToScreen(QRect(globalPos - inset, size()), screenRect));
         installGlobalEventFilter();
         show();
         raise();
@@ -607,7 +548,7 @@ protected:
         {
             auto* mouseEvent = static_cast<QMouseEvent*>(event);
             const QPoint globalPos = mouseGlobalPosition(mouseEvent);
-            if (!geometry().contains(globalPos))
+            if (!AntPopupShadow::panelRect(geometry()).contains(globalPos))
             {
                 close();
             }
@@ -642,23 +583,8 @@ protected:
     void paintEvent(QPaintEvent* event) override
     {
         Q_UNUSED(event)
-        const auto& token = antTheme->tokens();
         QPainter painter(this);
-        painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-
-        const QRect panel = rect().adjusted(kDockContextMenuShadowMargin,
-                                            kDockContextMenuShadowMargin,
-                                            -kDockContextMenuShadowMargin,
-                                            -kDockContextMenuShadowMargin);
-        drawDockContextMenuShadow(&painter, panel, token.borderRadiusLG);
-        const QColor border = antTheme->isDarkMode()
-                                  ? translucent(token.colorTextLightSolid, 0.18)
-                                  : token.colorBorder;
-        painter.setPen(QPen(border, token.lineWidth));
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(QRectF(panel).adjusted(0.5, 0.5, -0.5, -0.5),
-                                token.borderRadiusLG,
-                                token.borderRadiusLG);
+        AntPopupShadow::drawSurface(painter, AntPopupShadow::panelRect(rect()));
     }
 
     void hideEvent(QHideEvent* event) override

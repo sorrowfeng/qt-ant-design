@@ -1589,6 +1589,19 @@ bool drawOfficialTwoToneIcon(Ant::IconType type, const QRectF& iconRect, const Q
 
 namespace AntIconSvgRenderer
 {
+// Tint a single-opacity icon as a group so intersecting strokes (e.g. Plus)
+// do not accumulate opacity. For independent two-tone alphas our internal
+// path parser reads QColor::HexArgb and caches both fills independently.
+static qreal tintSvg(QString& svg, const QColor& primary, const QColor& secondary)
+{
+    const QColor resolved = secondary.isValid() ? secondary : primary;
+    const bool group = primary.alpha() == resolved.alpha() || !svg.contains(QStringLiteral("__SECONDARY__"));
+    const auto format = group ? QColor::HexRgb : QColor::HexArgb;
+    svg.replace(QStringLiteral("__PRIMARY__"), primary.name(format));
+    svg.replace(QStringLiteral("__SECONDARY__"), resolved.name(format));
+    return group ? primary.alphaF() : 1.0;
+}
+
 bool drawIcon(QPainter& painter,
               const QString& iconName,
               const QRectF& iconRect,
@@ -1606,11 +1619,14 @@ bool drawIcon(QPainter& painter,
         return false;
     }
 
-    const QColor resolvedSecondary = secondaryColor.isValid() ? secondaryColor : primaryColor;
-    svg.replace(QStringLiteral("__PRIMARY__"), primaryColor.name(QColor::HexRgb));
-    svg.replace(QStringLiteral("__SECONDARY__"), resolvedSecondary.name(QColor::HexRgb));
-
-    return drawSvgPixmap(svg, iconRect, &painter);
+    const qreal opacity = tintSvg(svg, primaryColor, secondaryColor);
+    if (opacity >= 1.0)
+        return drawSvgPixmap(svg, iconRect, &painter);
+    painter.save();
+    painter.setOpacity(painter.opacity() * opacity);
+    const bool drawn = drawSvgPixmap(svg, iconRect, &painter);
+    painter.restore();
+    return drawn;
 }
 
 QPixmap renderIconPixmap(const QString& iconName,
@@ -1630,9 +1646,7 @@ QPixmap renderIconPixmap(const QString& iconName,
         return {};
     }
 
-    const QColor resolvedSecondary = secondaryColor.isValid() ? secondaryColor : primaryColor;
-    svg.replace(QStringLiteral("__PRIMARY__"), primaryColor.name(QColor::HexRgb));
-    svg.replace(QStringLiteral("__SECONDARY__"), resolvedSecondary.name(QColor::HexRgb));
+    const qreal opacity = tintSvg(svg, primaryColor, secondaryColor);
 
     const qreal dpr = qMax<qreal>(1.0, devicePixelRatio);
     const QSize pixelSize(qMax(1, qCeil(iconSize * dpr)), qMax(1, qCeil(iconSize * dpr)));
@@ -1640,6 +1654,12 @@ QPixmap renderIconPixmap(const QString& iconName,
     if (!renderSvgToPixmap(svg, pixelSize, &pixmap))
     {
         return {};
+    }
+    if (opacity < 1.0)
+    {
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+        painter.fillRect(pixmap.rect(), QColor(0, 0, 0, primaryColor.alpha()));
     }
     pixmap.setDevicePixelRatio(dpr);
     return pixmap;

@@ -58,7 +58,6 @@ private:
     void invalidateViewMetricsCache();
     void requestCalendarUpdate(const QRect& region, const QString& mode, bool selectionScoped = false);
     void syncCalendarPerfCounters() const;
-    void navigateToMonth(int year, int month);
     void handleDayClick(int dayIndex);
     void handleMonthClick(int monthIndex);
     void handleYearClick(int yearIndex);
@@ -67,8 +66,8 @@ private:
     QAbstractTableModel* m_model = nullptr;
     QStyledItemDelegate* m_delegate = nullptr;
     QWidget* m_header = nullptr;
-    class AntButton* m_yearBtn = nullptr;
-    class AntButton* m_monthBtn = nullptr;
+    class AntSelect* m_yearSelect = nullptr;
+    class AntSelect* m_monthSelect = nullptr;
     class AntButton* m_monthModeBtn = nullptr;
     class AntButton* m_yearModeBtn = nullptr;
     QWidget* m_weekdayRow = nullptr;
@@ -83,10 +82,6 @@ private:
     bool m_viewMetricsCacheValid = false;
     int m_viewMetricsRows = 0;
     int m_viewMetricsRowHeight = 0;
-    QString m_lastYearHeaderText;
-    QString m_lastMonthHeaderText;
-    bool m_headerModeValid = false;
-    bool m_lastMonthModeActive = false;
     int m_modelBuildCount = 0;
     int m_selectionRegionUpdateCount = 0;
     int m_viewMetricsBuildCount = 0;

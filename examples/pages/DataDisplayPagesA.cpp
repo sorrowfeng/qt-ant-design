@@ -391,6 +391,8 @@ QWidget* createCarouselPage(QWidget* /*owner*/)
         auto* cl = card->bodyLayout();
 
         auto* carousel = new AntCarousel(page);
+        carousel->setAutoPlay(true);
+        carousel->setShowArrows(true);
         carousel->setFixedHeight(160);
         carousel->addSlide(new CarouselSlidePreview(QStringLiteral("Slide 1"), QColor(QStringLiteral("#1677ff")), QColor(QStringLiteral("#36cfc9")), carousel));
         carousel->addSlide(new CarouselSlidePreview(QStringLiteral("Slide 2"), QColor(QStringLiteral("#722ed1")), QColor(QStringLiteral("#eb2f96")), carousel));

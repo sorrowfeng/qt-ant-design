@@ -57,6 +57,26 @@ void AntTag::setColor(const QString& color)
 
 QString AntTag::iconText() const { return m_iconText; }
 
+void AntTag::setIconName(const QString& name)
+{
+    if (m_iconName == name) return;
+    m_iconName = name;
+    invalidateSizeHintCache();
+    updateGeometry();
+    update();
+    Q_EMIT iconNameChanged(name);
+}
+
+void AntTag::setStrong(bool strong)
+{
+    if (m_strong == strong) return;
+    m_strong = strong;
+    invalidateSizeHintCache();
+    updateGeometry();
+    update();
+    Q_EMIT strongChanged(strong);
+}
+
 void AntTag::setIconText(const QString& iconText)
 {
     if (m_iconText == iconText)
@@ -137,8 +157,11 @@ QSize AntTag::sizeHint() const
     const auto& token = antTheme->tokens();
     QFont f = font();
     f.setPixelSize(token.fontSizeSM);
+    if (m_strong)
+        f.setWeight(QFont::DemiBold);
     const int textWidth = QFontMetrics(f).horizontalAdvance(m_text);
-    const int iconWidth = m_iconText.isEmpty() ? 0 : token.fontSizeSM + token.paddingXS - token.lineWidth;
+    const int iconWidth = m_iconText.isEmpty() && m_iconName.isEmpty() ? 0
+        : token.fontSizeSM + token.paddingXXS + token.lineWidth;
     const int closeWidth = m_closable ? token.fontSizeSM + token.paddingXXS - 3 * token.lineWidth : 0;
     m_cachedSizeHint = QSize(textWidth + iconWidth + closeWidth + 2 * token.paddingXS,
                              token.fontSizeSM + token.paddingXS + 2 * token.lineWidth);
@@ -425,11 +448,11 @@ void AntTag::ensureColorCache() const
         m_cachedBorder = border;
     };
     if (key == QLatin1String("success"))
-        assign(t.colorSuccessBg, QColor(dark ? "#274916" : "#b7eb8f"), t.colorSuccess, t.colorSuccess);
+        assign(t.colorSuccessBg, t.colorSuccessBorder, t.colorSuccess, t.colorSuccess);
     else if (key == QLatin1String("warning"))
-        assign(t.colorWarningBg, QColor(dark ? "#594214" : "#ffe58f"), t.colorWarning, t.colorWarning);
+        assign(t.colorWarningBg, t.colorWarningBorder, t.colorWarning, t.colorWarning);
     else if (key == QLatin1String("error"))
-        assign(t.colorErrorBg, QColor(dark ? "#5b2526" : "#ffccc7"), t.colorError, t.colorError);
+        assign(t.colorErrorBg, t.colorErrorBorder, t.colorError, t.colorError);
     else
     {
         const bool info = key == QLatin1String("processing");
@@ -446,6 +469,6 @@ void AntTag::ensureColorCache() const
         }
         const QColor color(key);
         if (color.isValid())
-            assign(QColor::fromHslF(color.hslHueF(), color.hslSaturationF(), 0.95), color, color, color);
+            assign(AntPalette::alpha(color, dark ? 0.2 : 0.1), color, color, color);
     }
 }

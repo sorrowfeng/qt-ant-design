@@ -80,6 +80,7 @@ void TestAntAccessibility::treeItemsExposeStateAndActions()
 {
     using Actions = QAccessibleActionInterface;
     AntTree tree;
+    tree.setCheckable(true);
     AntTreeNode parent{QStringLiteral("p"), QStringLiteral("Projects")};
     AntTreeNode locked{QStringLiteral("locked"), QStringLiteral("Archived")};
     locked.disabled = true;

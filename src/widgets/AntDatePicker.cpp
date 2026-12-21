@@ -20,7 +20,7 @@
 
 namespace
 {
-constexpr int kDatePickerPopupShadowMargin = 32;
+constexpr int kDatePickerPopupShadowMargin = AntPopupShadow::Margin;
 constexpr int kDatePickerPopupTopMargin = 12;
 constexpr int kDatePickerPopupTriggerGap = 4;
 constexpr int kDatePickerPopupPanelWidth = 288;
@@ -55,16 +55,11 @@ protected:
             return;
         }
 
-        const auto& token = antTheme->tokens();
         QPainter painter(this);
         painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
         const QRectF panel = panelRect();
-        AntPopupShadow::draw(painter, rect().adjusted(0,
-            kDatePickerPopupTopMargin - kDatePickerPopupShadowMargin, 0, 0), kDatePickerPopupShadowMargin);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(panel, token.borderRadiusLG, token.borderRadiusLG);
+        AntPopupShadow::drawSurface(painter, panel);
 
         drawHeader(painter, panel);
         drawWeekdays(painter, panel);

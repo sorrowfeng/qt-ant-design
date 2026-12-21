@@ -16,13 +16,16 @@
 
 #include "../styles/AntAutoCompleteStyle.h"
 #include "core/AntPopupMotion.h"
+#include "core/AntFocusRing_p.h"
+#include "styles/AntFieldStyle_p.h"
 #include "core/AntStyleBase.h"
 #include "core/AntTheme.h"
 #include "core/AntThemeRefresh_p.h"
+#include "styles/AntPopupShadow_p.h"
 
 namespace
 {
-constexpr int kPopupShadowMargin = 32;
+constexpr int kPopupShadowMargin = AntPopupShadow::Margin;
 constexpr int kPopupInnerPadding = 4;
 constexpr int kOptionHeight = 32;
 
@@ -37,17 +40,10 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override
     {
-        const auto& token = antTheme->tokens();
         QPainter painter(this);
-        painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-
         const QRect panelRect = rect().adjusted(kPopupShadowMargin, kPopupShadowMargin,
                                                 -kPopupShadowMargin, -kPopupShadowMargin);
-        antTheme->drawEffectShadow(&painter, panelRect, 10, token.borderRadiusLG, 0.45);
-        painter.setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(QRectF(panelRect).adjusted(0.5, 0.5, -0.5, -0.5),
-                                token.borderRadiusLG, token.borderRadiusLG);
+        AntPopupShadow::drawSurface(painter, panelRect);
     }
 };
 
@@ -155,6 +151,8 @@ AntMentions::AntMentions(QWidget* parent)
 
     m_lineEdit = new QLineEdit(this);
     m_lineEdit->setFrame(false);
+    setFocusProxy(m_lineEdit);
+    setAttribute(Qt::WA_Hover);
     applyLineEditTheme();
     m_lineEdit->installEventFilter(this);
 
@@ -164,7 +162,7 @@ AntMentions::AntMentions(QWidget* parent)
     });
 
     auto* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(12, 4, 8, 0);
+    layout->setContentsMargins(10, 4, 10, 0);
     layout->addWidget(m_lineEdit);
     layout->setAlignment(m_lineEdit, Qt::AlignTop);
 
@@ -295,13 +293,27 @@ void AntMentions::paintEvent(QPaintEvent* event)
     const auto& token = antTheme->tokens();
     QPainter painter(this);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-    const QRect frame = rect().adjusted(0, 0, -1, -1);
-    AntStyleBase::drawCrispRoundedRect(&painter, frame, QPen(token.colorBorder, token.lineWidth),
-        token.colorBgContainer, token.borderRadius, token.borderRadius);
+    const QColor border = AntFieldStyle::borderColor(Ant::Status::Normal, isEnabled(), underMouse(),
+                                                    m_lineEdit->hasFocus());
+    // Both the disabled wrapper and textarea receive the disabled fill.
+    const QColor bg = isEnabled() ? token.colorBgContainer
+        : AntPalette::mix(token.colorBgContainerDisabled, antTheme->isDarkMode() ? Qt::white : Qt::black,
+                          antTheme->isDarkMode() ? 0.08 : 0.04);
+    AntStyleBase::drawCrispRoundedRect(&painter, rect(), QPen(border, token.lineWidth),
+        bg, token.borderRadius, token.borderRadius);
 }
 
 bool AntMentions::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_lineEdit && (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut))
+    {
+        const auto& token = antTheme->tokens();
+        AntFocusRing::sync(m_focusRing, this, event->type() == QEvent::FocusIn,
+                           token.borderRadius, token.colorPrimaryBg);
+        if (event->type() == QEvent::FocusOut)
+            hidePopup();
+        update();
+    }
     if (watched == m_lineEdit && event->type() == QEvent::KeyPress)
     {
         auto* keyEvent = static_cast<QKeyEvent*>(event);
@@ -350,7 +362,11 @@ void AntMentions::applyLineEditTheme()
     QPalette palette = m_lineEdit->palette();
     palette.setColor(QPalette::Base, Qt::transparent);
     palette.setColor(QPalette::Text, token.colorText);
-    palette.setColor(QPalette::PlaceholderText, token.colorTextPlaceholder);
+    palette.setColor(QPalette::Disabled, QPalette::Text, AntFieldStyle::mutedText());
+    palette.setColor(QPalette::PlaceholderText, AntFieldStyle::mutedText());
+    palette.setColor(QPalette::Highlight, AntFieldStyle::selectionBackground());
+    palette.setColor(QPalette::HighlightedText, token.colorText);
+    AntFocusRing::sync(m_focusRing, this, m_lineEdit->hasFocus(), token.borderRadius, token.colorPrimaryBg);
     if (m_lineEdit->palette() != palette)
     {
         m_lineEdit->setPalette(palette);

@@ -1,4 +1,5 @@
 #include "AntSpinStyle.h"
+#include "styles/AntIconSvgRenderer.h"
 
 #include <QEvent>
 #include <QPainter>
@@ -85,14 +86,15 @@ void AntSpinStyle::drawSpin(const QStyleOption* option, QPainter* painter, const
 
         painter->setPen(QPen(layout.primaryColor, layout.percentLineWidth, Qt::SolidLine, Qt::RoundCap));
         painter->drawArc(layout.arcRect, 90 * 16, -spin->percent() * 360 * 16 / 100);
-
-        if (spin->spinSize() != Ant::Size::Small)
-        {
-            const QFont font = AntStyleBase::withPixelSize(painter->font(), layout.percentFontSize, QFont::DemiBold);
-            painter->setFont(font);
-            painter->setPen(layout.textColor);
-            painter->drawText(layout.indicatorRect, Qt::AlignCenter, layout.percentText);
-        }
+    }
+    else if (!spin->indicatorIconName().isEmpty())
+    {
+        painter->save();
+        painter->translate(layout.indicatorCenter);
+        painter->rotate(spin->angle());
+        painter->translate(-layout.indicatorCenter);
+        AntIconSvgRenderer::drawIcon(*painter, spin->indicatorIconName(), layout.indicatorRect, layout.primaryColor);
+        painter->restore();
     }
     else
     {
@@ -105,7 +107,9 @@ void AntSpinStyle::drawSpin(const QStyleOption* option, QPainter* painter, const
             painter->setBrush(color);
             const QPointF dot(layout.indicatorCenter.x() + std::cos(radians) * layout.dotTravelRadius,
                               layout.indicatorCenter.y() + std::sin(radians) * layout.dotTravelRadius);
-            painter->drawEllipse(dot, layout.metrics.dotSize / 2.0, layout.metrics.dotSize / 2.0);
+            // Ant's dot-item applies transform: scale(0.75) around its own center.
+            const qreal radius = layout.metrics.dotSize * 0.75 / 2.0;
+            painter->drawEllipse(dot, radius, radius);
         }
     }
 

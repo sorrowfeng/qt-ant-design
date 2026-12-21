@@ -418,18 +418,16 @@ const AntRate::LayoutCache& AntRate::layoutCache() const
     m_layoutCache.starSize = starSizeFor(m_size);
     m_layoutCache.margin = antTheme->tokens().marginXS;
     m_layoutCache.totalWidth = m_count * m_layoutCache.starSize + (m_count - 1) * m_layoutCache.margin;
-    m_layoutCache.sizeHint = QSize(m_layoutCache.totalWidth + kSelectionPadding * 2,
-                                   m_layoutCache.starSize + kSelectionPadding * 2);
+    m_layoutCache.sizeHint = QSize(m_layoutCache.totalWidth, m_layoutCache.starSize);
     m_layoutCache.starRects.clear();
     m_layoutCache.starPaths.clear();
     m_layoutCache.starRects.reserve(m_count);
     m_layoutCache.starPaths.reserve(m_count);
 
-    const qreal startX = kSelectionPadding;
     const qreal startY = (height() - m_layoutCache.starSize) / 2.0;
     for (int i = 0; i < m_count; ++i)
     {
-        const qreal x = startX + i * (m_layoutCache.starSize + m_layoutCache.margin);
+        const qreal x = i * (m_layoutCache.starSize + m_layoutCache.margin);
         const QRectF starRect(x, startY, m_layoutCache.starSize, m_layoutCache.starSize);
         m_layoutCache.starRects.append(starRect);
         m_layoutCache.starPaths.append(starPathForRect(starRect));
@@ -559,8 +557,7 @@ double AntRate::starValueAt(const QPoint& pos) const
         return -1.0;
     }
 
-    const int startX = kSelectionPadding;
-    const int relativeX = pos.x() - startX;
+    const int relativeX = pos.x();
     if (relativeX < 0)
     {
         return 0.0;

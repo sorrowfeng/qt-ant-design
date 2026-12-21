@@ -12,6 +12,7 @@
 
 #include "AntButton.h"
 #include "core/AntTheme.h"
+#include "widgets/AntFeedbackOverlay_p.h"
 
 namespace
 {
@@ -23,34 +24,80 @@ public:
         : QWidget(parent)
     {
         setAttribute(Qt::WA_TranslucentBackground, true);
+        AntFeedbackOverlay::installPanelShadow(this, [this] { return contentsRect(); });
     }
+
+    void setPlacement(Qt::Alignment side, int coordinate)
+    {
+        const int arrow = antTheme->tokens().paddingXS;
+        setContentsMargins(side == Qt::AlignRight ? arrow : 0,
+                           side == Qt::AlignBottom ? arrow : 0,
+                           side == Qt::AlignLeft ? arrow : 0,
+                           side == Qt::AlignTop ? arrow : 0);
+        m_side = side;
+        m_coordinate = coordinate;
+        update();
+    }
+
+    int step = 0;
+    int steps = 0;
+    int footerWidth = 0;
 
 protected:
-    void paintEvent(QPaintEvent* event) override
+    void paintEvent(QPaintEvent*) override
     {
-        Q_UNUSED(event)
-
         const auto& token = antTheme->tokens();
         QPainter painter(this);
-        painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-
-        const QRect cardRect = rect().adjusted(0, 8, 0, 0);
-        antTheme->drawEffectShadow(&painter, cardRect.adjusted(2, 2, -2, -2), 10, token.borderRadiusLG, 0.65);
-
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF card = contentsRect();
         QPainterPath bubble;
-        bubble.addRoundedRect(QRectF(cardRect), token.borderRadiusLG, token.borderRadiusLG);
-        QPainterPath arrow;
-        const qreal arrowX = width() / 2.0;
-        arrow.moveTo(arrowX - 8, cardRect.top());
-        arrow.lineTo(arrowX, cardRect.top() - 8);
-        arrow.lineTo(arrowX + 8, cardRect.top());
-        arrow.closeSubpath();
-        bubble.addPath(arrow);
+        bubble.addRoundedRect(card, token.borderRadiusLG, token.borderRadiusLG);
+        if (m_side)
+        {
+            const bool vertical = (m_side == Qt::AlignBottom || m_side == Qt::AlignTop);
+            const qreal length = vertical ? card.width() : card.height();
+            const qreal arrow = token.paddingXS;
+            const qreal limit = qMin(length / 2, arrow + token.borderRadiusLG);
+            const qreal axis = qBound(limit, qreal(m_coordinate), length - limit);
+            QPointF base;
+            QPointF tip;
+            if (vertical)
+            {
+                base = QPointF(axis, m_side == Qt::AlignBottom ? card.top() : card.bottom());
+                tip = base + QPointF(0, m_side == Qt::AlignBottom ? -arrow : arrow);
+            }
+            else
+            {
+                base = QPointF(m_side == Qt::AlignRight ? card.left() : card.right(), axis);
+                tip = base + QPointF(m_side == Qt::AlignRight ? -arrow : arrow, 0);
+            }
+            const QPointF tangent = vertical ? QPointF(arrow, 0) : QPointF(0, arrow);
+            bubble.moveTo(base - tangent);
+            bubble.lineTo(tip);
+            bubble.lineTo(base + tangent);
+            bubble.closeSubpath();
+        }
+        painter.fillPath(bubble, token.colorBgElevated);
 
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(token.colorBgElevated);
-        painter.drawPath(bubble);
+        if (steps > 1)
+        {
+            const int diameter = 6;
+            const int available = qMax(0, int(card.width()) - 2 * token.padding - footerWidth);
+            const int count = qMin(steps, available / (2 * diameter));
+            const int start = qBound(0, step - count / 2, steps - count);
+            const qreal top = card.bottom() - token.padding - token.controlHeightSM;
+            painter.setPen(Qt::NoPen);
+            for (int i = 0; i < count; ++i)
+            {
+                painter.setBrush(i + start == step ? token.colorPrimary : token.colorFill);
+                painter.drawEllipse(QRectF(card.left() + token.padding + i * 2 * diameter, top, diameter, diameter));
+            }
+        }
     }
+
+private:
+    Qt::Alignment m_side;
+    int m_coordinate = 0;
 };
 
 class TourOverlay : public QDialog
@@ -63,7 +110,9 @@ public:
     AntButton* closeBtn = nullptr;
     QPointer<QWidget> target;
     QMetaObject::Connection targetDestroyedConnection;
-    QWidget* tooltip = nullptr;
+    TourTooltip* tooltip = nullptr;
+    QPointer<QWidget> host;
+    Qt::Alignment placement;
     QRect targetRect;
     QRect spotlightRect;
     QString cachedTitle;
@@ -83,37 +132,37 @@ public:
         : QDialog(parent, Qt::FramelessWindowHint)
     {
         setAttribute(Qt::WA_TranslucentBackground);
-        setAttribute(Qt::WA_ShowWithoutActivating);
         setModal(true);
-
+        host = parent;
+        parent->installEventFilter(this);
         tooltip = new TourTooltip(this);
-        tooltip->setFixedWidth(180);
+        tooltip->setObjectName(QStringLiteral("AntTourTooltip"));
         auto* lay = new QVBoxLayout(tooltip);
-        lay->setContentsMargins(16, 20, 16, 16);
-        lay->setSpacing(10);
+        lay->setSizeConstraint(QLayout::SetNoConstraint);
+        const auto& token = antTheme->tokens();
+        lay->setContentsMargins(token.padding, token.padding, token.padding, token.padding);
+        lay->setSpacing(token.paddingXS);
 
         auto* titleRow = new QHBoxLayout();
         titleRow->setContentsMargins(0, 0, 0, 0);
         titleRow->setSpacing(8);
         titleLabel = new QLabel(tooltip);
-        QFont f = titleLabel->font();
-        f.setWeight(QFont::DemiBold);
-        f.setPixelSize(antTheme->tokens().fontSize);
-        titleLabel->setFont(f);
+        titleLabel->setWordWrap(true);
+        titleLabel->setTextFormat(Qt::PlainText);
         titleLabel->setAttribute(Qt::WA_TranslucentBackground, true);
         titleLabel->setAutoFillBackground(false);
         closeBtn = new AntButton();
         closeBtn->setButtonType(Ant::ButtonType::Text);
         closeBtn->setButtonSize(Ant::Size::Small);
         closeBtn->setButtonIconType(Ant::IconType::Close);
-        closeBtn->setFixedSize(24, 24);
+
         titleRow->addWidget(titleLabel);
-        titleRow->addStretch();
-        titleRow->addWidget(closeBtn);
+        titleRow->addWidget(closeBtn, 0, Qt::AlignTop);
         lay->addLayout(titleRow);
 
         descLabel = new QLabel(tooltip);
         descLabel->setWordWrap(true);
+        descLabel->setTextFormat(Qt::PlainText);
         descLabel->setAttribute(Qt::WA_TranslucentBackground, true);
         descLabel->setAutoFillBackground(false);
         lay->addWidget(descLabel);
@@ -121,7 +170,7 @@ public:
         auto* btnRow = new QHBoxLayout();
         btnRow->setContentsMargins(0, 0, 0, 0);
         btnRow->setSpacing(8);
-        prevBtn = new AntButton(QStringLiteral("Prev"));
+        prevBtn = new AntButton(QStringLiteral("Previous"));
         prevBtn->setButtonSize(Ant::Size::Small);
         nextBtn = new AntButton(QStringLiteral("Next"));
         nextBtn->setButtonType(Ant::ButtonType::Primary);
@@ -131,11 +180,13 @@ public:
         btnRow->addWidget(nextBtn);
         lay->addLayout(btnRow);
 
-        tooltip->adjustSize();
+        connect(antTheme, &AntTheme::themeChanged, this, [this] { positionTooltip(); });
     }
 
     ~TourOverlay() override
     {
+        if (host)
+            host->removeEventFilter(this);
         if (target)
         {
             target->removeEventFilter(this);
@@ -164,6 +215,7 @@ public:
             targetDestroyedConnection = connect(t, &QObject::destroyed, this, [this]() {
                 target.clear();
                 updateTargetGeometry();
+                positionTooltip();
             });
         }
         return updateTargetGeometry();
@@ -178,7 +230,7 @@ public:
             QPoint tl = target->mapToGlobal(QPoint(0, 0));
             tl = mapFromGlobal(tl);
             nextTargetRect = QRect(tl, target->size());
-            nextSpotlightRect = nextTargetRect.adjusted(-8, -8, 8, 8);
+            nextSpotlightRect = nextTargetRect.adjusted(-6, -6, 6, 6);
         }
 
         if (nextTargetRect == targetRect && nextSpotlightRect == spotlightRect)
@@ -224,6 +276,7 @@ public:
         cachedPrevVisible = prevVisible;
         titleLabel->setText(step.title);
         descLabel->setText(step.description);
+        descLabel->setVisible(!step.description.isEmpty());
         nextBtn->setText(nextText);
         prevBtn->setVisible(prevVisible);
         ++contentApplyCount;
@@ -245,10 +298,96 @@ public:
         return true;
     }
 
+    void positionTooltip()
+    {
+        const auto& token = antTheme->tokens();
+        const int padding = token.padding;
+        const int lineHeight = qRound(token.fontSize * token.lineHeight);
+        const int arrow = token.paddingXS;
+        const int gap = token.paddingXXS;
+        const int margin = token.paddingXS;
+        for (QLabel* label : {titleLabel, descLabel})
+        {
+            auto font = label->font();
+            font.setPixelSize(token.fontSize);
+            font.setWeight(label == titleLabel ? QFont::DemiBold : QFont::Normal);
+            label->setFont(font);
+            auto palette = label->palette();
+            palette.setColor(QPalette::WindowText, token.colorText);
+            label->setPalette(palette);
+        }
+        closeBtn->setButtonIconColor(token.colorTextTertiary);
+        closeBtn->setFixedSize(lineHeight, lineHeight);
+        tooltip->footerWidth = nextBtn->sizeHint().width() + token.marginXS;
+        if (cachedPrevVisible)
+            tooltip->footerWidth += prevBtn->sizeHint().width() + token.marginXS;
+        const int dotsWidth = tooltip->steps > 1 ? qMin(tooltip->steps, 32) * 12 - 6 : 0;
+        const int titleExtra = lineHeight + token.marginXS;
+        const int naturalWidth = qMax(titleLabel->fontMetrics().horizontalAdvance(cachedTitle) + titleExtra,
+                                      descLabel->fontMetrics().horizontalAdvance(cachedDescription));
+        const int fit = 2 * padding + qMax(naturalWidth, tooltip->footerWidth + dotsWidth);
+        const int w = qMax(1, qMin(qMin(520, width() - 2 * margin - arrow), fit));
+        const auto textHeight = [lineHeight](QLabel* label, int available) {
+            const int h = label->heightForWidth(qMax(1, available));
+            const int fontLine = qMax(1, label->fontMetrics().lineSpacing());
+            return qMax(1, qRound(qreal(h) / fontLine)) * lineHeight;
+        };
+        titleLabel->setFixedHeight(textHeight(titleLabel, w - 2 * padding - titleExtra));
+        descLabel->setFixedHeight(textHeight(descLabel, w - 2 * padding));
+        int h = 2 * padding + titleLabel->height() + token.paddingXS + token.controlHeightSM;
+        if (!cachedDescription.isEmpty())
+            h += descLabel->height() + token.paddingXS;
+
+        const QRect anchor = spotlightRect;
+        int x = (width() - w) / 2;
+        int y = (height() - h) / 2;
+        Qt::Alignment side;
+        QSize size(w, h);
+        int arrowCenter = 0;
+        if (anchor.isValid())
+        {
+            const QPoint center = anchor.topLeft() + QPoint(anchor.width() / 2, anchor.height() / 2);
+            const bool horizontal = placement == Qt::AlignLeft || placement == Qt::AlignRight;
+            const int before = horizontal ? anchor.x() : anchor.y();
+            const int after = horizontal ? width() - anchor.right() - 1 : height() - anchor.bottom() - 1;
+            const int required = (horizontal ? w : h) + arrow + margin + gap;
+            bool preferBefore = placement == Qt::AlignTop || placement == Qt::AlignLeft;
+            if ((preferBefore ? before : after) < required)
+                preferBefore = before > after;
+            if (horizontal)
+            {
+                side = preferBefore ? Qt::AlignLeft : Qt::AlignRight;
+                size.rwidth() += arrow;
+                x = preferBefore ? anchor.left() - gap - size.width() : anchor.right() + 1 + gap;
+                y = center.y() - h / 2;
+            }
+            else
+            {
+                side = preferBefore ? Qt::AlignTop : Qt::AlignBottom;
+                size.rheight() += arrow;
+                x = center.x() - w / 2;
+                y = preferBefore ? anchor.top() - gap - size.height() : anchor.bottom() + 1 + gap;
+            }
+            x = qBound(margin, x, qMax(margin, width() - size.width() - margin));
+            y = qBound(margin, y, qMax(margin, height() - size.height() - margin));
+            arrowCenter = horizontal ? center.y() - y : center.x() - x;
+        }
+        tooltip->setPlacement(side, arrowCenter);
+        syncTooltipGeometry(QRect(QPoint(x, y), size));
+        tooltip->layout()->activate();
+        update();
+    }
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override
     {
-        if (watched == target)
+        if (watched == host && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
+        {
+            setGeometry(QRect(host->mapToGlobal(QPoint()), host->size()));
+            updateTargetGeometry();
+            positionTooltip();
+        }
+        else if (watched == target)
         {
             switch (event->type())
             {
@@ -257,10 +396,7 @@ protected:
             case QEvent::Show:
             case QEvent::Hide:
                 updateTargetGeometry();
-                break;
-            case QEvent::Destroy:
-                target = nullptr;
-                updateTargetGeometry();
+                positionTooltip();
                 break;
             default:
                 break;
@@ -272,26 +408,19 @@ protected:
     void paintEvent(QPaintEvent*) override
     {
         const auto& token = antTheme->tokens();
-        QPainter p(this);
-        p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-        p.fillRect(rect(), token.colorBgMask);
-
-        if (target && target->isVisible() && !spotlightRect.isEmpty())
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath mask;
+        mask.addRect(QRectF(rect()));
+        if (!spotlightRect.isEmpty())
         {
-            const int radius = token.borderRadius;
-
-            // Clear the mask over the target
-            p.setCompositionMode(QPainter::CompositionMode_Clear);
-            QPainterPath clearPath;
-            clearPath.addRoundedRect(QRectF(spotlightRect), radius, radius);
-            p.fillPath(clearPath, Qt::black);
-            p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-
-            // Draw highlight border
-            p.setPen(QPen(token.colorBgContainer, 2));
-            p.setBrush(Qt::NoBrush);
-            p.drawRoundedRect(QRectF(spotlightRect).adjusted(1, 1, -1, -1), radius, radius);
+            QPainterPath hole;
+            hole.addRoundedRect(QRectF(spotlightRect), token.borderRadiusXS, token.borderRadiusXS);
+            mask = mask.subtracted(hole);
         }
+        QColor shade = token.colorBgMask;
+        shade.setAlphaF(0.5);
+        painter.fillPath(mask, shade);
     }
 };
 
@@ -328,7 +457,9 @@ void AntTour::start(int index)
         return;
     }
 
-    auto* topWidget = QApplication::activeWindow();
+    QWidget* target = m_stepTargets.value(index).data();
+    QWidget* owner = qobject_cast<QWidget*>(parent());
+    auto* topWidget = target ? target->window() : (owner ? owner->window() : QApplication::activeWindow());
     if (!topWidget) { for (auto* w : QApplication::topLevelWidgets()) { if (w->isWindow()) { topWidget = w; break; } } }
     if (!topWidget) return;
 
@@ -337,6 +468,7 @@ void AntTour::start(int index)
     m_overlay->move(topWidget->mapToGlobal(QPoint(0, 0)));
 
     auto* overlay = dynamic_cast<TourOverlay*>(m_overlay.data());
+    connect(overlay, &QDialog::rejected, this, &AntTour::close);
     connect(overlay->prevBtn, &QPushButton::clicked, this, &AntTour::prev);
     connect(overlay->nextBtn, &QPushButton::clicked, this, &AntTour::next);
     connect(overlay->closeBtn, &QPushButton::clicked, this, &AntTour::close);
@@ -359,7 +491,12 @@ void AntTour::prev()
 
 void AntTour::close()
 {
-    if (m_overlay) { m_overlay->close(); m_overlay->deleteLater(); m_overlay = nullptr; }
+    if (m_overlay)
+    {
+        m_overlay->hide();
+        m_overlay->deleteLater();
+        m_overlay.clear();
+    }
     m_current = -1;
     syncTourPerfCounters();
     Q_EMIT finished();
@@ -372,40 +509,12 @@ void AntTour::showStep(int index)
     const auto& step = m_steps[m_current];
 
     auto* overlay = dynamic_cast<TourOverlay*>(m_overlay.data());
-    const auto& token = antTheme->tokens();
-    bool isLast = (index == m_steps.size() - 1);
-    const bool contentChanged = overlay->syncContent(step, isLast, index > 0);
-    QPalette titlePalette = overlay->titleLabel->palette();
-    titlePalette.setColor(QPalette::WindowText, token.colorText);
-    overlay->titleLabel->setPalette(titlePalette);
-    QPalette descPalette = overlay->descLabel->palette();
-    descPalette.setColor(QPalette::WindowText, token.colorText);
-    overlay->descLabel->setPalette(descPalette);
-    QWidget* target = m_stepTargets.value(m_current).data();
-    overlay->setTarget(target);
-
-    // Position tooltip near target
-    if (target && overlay->targetRect.isValid())
-    {
-        if (contentChanged)
-        {
-            overlay->tooltip->adjustSize();
-        }
-        const QRect targetR = overlay->targetRect;
-        const QSize tooltipSize = overlay->tooltip->size();
-        int tx = targetR.center().x() - tooltipSize.width() / 2;
-        int ty = targetR.bottom() + 20;
-        if (tx < 16) tx = 16;
-        if (tx + tooltipSize.width() > m_overlay->width() - 16)
-        {
-            tx = m_overlay->width() - tooltipSize.width() - 16;
-        }
-        if (ty + tooltipSize.height() > m_overlay->height() - 16)
-        {
-            ty = targetR.top() - tooltipSize.height() - 20;
-        }
-        overlay->syncTooltipGeometry(QRect(QPoint(tx, ty), tooltipSize));
-    }
+    overlay->syncContent(step, index == m_steps.size() - 1, index > 0);
+    overlay->tooltip->step = index;
+    overlay->tooltip->steps = m_steps.size();
+    overlay->placement = step.placement;
+    overlay->setTarget(m_stepTargets.value(index).data());
+    overlay->positionTooltip();
 
     syncTourPerfCounters();
     Q_EMIT stepChanged(m_current);

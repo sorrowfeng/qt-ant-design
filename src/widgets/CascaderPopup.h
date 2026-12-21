@@ -25,7 +25,7 @@ constexpr int kColumnWidth = 112;
 constexpr int kMaxVisibleItems = 8;
 constexpr int kPopupHPadding = 4;
 constexpr int kPopupVPadding = 4;
-constexpr int kPopupShadowMargin = 32;
+constexpr int kPopupShadowMargin = AntPopupShadow::Margin;
 constexpr int kMinPopupPanelHeight = 180;
 constexpr int kOptionHPadding = 12;
 constexpr int kArrowSize = 16;
@@ -316,12 +316,7 @@ protected:
         painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform | QPainter::TextAntialiasing);
 
         const CascaderPopupMetrics metrics = popupMetrics();
-        QRect panelRect = metrics.panelRect;
-        AntPopupShadow::draw(painter, rect(), kPopupShadowMargin);
-
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(panelRect, token.borderRadiusLG, token.borderRadiusLG);
+        AntPopupShadow::drawSurface(painter, metrics.panelRect);
 
         QRect contentRect = metrics.contentRect;
 

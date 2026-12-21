@@ -2,10 +2,10 @@
 
 当前项目状态以 [AGENTS.md](AGENTS.md) 为准；面向用户和维护者的状态总览见 [docs/project-status.md](docs/project-status.md)，视觉审计矩阵见 [docs/visual-audit.md](docs/visual-audit.md)，官方图标清单见 [docs/ant-design-icons.md](docs/ant-design-icons.md)。
 
-截至 `2026-12-18`，当前版本为 `0.2.0`，唯一版本源为根目录 [VERSION](VERSION)。
+截至 `2026-12-21`，当前版本为 `0.2.0`，唯一版本源为根目录 [VERSION](VERSION)。
 
 - 示例程序覆盖 91 个公开组件，另有独立 `Showcase` 页面。内置 848 个官方 SVG 图标。
-- Windows 顶层配置注册 56 个深度和系统测试，其他平台注册 55 个。启用 `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON` 后增加 106 个逐控件测试。
+- Windows 顶层配置注册 57 个深度和系统测试，其他平台注册 56 个。启用 `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON` 后增加 107 个逐控件测试。
 - 文档站由独立 `gh_page` 分支发布。使用 `python3 tools/generate_gh_pages_site.py --refresh-api <站点导出目录>` 更新 API 表格并保留现有站点导航和主题。
 
 当我说：`@移植下一个组件` 或 `@implement [组件名]` 时，当前默认含义应理解为“新增尚不存在的扩展组件或补一个缺失能力”，而不是继续从 Ant Design 标准组件队列取项。请遵循以下流程：

@@ -4,8 +4,8 @@
 #include <QPainter>
 #include <QPaintEvent>
 #include <QStyleOption>
-#include <QTextOption>
 
+#include "AntTypographyStyle.h"
 #include "widgets/AntFeedbackOverlay_p.h"
 #include "widgets/AntNotification.h"
 
@@ -105,7 +105,8 @@ void AntNotificationStyle::drawNotification(const QStyleOption* option, QPainter
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
     // Shadow
-    painter->drawPixmap(QPoint(0, 0), notification->cachedShadowPixmap());
+    if (notification->displayMode() == AntNotification::DisplayMode::Popup)
+        painter->drawPixmap(QPoint(0, 0), notification->cachedShadowPixmap());
 
     // Card background
     AntStyleBase::drawCrispRoundedRect(painter, card.toRect(),
@@ -143,19 +144,16 @@ void AntNotificationStyle::drawNotification(const QStyleOption* option, QPainter
     if (!notification->title().isEmpty())
     {
         const QFont titleFont = AntStyleBase::withPixelSize(painter->font(), token.fontSizeLG, QFont::Normal);
-        painter->setFont(titleFont);
         painter->setPen(token.colorText);
-        painter->drawText(layout.titleRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap | Qt::TextWrapAnywhere, notification->title());
+        AntTypographyStyle::layoutParagraph(notification->title(), titleFont, layout.titleRect,
+                                             token.controlHeightSM, Qt::AlignLeft, painter);
     }
 
     // Description
     const QFont descFont = AntStyleBase::withPixelSize(painter->font(), token.fontSize, QFont::Normal);
-    painter->setFont(descFont);
     painter->setPen(token.colorText);
-    QTextOption textOption;
-    textOption.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-    textOption.setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    painter->drawText(layout.descriptionRect, notification->description(), textOption);
+    AntTypographyStyle::layoutParagraph(notification->description(), descFont, layout.descriptionRect,
+                                         qRound(token.fontSize * token.lineHeight), Qt::AlignLeft, painter);
 
     // Progress bar
     if (showProgress &&

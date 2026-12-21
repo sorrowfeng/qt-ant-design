@@ -18,6 +18,10 @@
 #include "core/AntTheme.h"
 #include "core/AntLocale.h"
 #include "widgets/AntEmpty.h"
+#include "widgets/AntButton.h"
+#include "widgets/AntDropdown.h"
+#include "widgets/AntForm.h"
+#include "widgets/AntInput.h"
 #include "core/AntUrlPolicy.h"
 #include "widgets/AntCascader.h"
 #include "widgets/AntDatePicker.h"
@@ -38,6 +42,8 @@ private slots:
     void datePickerPopupCachesCellsAndScopesHover();
     void timePickerPopupCachesRowsAndScopesHover();
     void transferCachesVisibleRowsAndScopesUpdates();
+    void transferHeaderSelectionAndButtons();
+    void verticalFormSpacingAndPictureCardSize();
     void treeSelectReusesPopupTreeAndCachesRows();
     void treeSelectSearchAndRestore();
     void treeSelectInlineFocus();
@@ -1351,6 +1357,68 @@ void TestAntDataEntryB::uploadPreviewUsesExplicitUrlPolicy()
     AntUpload* deletingRaw = deletedByPolicy.data();
     QVERIFY(!deletingRaw->requestFilePreview(deletingFile.uid));
     QVERIFY(deletedByPolicy.isNull());
+}
+
+void TestAntDataEntryB::transferHeaderSelectionAndButtons()
+{
+    AntTransfer transfer;
+    transfer.setSourceItems({QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C")});
+    QCOMPARE(transfer.sizeHint(), QSize(400, 200));
+    transfer.resize(transfer.sizeHint());
+    transfer.show();
+    QCoreApplication::processEvents();
+    const auto menus = transfer.findChildren<AntDropdown*>();
+    QCOMPARE(menus.size(), 2);
+    auto* source = menus.first()->target()->x() < 180 ? menus.first() : menus.last();
+    auto* moveRight = qobject_cast<AntButton*>(transfer.childAt(200, 86));
+    QVERIFY(moveRight);
+    QCOMPARE(moveRight->QWidget::size(), QSize(24, 24));
+    QVERIFY(!moveRight->isEnabled());
+    QTest::mouseClick(&transfer, Qt::LeftButton, Qt::NoModifier, QPoint(20, 56));
+    QVERIFY(moveRight->isEnabled());
+    QTest::keyClick(source->target(), Qt::Key_Down);
+    QTRY_VERIFY(source->isOpen());
+    QTest::keyClick(source->target(), Qt::Key_End);
+    QTest::keyClick(source->target(), Qt::Key_Return);
+    QTRY_VERIFY(!source->isOpen());
+    QTest::mouseClick(moveRight, Qt::LeftButton);
+    QCOMPARE(transfer.sourceItems(), QStringList({QStringLiteral("A")}));
+    QCOMPARE(transfer.targetItems(), QStringList({QStringLiteral("B"), QStringLiteral("C")}));
+    QVERIFY(!moveRight->isEnabled());
+}
+
+void TestAntDataEntryB::verticalFormSpacingAndPictureCardSize()
+{
+    AntForm form;
+    form.setFormLayout(Ant::FormLayout::Vertical);
+    auto* name = new AntInput;
+    auto* city = new AntInput;
+    form.addItem(QStringLiteral("Name"), name, true);
+    form.addItem(QStringLiteral("City"), city);
+    form.resize(180, form.sizeHint().height());
+    form.show();
+    QCoreApplication::processEvents();
+    QCOMPARE(name->width(), form.width());
+    QCOMPARE(city->mapTo(&form, QPoint()).y() - name->mapTo(&form, QPoint()).y(),
+             name->height() + 22 + 8 + 24);
+    QCOMPARE(form.height() - city->mapTo(&form, QPoint(0, city->height())).y(), 24);
+    form.setFormLayout(Ant::FormLayout::Inline);
+    QCOMPARE(form.itemSpacing(), 16);
+    form.setItemSpacing(12);
+    form.setFormLayout(Ant::FormLayout::Vertical);
+    QCOMPARE(form.itemSpacing(), 12);
+    AntUpload upload;
+    QCOMPARE(upload.sizeHint().height(), 32);
+    upload.setListType(Ant::UploadListType::PictureCard);
+    QCOMPARE(upload.sizeHint().height(), 102);
+    upload.setDisabled(true);
+    QCOMPARE(upload.sizeHint().height(), 102);
+    upload.setFileList({AntUploadFile(), AntUploadFile()});
+    QVERIFY(upload.hasHeightForWidth());
+    QCOMPARE(upload.heightForWidth(211), 3 * 102 + 2 * 8);
+    QCOMPARE(upload.heightForWidth(212), 2 * 102 + 8);
+    upload.setMaxCount(2);
+    QCOMPARE(upload.heightForWidth(212), 102);
 }
 
 QTEST_MAIN(TestAntDataEntryB)

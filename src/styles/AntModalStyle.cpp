@@ -61,7 +61,7 @@ bool AntModalStyle::drawWidget(QWidget* widget, QPaintEvent* event)
 void AntModalStyle::drawModal(const QStyleOption* option, QPainter* painter, const QWidget* widget) const
 {
     const auto* modal = qobject_cast<const AntModal*>(widget);
-    if (!modal || !painter || !option)
+    if (!modal || !painter || !option || modal->displayMode() == AntModal::DisplayMode::Embedded)
     {
         return;
     }

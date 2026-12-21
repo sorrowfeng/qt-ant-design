@@ -942,7 +942,18 @@ QPixmap AntImage::cachedScaledPixmap(qreal devicePixelRatio,
 
     QPainter painter(&cache.pixmap);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawPixmap(imageRect, m_pixmap, QRectF(QPointF(0, 0), QSizeF(sourceSize)));
+    const QSize targetPixels(qMax(1, qRound(imageRect.width() * dpr)), qMax(1, qRound(imageRect.height() * dpr)));
+    if (sourceSize.width() / 2 > targetPixels.width() || sourceSize.height() / 2 > targetPixels.height())
+    {
+        // A bilinear painter samples only four source pixels. Filter the
+        // whole footprint when downsampling large images into thumbnails.
+        const QPixmap filtered = m_pixmap.scaled(targetPixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        painter.drawPixmap(imageRect, filtered, QRectF(QPointF(0, 0), QSizeF(filtered.size())));
+    }
+    else
+    {
+        painter.drawPixmap(imageRect, m_pixmap, QRectF(QPointF(0, 0), QSizeF(sourceSize)));
+    }
 
     m_scaledPixmapCache = cache;
     syncImagePerfCounters();

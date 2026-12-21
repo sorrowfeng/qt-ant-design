@@ -4,6 +4,8 @@
 
 #include "core/AntStyleBase.h"
 
+class AntTimeline;
+
 class QT_ANT_DESIGN_EXPORT AntTimelineStyle : public AntStyleBase
 {
     Q_OBJECT
@@ -22,5 +24,7 @@ protected:
     void onThemeUpdate(QWidget* widget) override;
 
 private:
+    friend class AntTimeline;
+    static QVector<int> verticalHeights(const AntTimeline* timeline, int width);
     void drawTimeline(const QStyleOption* option, QPainter* painter, const QWidget* widget) const;
 };

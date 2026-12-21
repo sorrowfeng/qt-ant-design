@@ -5,6 +5,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyleOption>
+#include <QTextLayout>
+#include <QtMath>
 
 #include "styles/AntPalette.h"
 #include "styles/AntIconSvgRenderer.h"
@@ -23,7 +25,9 @@ QColor textColorForType(const AntTypography* typo, const QStyleOption* option)
     switch (typo->type())
     {
     case Ant::TypographyType::Secondary:
-        return token.colorTextTertiary;
+        // Description text blends with its actual card or table surface.
+        return antTheme->isDarkMode() ? AntPalette::alpha(token.colorTextLightSolid, 0.45)
+                                      : token.colorTextTertiary;
     case Ant::TypographyType::Success:
         return token.colorSuccess;
     case Ant::TypographyType::Warning:
@@ -157,6 +161,48 @@ bool AntTypographyStyle::drawWidget(QWidget* widget, QPaintEvent* event)
     return true;
 }
 
+QSize AntTypographyStyle::layoutParagraph(const QString& text, const QFont& font, const QRectF& rect,
+                                           int lineHeight, Qt::Alignment alignment, QPainter* painter)
+{
+    // QTextLayout handles one paragraph at a time. Preserve explicit line
+    // breaks within it using the Unicode line separator.
+    QString content = text;
+    content.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    content.replace(QLatin1Char('\n'), QChar::LineSeparator);
+    QTextLayout layout(content, font);
+    QTextOption option;
+    option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    option.setAlignment(alignment & Qt::AlignHorizontal_Mask);
+    layout.setTextOption(option);
+    layout.beginLayout();
+    int height = 0;
+    qreal width = 0;
+    for (;;)
+    {
+        auto line = layout.createLine();
+        if (!line.isValid())
+            break;
+        line.setLineWidth(qMax<qreal>(1, rect.width()));
+        line.setPosition(QPointF(0, height + (lineHeight - line.height()) / 2));
+        height += lineHeight;
+        width = qMax(width, line.naturalTextWidth());
+    }
+    layout.endLayout();
+    if (painter)
+    {
+        QPointF origin = rect.topLeft();
+        if (alignment & Qt::AlignVCenter)
+            origin.ry() += (rect.height() - height) / 2;
+        else if (alignment & Qt::AlignBottom)
+            origin.ry() += rect.height() - height;
+        painter->save();
+        painter->setClipRect(rect, Qt::IntersectClip);
+        layout.draw(painter, origin);
+        painter->restore();
+    }
+    return QSize(qCeil(width), height);
+}
+
 void AntTypographyStyle::drawTypography(const QStyleOption* option, QPainter* painter, const QWidget* widget) const
 {
     const auto* typo = qobject_cast<const AntTypography*>(widget);
@@ -253,21 +299,10 @@ void AntTypographyStyle::drawTypography(const QStyleOption* option, QPainter* pa
         }
         else
         {
-            painter->setFont(font);
+            font.setStrikeOut(typo->isDelete());
             painter->setPen(color);
-
-            if (typo->isDelete())
-            {
-                QRect br;
-                painter->drawText(textRect, flags | Qt::TextWordWrap, text, &br);
-                const int lineY = br.center().y();
-                painter->setPen(QPen(color, 1));
-                painter->drawLine(br.left(), lineY, br.right(), lineY);
-            }
-            else
-            {
-                painter->drawText(textRect, flags | Qt::TextWordWrap, text);
-            }
+            layoutParagraph(text, font, textRect, qMax(fm.height(), font.pixelSize() + token.paddingXS),
+                            align, painter);
         }
     }
     // Single-line modes (default, title, text)

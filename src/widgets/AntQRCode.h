@@ -16,6 +16,7 @@ class QT_ANT_DESIGN_EXPORT AntQRCode : public QWidget
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)
     Q_PROPERTY(QColor bgColor READ bgColor WRITE setBgColor NOTIFY bgColorChanged)
     Q_PROPERTY(Ant::QRCodeErrorLevel errorLevel READ errorLevel WRITE setErrorLevel NOTIFY errorLevelChanged)
+    Q_PROPERTY(bool boostLevel READ boostLevel WRITE setBoostLevel NOTIFY boostLevelChanged)
     Q_PROPERTY(int iconSize READ iconSize WRITE setIconSize NOTIFY iconSizeChanged)
     Q_PROPERTY(bool bordered READ isBordered WRITE setBordered NOTIFY borderedChanged)
     Q_PROPERTY(Ant::QRCodeStatus status READ status WRITE setStatus NOTIFY statusChanged)
@@ -35,6 +36,10 @@ public:
     void setBgColor(const QColor& color);
     Ant::QRCodeErrorLevel errorLevel() const;
     void setErrorLevel(Ant::QRCodeErrorLevel level);
+    // Like Ant Design, allow stronger correction when it fits in the
+    // original version. errorLevel() retains the requested level.
+    bool boostLevel() const { return m_boostLevel; }
+    void setBoostLevel(bool boost);
     QIcon icon() const;
     void setIcon(const QIcon& icon);
     int iconSize() const;
@@ -59,6 +64,7 @@ Q_SIGNALS:
     void colorChanged(const QColor&);
     void bgColorChanged(const QColor&);
     void errorLevelChanged(Ant::QRCodeErrorLevel);
+    void boostLevelChanged(bool);
     void iconSizeChanged(int);
     void borderedChanged(bool);
     void statusChanged(Ant::QRCodeStatus);
@@ -83,6 +89,7 @@ private:
     QIcon m_icon;
     int m_iconSize = 40;
     bool m_bordered = true;
+    bool m_boostLevel = true;
     Ant::QRCodeStatus m_status = Ant::QRCodeStatus::Active;
     bool m_encodingValid = false;
     QString m_encodingError;

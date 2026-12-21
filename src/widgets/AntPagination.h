@@ -2,6 +2,7 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include <QPointer>
 #include <QVector>
 #include <QWidget>
 
@@ -32,6 +33,7 @@ class QT_ANT_DESIGN_EXPORT AntPagination : public QWidget
 
 public:
     explicit AntPagination(QWidget* parent = nullptr);
+    ~AntPagination() override;
 
     int current() const;
     void setCurrent(int current);
@@ -87,6 +89,8 @@ Q_SIGNALS:
     void showSizeChange(int current, int pageSize);
 
 protected:
+    void showEvent(QShowEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -160,4 +164,6 @@ private:
     mutable int m_pageItemsCacheHitCount = 0;
     mutable int m_pageItemsBuildCount = 0;
     int m_scopedItemUpdateCount = 0;
+    QPointer<QWidget> m_viewport;
+    mutable bool m_cachedNarrowViewport = false;
 };

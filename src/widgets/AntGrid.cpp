@@ -45,17 +45,19 @@ AntRow::AntRow(QWidget* parent)
 int AntRow::gutter() const { return m_gutter; }
 void AntRow::setGutter(int px)
 {
+    px = qMax(0, px);
     if (m_gutter == px) return;
     m_gutter = px;
-    m_grid->setSpacing(px);
+    m_grid->setHorizontalSpacing(px);
     updateGeometry();
     Q_EMIT gutterChanged(m_gutter);
 }
 
 void AntRow::addWidget(QWidget* widget, int span, int offset)
 {
+    if (!widget) return;
     span = qBound(1, span, 24);
-    offset = qBound(0, offset, 23);
+    offset = qBound(0, offset, 24 - span);
 
     auto* col = new AntCol(span, this);
     auto* colLayout = new QVBoxLayout(col);

@@ -16,7 +16,8 @@ namespace
 
 QRect qrContentRect(const AntQRCode* qr, const QRect& widgetRect)
 {
-    const int borderPadding = qr->isBordered() ? 12 : 0;
+    const auto& token = antTheme->tokens();
+    const int borderPadding = qr->isBordered() ? token.paddingSM + token.lineWidth : 0;
     return widgetRect.adjusted(borderPadding, borderPadding, -borderPadding, -borderPadding);
 }
 
@@ -180,9 +181,11 @@ void AntQRCodeStyle::drawQRCode(const QStyleOption* option, QPainter* painter, c
     const QRectF r = option->rect;
 
     // Background
-    QColor bg = qr->bgColor();
-    if (!bg.isValid()) bg = token.colorBgContainer;
-    painter->fillRect(r, bg);
+    if (qr->bgColor().isValid())
+    {
+        const int radius = qr->isBordered() ? token.borderRadiusLG : 0;
+        AntStyleBase::drawCrispRoundedRect(painter, option->rect, Qt::NoPen, qr->bgColor(), radius, radius);
+    }
 
     if (qr->value().isEmpty())
     {
@@ -207,8 +210,8 @@ void AntQRCodeStyle::drawQRCode(const QStyleOption* option, QPainter* painter, c
     // Border
     if (qr->isBordered())
     {
-        AntStyleBase::drawCrispRoundedRect(painter, r.adjusted(0.5, 0.5, -0.5, -0.5).toRect(),
-            QPen(token.colorBorder, 1), Qt::NoBrush, token.borderRadiusSM, token.borderRadiusSM);
+        AntStyleBase::drawCrispRoundedRect(painter, option->rect,
+            QPen(token.colorSplit, token.lineWidth), Qt::NoBrush, token.borderRadiusLG, token.borderRadiusLG);
     }
 
     // Status overlay

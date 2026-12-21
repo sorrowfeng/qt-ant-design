@@ -634,14 +634,15 @@ void AntInputNumber::updateEditStyle()
             text = token.colorWarning;
     }
     const QColor selection = AntFieldStyle::selectionBackground();
+    const QColor muted = AntFieldStyle::mutedText();
     QPalette controlPalette = palette();
     setControlColor(controlPalette, QPalette::Base, Qt::transparent, Qt::transparent);
-    setControlColor(controlPalette, QPalette::Text, text, token.colorTextDisabled);
-    setControlColor(controlPalette, QPalette::WindowText, token.colorText, token.colorTextDisabled);
-    setControlColor(controlPalette, QPalette::ButtonText, token.colorText, token.colorTextDisabled);
+    setControlColor(controlPalette, QPalette::Text, text, muted);
+    setControlColor(controlPalette, QPalette::WindowText, token.colorText, muted);
+    setControlColor(controlPalette, QPalette::ButtonText, token.colorText, muted);
     setControlColor(controlPalette, QPalette::Highlight, selection, selection);
-    setControlColor(controlPalette, QPalette::HighlightedText, text, token.colorTextDisabled);
-    setControlColor(controlPalette, QPalette::PlaceholderText, token.colorTextPlaceholder, token.colorTextDisabled);
+    setControlColor(controlPalette, QPalette::HighlightedText, text, muted);
+    setControlColor(controlPalette, QPalette::PlaceholderText, muted, muted);
     if (palette() != controlPalette)
     {
         setPalette(controlPalette);
@@ -650,12 +651,12 @@ void AntInputNumber::updateEditStyle()
 
     QPalette lePalette = lineEdit()->palette();
     setControlColor(lePalette, QPalette::Base, Qt::transparent, Qt::transparent);
-    setControlColor(lePalette, QPalette::Text, text, token.colorTextDisabled);
-    setControlColor(lePalette, QPalette::WindowText, token.colorText, token.colorTextDisabled);
-    setControlColor(lePalette, QPalette::ButtonText, token.colorText, token.colorTextDisabled);
+    setControlColor(lePalette, QPalette::Text, text, muted);
+    setControlColor(lePalette, QPalette::WindowText, token.colorText, muted);
+    setControlColor(lePalette, QPalette::ButtonText, token.colorText, muted);
     setControlColor(lePalette, QPalette::Highlight, selection, selection);
-    setControlColor(lePalette, QPalette::HighlightedText, text, token.colorTextDisabled);
-    setControlColor(lePalette, QPalette::PlaceholderText, token.colorTextPlaceholder, token.colorTextDisabled);
+    setControlColor(lePalette, QPalette::HighlightedText, text, muted);
+    setControlColor(lePalette, QPalette::PlaceholderText, muted, muted);
     if (!m_lineEditTransparent || !lineEdit()->testAttribute(Qt::WA_TranslucentBackground))
     {
         lineEdit()->setAttribute(Qt::WA_TranslucentBackground, true);

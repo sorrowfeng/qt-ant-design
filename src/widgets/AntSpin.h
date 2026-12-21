@@ -28,9 +28,12 @@ class QT_ANT_DESIGN_EXPORT AntSpin : public QWidget
     Q_PROPERTY(QString description READ description WRITE setDescription NOTIFY descriptionChanged)
     Q_PROPERTY(int delay READ delay WRITE setDelay NOTIFY delayChanged)
     Q_PROPERTY(int percent READ percent WRITE setPercent NOTIFY percentChanged)
+    Q_PROPERTY(QString indicatorIconName READ indicatorIconName WRITE setIndicatorIconName NOTIFY indicatorIconNameChanged)
 
 public:
     explicit AntSpin(QWidget* parent = nullptr);
+    QString indicatorIconName() const { return m_indicatorIconName; }
+    void setIndicatorIconName(const QString& name);
 
     bool isSpinning() const;
     void setSpinning(bool spinning);
@@ -62,6 +65,7 @@ Q_SIGNALS:
     void descriptionChanged(const QString& description);
     void delayChanged(int delayMs);
     void percentChanged(int percent);
+    void indicatorIconNameChanged(const QString& name);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -100,12 +104,10 @@ private:
         QRectF arcRect;
         QPointF indicatorCenter;
         qreal dotTravelRadius = 0.0;
-        int percentLineWidth = 2;
-        int percentFontSize = 8;
+        qreal percentLineWidth = 4.0;
         QColor primaryColor;
         QColor trackColor;
         QColor textColor;
-        QString percentText;
     };
 
     Metrics metrics() const;
@@ -121,6 +123,7 @@ private:
     bool m_effectiveSpinning = true;
     Ant::Size m_size = Ant::Size::Middle;
     QString m_description;
+    QString m_indicatorIconName;
     int m_delay = 0;
     int m_percent = -1;
     int m_angle = 0;

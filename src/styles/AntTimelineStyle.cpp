@@ -75,10 +75,11 @@ struct TimelineMetrics
     int dotBorderWidth = 2;
     int lineWidth = 2;
     int gap = 16;
-    int itemSpacing = 20;
+    int itemSpacing = 24;
+    int rowHeight = 24;
     int titleFontSize = 14;
-    int contentFontSize = 12;
-    int sideMargin = 16;
+    int contentFontSize = 14;
+    int sideMargin = 0;
 };
 
 TimelineMetrics timelineMetrics()
@@ -86,10 +87,10 @@ TimelineMetrics timelineMetrics()
     TimelineMetrics m;
     const auto& token = antTheme->tokens();
     m.titleFontSize = token.fontSize;
-    m.contentFontSize = token.fontSizeSM;
-    m.sideMargin = token.padding;
-    m.gap = token.paddingSM;
-    m.itemSpacing = token.marginSM;
+    m.contentFontSize = token.fontSize;
+    m.gap = token.margin;
+    m.itemSpacing = token.marginLG;
+    m.rowHeight = qMax(token.controlHeightSM, qRound(token.fontSize * token.lineHeight));
     return m;
 }
 
@@ -120,72 +121,52 @@ QColor timelineDotColor(const QString& color)
     return token.colorPrimary;
 }
 
-int verticalDotX(const AntTimeline* timeline, int index, int widgetWidth, const TimelineMetrics& m)
+int verticalDotX(const AntTimeline* timeline, int widgetWidth, const TimelineMetrics& m)
 {
     if (timeline->mode() == Ant::TimelineMode::Start)
-    {
-        return m.sideMargin;
-    }
+        return 0;
     if (timeline->mode() == Ant::TimelineMode::End)
-    {
-        return widgetWidth - m.sideMargin - m.dotSize;
-    }
-    return (index % 2 == 0) ? m.sideMargin : (widgetWidth - m.sideMargin - m.dotSize);
+        return widgetWidth - m.dotSize;
+    return (widgetWidth - m.dotSize) / 2;
 }
 
-int verticalTextX(const AntTimeline* timeline, int index, int dotX, const TimelineMetrics& m)
+int horizontalDotY(const AntTimeline* timeline, int widgetHeight, const TimelineMetrics& m)
 {
     if (timeline->mode() == Ant::TimelineMode::Start)
-    {
-        return dotX + m.dotSize + m.gap;
-    }
+        return 0;
     if (timeline->mode() == Ant::TimelineMode::End)
-    {
-        return m.sideMargin;
-    }
-    if (index % 2 == 0)
-    {
-        return dotX + m.dotSize + m.gap;
-    }
-    return m.sideMargin;
+        return widgetHeight - m.dotSize;
+    return (widgetHeight - m.dotSize) / 2;
 }
 
-int verticalTextWidth(int textX, int widgetWidth, const TimelineMetrics& m)
+int textWidthFor(const AntTimeline* timeline, int widgetWidth, const TimelineMetrics& m)
 {
-    return widgetWidth - textX - m.sideMargin;
-}
-
-int horizontalDotY(const AntTimeline* timeline, int index, int widgetHeight, const TimelineMetrics& m)
-{
-    if (timeline->mode() == Ant::TimelineMode::Start)
-    {
-        return m.sideMargin;
-    }
-    if (timeline->mode() == Ant::TimelineMode::End)
-    {
-        return widgetHeight - m.sideMargin - m.dotSize;
-    }
-    return (index % 2 == 0) ? m.sideMargin : (widgetHeight - m.sideMargin - m.dotSize);
-}
-
-int itemHeightForVertical(const AntTimelineItem& item, const TimelineMetrics& m, int textWidth,
-                          const QFontMetrics& titleFm, const QFontMetrics& contentFm)
-{
-    int totalHeight = titleFm.height() + 4;
-
-    if (!item.content.isEmpty())
-    {
-        const QRect contentBounding = contentFm.boundingRect(
-            QRect(0, 0, qMax(40, textWidth), 10000), Qt::TextWordWrap, item.content);
-        totalHeight += contentBounding.height() + 8;
-    }
-
-    totalHeight = qMax(totalHeight, m.dotSize);
-    totalHeight += m.itemSpacing;
-    return totalHeight;
+    const int width = widgetWidth - m.dotSize;
+    return qMax(1, (timeline->mode() == Ant::TimelineMode::Alternate ? width / 2 : width) - m.gap);
 }
 
 } // namespace
+
+QVector<int> AntTimelineStyle::verticalHeights(const AntTimeline* timeline, int width)
+{
+    const TimelineMetrics m = timelineMetrics();
+    const QFontMetrics fm(AntStyleBase::withPixelSize(timeline->font(), m.contentFontSize, QFont::Normal));
+    const int textWidth = textWidthFor(timeline, width, m);
+    QVector<int> heights;
+    heights.reserve(timeline->count());
+    for (int i = 0; i < timeline->count(); ++i)
+    {
+        const auto& item = timeline->m_items.at(timeline->isReverse() ? timeline->count() - i - 1 : i);
+        int height = item.title.isEmpty() ? 0 : m.rowHeight;
+        if (!item.content.isEmpty())
+        {
+            const QRect bounds = fm.boundingRect(QRect(0, 0, textWidth, 10000), Qt::TextWordWrap, item.content);
+            height += qMax(m.rowHeight, bounds.height());
+        }
+        heights.append(qMax(height, m.rowHeight) + m.itemSpacing);
+    }
+    return heights;
+}
 
 void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painter, const QWidget* widget) const
 {
@@ -210,10 +191,8 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
     const QFont titleFont = AntStyleBase::withPixelSize(painter->font(), m.titleFontSize, QFont::Normal);
-    const QFontMetrics titleFm(titleFont);
 
     const QFont contentFont = AntStyleBase::withPixelSize(painter->font(), m.contentFontSize, QFont::Normal);
-    const QFontMetrics contentFm(contentFont);
 
     const bool colorCacheHit = !timeline->m_dotColorCacheDirty
         && timeline->m_cachedDotColors.size() == count;
@@ -239,15 +218,7 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
             && timeline->m_cachedVerticalItemHeights.size() == count;
         if (!layoutCacheHit)
         {
-            timeline->m_cachedVerticalItemHeights.clear();
-            timeline->m_cachedVerticalItemHeights.reserve(count);
-            const int estimatedTextWidth = widgetWidth / 2 - m.sideMargin - m.dotSize - m.gap;
-            for (int i = 0; i < count; ++i)
-            {
-                const int displayIndex = timeline->isReverse() ? (count - 1 - i) : i;
-                timeline->m_cachedVerticalItemHeights.push_back(
-                    itemHeightForVertical(timeline->itemAt(displayIndex), m, estimatedTextWidth, titleFm, contentFm));
-            }
+            timeline->m_cachedVerticalItemHeights = verticalHeights(timeline, widgetWidth);
             timeline->m_cachedVerticalWidth = widgetWidth;
             timeline->m_cachedTitleFontSize = m.titleFontSize;
             timeline->m_cachedContentFontSize = m.contentFontSize;
@@ -270,17 +241,15 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
             const QColor dotColor = timeline->m_cachedDotColors.at(displayIndex);
             const int currentHeight = itemHeights.at(i);
 
-            const int dotX = verticalDotX(timeline, i, widgetWidth, m);
+            const int dotX = verticalDotX(timeline, widgetWidth, m);
             const int dotCenterX = dotX + m.dotSize / 2;
-            const int dotTopY = y;
+            const int dotTopY = y + (m.rowHeight - m.dotSize) / 2;
 
             // Draw tail line connecting to next dot
             if (i < count - 1)
             {
-                const int nextDotX = verticalDotX(timeline, i + 1, widgetWidth, m);
-                const int nextCenterX = nextDotX + m.dotSize / 2;
                 const int lineY1 = dotTopY + m.dotSize;
-                const int lineY2 = y + currentHeight;
+                const int lineY2 = dotTopY + currentHeight;
 
                 if (item.loading)
                 {
@@ -290,7 +259,7 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
                 {
                     painter->setPen(QPen(token.colorSplit, m.lineWidth, Qt::SolidLine, Qt::RoundCap));
                 }
-                painter->drawLine(dotCenterX, lineY1, nextCenterX, lineY2);
+                painter->drawLine(dotCenterX, lineY1, dotCenterX, lineY2);
             }
 
             // Draw dot
@@ -304,7 +273,9 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
             {
                 painter->setPen(QPen(dotColor, m.dotBorderWidth));
                 painter->setBrush(token.colorBgContainer);
-                painter->drawEllipse(dotX, dotTopY, m.dotSize, m.dotSize);
+                const qreal inset = m.dotBorderWidth / 2.0;
+                painter->drawEllipse(QRectF(dotX, dotTopY, m.dotSize, m.dotSize)
+                                         .adjusted(inset, inset, -inset, -inset));
             }
 
             // Loading indicator inside dot
@@ -316,24 +287,24 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
                 painter->drawArc(arcRect, 0, 270 * 16);
             }
 
-            // Calculate text area
-            const int textX = verticalTextX(timeline, i, dotX, m);
-            const int textW = verticalTextWidth(textX, widgetWidth, m);
-
-            // Draw title
-            painter->setFont(titleFont);
+            const bool before = timeline->mode() == Ant::TimelineMode::End ||
+                (timeline->mode() == Ant::TimelineMode::Alternate && i % 2 == 1);
+            const int textW = textWidthFor(timeline, widgetWidth, m);
+            const int textX = before ? dotX - m.gap - textW : dotX + m.dotSize + m.gap;
+            const int alignment = (before ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter;
+            const int titleHeight = item.title.isEmpty() ? 0 : m.rowHeight;
             painter->setPen(token.colorText);
-            const QRect titleRect(textX, dotTopY, textW, m.titleFontSize + 4);
-            painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignTop, item.title);
-
-            // Draw content
+            if (!item.title.isEmpty())
+            {
+                painter->setFont(titleFont);
+                const QString title = painter->fontMetrics().elidedText(item.title, Qt::ElideRight, textW);
+                painter->drawText(QRect(textX, y, textW, titleHeight), alignment, title);
+            }
             if (!item.content.isEmpty())
             {
                 painter->setFont(contentFont);
-                painter->setPen(token.colorTextSecondary);
-                const QRect contentRect(textX, dotTopY + m.titleFontSize + 8, textW,
-                                        currentHeight - m.titleFontSize - m.itemSpacing - 8);
-                painter->drawText(contentRect, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, item.content);
+                const QRect contentRect(textX, y + titleHeight, textW, currentHeight - titleHeight - m.itemSpacing);
+                painter->drawText(contentRect, alignment | Qt::TextWordWrap, item.content);
             }
 
             y += currentHeight;
@@ -345,7 +316,7 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
         mutableTimeline->setProperty("antTimelineLayoutCacheHit", false);
         mutableTimeline->setProperty("antTimelineColorCacheHit", colorCacheHit);
         mutableTimeline->setProperty("antTimelineCachedItemCount", count);
-        const int itemWidth = qMax(120, (widgetWidth - 2 * m.sideMargin) / qMax(1, count));
+        const int itemWidth = qMax(1, widgetWidth / count);
 
         int x = m.sideMargin;
         for (int i = 0; i < count; ++i)
@@ -354,15 +325,13 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
             const AntTimelineItem item = timeline->itemAt(displayIndex);
             const QColor dotColor = timeline->m_cachedDotColors.at(displayIndex);
 
-            const int dotY = horizontalDotY(timeline, i, widgetHeight, m);
+            const int dotY = horizontalDotY(timeline, widgetHeight, m);
             const int dotX = x;
             const int dotCenterY = dotY + m.dotSize / 2;
 
             // Draw tail line connecting to next dot
             if (i < count - 1)
             {
-                const int nextDotY = horizontalDotY(timeline, i + 1, widgetHeight, m);
-                const int nextCenterY = nextDotY + m.dotSize / 2;
                 const int lineX1 = dotX + m.dotSize;
                 const int lineX2 = x + itemWidth;
 
@@ -374,7 +343,7 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
                 {
                     painter->setPen(QPen(token.colorSplit, m.lineWidth, Qt::SolidLine, Qt::RoundCap));
                 }
-                painter->drawLine(lineX1, dotCenterY, lineX2, nextCenterY);
+                painter->drawLine(lineX1, dotCenterY, lineX2, dotCenterY);
             }
 
             // Draw dot
@@ -388,7 +357,9 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
             {
                 painter->setPen(QPen(dotColor, m.dotBorderWidth));
                 painter->setBrush(token.colorBgContainer);
-                painter->drawEllipse(dotX, dotY, m.dotSize, m.dotSize);
+                const qreal inset = m.dotBorderWidth / 2.0;
+                painter->drawEllipse(QRectF(dotX, dotY, m.dotSize, m.dotSize)
+                                         .adjusted(inset, inset, -inset, -inset));
             }
 
             // Loading indicator inside dot
@@ -430,16 +401,17 @@ void AntTimelineStyle::drawTimeline(const QStyleOption* option, QPainter* painte
             // Draw title
             painter->setFont(titleFont);
             painter->setPen(token.colorText);
-            const QRect titleRect(dotX, textY, itemWidth, m.titleFontSize + 4);
+            const int titleHeight = item.title.isEmpty() ? 0 : m.rowHeight;
+            const QRect titleRect(dotX, textY, itemWidth, titleHeight);
             painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignTop, item.title);
 
             // Draw content
             if (!item.content.isEmpty())
             {
                 painter->setFont(contentFont);
-                painter->setPen(token.colorTextSecondary);
-                const QRect contentRect(dotX, textY + m.titleFontSize + 8, itemWidth,
-                                        qMax(0, textH - m.titleFontSize - 8));
+                painter->setPen(token.colorText);
+                const QRect contentRect(dotX, textY + titleHeight, itemWidth,
+                                        qMax(0, textH - titleHeight));
                 painter->drawText(contentRect, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, item.content);
             }
 

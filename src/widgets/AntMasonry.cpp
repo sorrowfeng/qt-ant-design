@@ -2,8 +2,10 @@
 
 #include <QPalette>
 #include <QResizeEvent>
+#include <QStyle>
 
 #include <algorithm>
+#include <utility>
 
 #include "core/AntTheme.h"
 
@@ -42,7 +44,7 @@ void AntMasonry::setSpacing(int px)
 
 void AntMasonry::addWidget(QWidget* widget)
 {
-    if (!widget)
+    if (!widget || m_items.contains(widget))
     {
         return;
     }
@@ -58,12 +60,34 @@ void AntMasonry::addWidget(QWidget* widget)
 
 void AntMasonry::clear()
 {
-    for (auto* w : m_items) w->deleteLater();
+    for (auto* w : std::as_const(m_items))
+    {
+        w->hide();
+        w->deleteLater();
+    }
     m_items.clear();
     resetLayoutCache();
     setMinimumHeight(0);
     updateGeometry();
     syncPerfCounters();
+}
+
+void AntMasonry::childEvent(QChildEvent* event)
+{
+    QWidget::childEvent(event);
+    if (!event->removed())
+        return;
+    // Removed children may already be in QObject destruction.
+    for (int i = 0; i < m_items.size(); ++i)
+    {
+        if (m_items.at(i) == event->child())
+        {
+            m_items.removeAt(i);
+            markLayoutDirty();
+            relayout();
+            return;
+        }
+    }
 }
 
 void AntMasonry::resizeEvent(QResizeEvent* event)
@@ -116,13 +140,7 @@ void AntMasonry::relayout()
             continue;
         }
 
-        const int shortestCol = shortestColumn();
-        const int x = shortestCol * (colW + m_spacing);
-        const int y = m_columnHeights.value(shortestCol);
-        const int itemHeight = itemHeightFor(w, colW);
-
-        applyItemGeometry(w, QRect(x, y, colW, itemHeight));
-        m_columnHeights[shortestCol] += itemHeight + m_spacing;
+        placeInShortestColumn(w);
     }
 
     m_cachedWidth = layoutWidth;
@@ -152,10 +170,23 @@ void AntMasonry::resetLayoutCache()
     m_layoutDirty = true;
 }
 
+void AntMasonry::placeInShortestColumn(QWidget* widget)
+{
+    const int col = shortestColumn();
+    // Round cumulative boundaries so fractional column widths fill the row.
+    const qreal step = (qreal(width()) + m_spacing) / m_columns;
+    const int x = qRound(col * step);
+    const int width = qRound((col + 1) * step) - m_spacing - x;
+    const int height = itemHeightFor(widget, width);
+    const QRect logical(x, m_columnHeights.at(col), width, height);
+    applyItemGeometry(widget, QStyle::visualRect(layoutDirection(), rect(), logical));
+    m_columnHeights[col] += height + m_spacing;
+}
+
 int AntMasonry::columnWidthFor(int layoutWidth) const
 {
-    const int totalSpacing = (m_columns - 1) * m_spacing;
-    return qMax(0, (layoutWidth - totalSpacing) / m_columns);
+    const qint64 totalSpacing = qint64(m_columns - 1) * m_spacing;
+    return int(qMax<qint64>(0, (layoutWidth - totalSpacing) / m_columns));
 }
 
 int AntMasonry::itemHeightFor(QWidget* widget, int columnWidth)
@@ -207,13 +238,7 @@ bool AntMasonry::appendItemLayout(QWidget* widget)
         return false;
     }
 
-    const int shortestCol = shortestColumn();
-    const int x = shortestCol * (m_cachedColumnWidth + m_spacing);
-    const int y = m_columnHeights.value(shortestCol);
-    const int itemHeight = itemHeightFor(widget, m_cachedColumnWidth);
-
-    applyItemGeometry(widget, QRect(x, y, m_cachedColumnWidth, itemHeight));
-    m_columnHeights[shortestCol] += itemHeight + m_spacing;
+    placeInShortestColumn(widget);
     m_cachedItemCount = m_items.size();
     ++m_incrementalLayoutCount;
 

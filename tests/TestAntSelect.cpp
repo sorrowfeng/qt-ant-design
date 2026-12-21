@@ -20,6 +20,7 @@ class TestAntSelect : public QObject
     Q_OBJECT
 private slots:
     void propertiesAndSignals();
+    void compactCalendarLabelsFit();
     void defaultsToFirstOptionWhenPopulated();
     void layoutKeepsSelectControlHeight();
     void popupReusesRowsAndScopesUpdates();
@@ -35,7 +36,49 @@ private slots:
     void darkFieldColors();
     void keyboardOpeningAndTab();
     void tagRemovalAndWrapping();
+    void responsiveTagsAndPrefix();
 };
+
+void TestAntSelect::compactCalendarLabelsFit()
+{
+    AntSelect select;
+    select.setSize(Ant::Size::Small);
+    select.addItems({QStringLiteral("2026"), QStringLiteral("Dec")});
+    // Compare the label area to a wide control without relying on platform fonts.
+    for (int i = 0; i < 2; ++i)
+    {
+        select.setCurrentIndex(i);
+        const int width = i == 0 ? 80 : 70;
+        select.resize(160, select.sizeHint().height());
+        const QRect labelArea(6, 2, width - 30, select.height() - 4);
+        const QImage expected = select.grab(labelArea).toImage();
+        select.resize(width, select.height());
+        QCOMPARE(select.grab(labelArea).toImage(), expected);
+    }
+}
+
+void TestAntSelect::responsiveTagsAndPrefix()
+{
+    AntSelect select;
+    select.setSelectMode(Ant::SelectMode::Multiple);
+    select.addItems({"Apple", "Banana", "Cherry", "Watermelon"});
+    select.setSelectedIndices({0, 1, 2, 3});
+    const int single = select.heightForWidth(600);
+    QVERIFY(select.heightForWidth(180) > single);
+    select.setResponsiveTagCount(true);
+    QCOMPARE(select.heightForWidth(180), single);
+    select.setPrefixIconName("CalendarOutlined");
+    QCOMPARE(select.heightForWidth(180), single);
+    QCOMPARE(select.selectedIndices().size(), 4);
+    select.setSelectMode(Ant::SelectMode::Single);
+    select.setEditable(true);
+    select.show();
+    auto* editor = select.findChild<QLineEdit*>();
+    QVERIFY(editor);
+    const int x = editor->x();
+    select.setPrefixIconName({});
+    QVERIFY(editor->x() < x);
+}
 
 void TestAntSelect::propertiesAndSignals()
 {

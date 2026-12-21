@@ -109,7 +109,7 @@ void AntTreeStyle::drawTree(const QStyleOption* option, QPainter* painter, const
 
         const int contentH = RowHeight - token.paddingXXS;
         const int labelX = indent + ArrowZoneWidth +
-                           (tree->isCheckable() && node->checkable ? CheckboxZoneWidth : 0);
+                           (tree->isCheckable() && node->checkable ? CheckboxZoneWidth : token.paddingXXS);
         const int iconSpace = tree->isShowIcon() && !node->icon.isNull() ? IconSize + token.paddingXXS : 0;
         const QFont textFont = AntStyleBase::withPixelSize(tree->font(), token.fontSize,
                                                            node->highlighted ? QFont::DemiBold : QFont::Normal);

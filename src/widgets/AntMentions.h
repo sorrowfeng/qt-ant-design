@@ -5,9 +5,11 @@
 #include <QStringList>
 #include <QVector>
 #include <QWidget>
+#include <QPointer>
 
 class AntMentionItem;
 class QLineEdit;
+class AntFocusRing;
 class QFrame;
 class QPaintEvent;
 class QTimer;
@@ -67,6 +69,7 @@ private:
     void syncMentionsPerfCounters() const;
 
     QLineEdit* m_lineEdit = nullptr;
+    QPointer<AntFocusRing> m_focusRing;
     QFrame* m_popup = nullptr;
     QVBoxLayout* m_popupLayout = nullptr;
     QTimer* m_filterTimer = nullptr;

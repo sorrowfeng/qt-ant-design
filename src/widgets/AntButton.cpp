@@ -21,6 +21,8 @@ AntButton::AntButton(QWidget* parent)
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_Hover, true);
+    // AntButton 绘制整个控件，布局时不能扣除 macOS 原生按钮的透明边距。
+    setAttribute(Qt::WA_LayoutUsesWidgetRect);
     // macOS 原生焦点框会画在按钮文字外圈，与 Ant 只在键盘导航时显示的自绘焦点环冲突。
     setAttribute(Qt::WA_MacShowFocusRect, false);
 
@@ -180,12 +182,35 @@ Ant::IconType AntButton::buttonIconType() const { return m_buttonIconType; }
 
 void AntButton::setButtonIconType(Ant::IconType iconType)
 {
-    if (m_buttonIconType == iconType)
+    const bool hadName = !m_buttonIconName.isEmpty();
+    const bool changed = m_buttonIconType != iconType;
+    if (!changed && !hadName)
         return;
+    m_buttonIconName.clear();
     m_buttonIconType = iconType;
     updateGeometryFromState();
     update();
-    Q_EMIT buttonIconTypeChanged(m_buttonIconType);
+    if (hadName)
+        Q_EMIT buttonIconNameChanged(m_buttonIconName);
+    if (changed)
+        Q_EMIT buttonIconTypeChanged(m_buttonIconType);
+}
+
+void AntButton::setButtonIconName(const QString& name)
+{
+    const QString trimmed = name.trimmed();
+    const bool hadType = m_buttonIconType != Ant::IconType::None;
+    const bool changed = m_buttonIconName != trimmed;
+    if (!changed && !hadType)
+        return;
+    m_buttonIconType = Ant::IconType::None;
+    m_buttonIconName = trimmed;
+    updateGeometryFromState();
+    update();
+    if (hadType)
+        Q_EMIT buttonIconTypeChanged(m_buttonIconType);
+    if (changed)
+        Q_EMIT buttonIconNameChanged(m_buttonIconName);
 }
 
 QColor AntButton::buttonIconColor() const { return m_buttonIconColor; }
@@ -430,7 +455,7 @@ QString AntButton::displayText() const
 {
     QString label = text();
     const auto isHan = [](QChar ch) { return ch.unicode() >= 0x4e00 && ch.unicode() <= 0x9fa5; };
-    if (m_autoInsertSpace && m_buttonIconType == Ant::IconType::None
+    if (m_autoInsertSpace && !hasButtonIcon()
         && m_buttonType != Ant::ButtonType::Text && m_buttonType != Ant::ButtonType::Link
         && label.size() == 2 && isHan(label.at(0)) && isHan(label.at(1)))
         label.insert(1, QLatin1Char(' '));

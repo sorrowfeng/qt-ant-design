@@ -4,6 +4,8 @@
 #include <QPainter>
 #include <QtMath>
 
+#include <cmath>
+
 #include "core/AntTheme.h"
 #include "styles/AntWatermarkStyle.h"
 
@@ -63,7 +65,7 @@ qreal AntWatermark::rotate() const { return m_rotate; }
 
 void AntWatermark::setRotate(qreal degrees)
 {
-    if (qFuzzyCompare(m_rotate, degrees)) return;
+    if (!std::isfinite(degrees) || qFuzzyCompare(m_rotate, degrees)) return;
     m_rotate = degrees;
     invalidateWatermarkPixmap();
     requestWatermarkUpdate(QStringLiteral("rotate"));
@@ -171,28 +173,27 @@ QPixmap AntWatermark::watermarkPixmap(qreal devicePixelRatio) const
         const QSize textSize = watermarkTextSize(&painter, font);
         if (!textSize.isEmpty())
         {
-            const qreal tileW = qMax<qreal>(1.0, textSize.width() + m_gap.width());
-            const qreal tileH = qMax<qreal>(1.0, textSize.height() + m_gap.height());
-
-            const qreal radians = qDegreesToRadians(qAbs(m_rotate));
-            const qreal expandedW = tileW * qCos(radians) + tileH * qSin(radians);
-            const qreal expandedH = tileW * qSin(radians) + tileH * qCos(radians);
-            const qreal margin = qMax(expandedW, expandedH);
-
-            const QRectF bounds(QPointF(0, 0), QSizeF(logicalSize));
-            const qreal startX = bounds.left() - margin;
-            const qreal startY = bounds.top() - margin;
-            const qreal endX = bounds.right() + margin;
-            const qreal endY = bounds.bottom() + margin;
-
-            for (qreal ty = startY; ty < endY; ty += tileH)
+            // The Web tile contains two columns. Offset every second column
+            // by half a row, using the rotated text bounds before adding gaps.
+            const qreal radians = qDegreesToRadians(std::fmod(m_rotate, 360.0));
+            const qreal c = qAbs(qCos(radians));
+            const qreal s = qAbs(qSin(radians));
+            const qreal markW = textSize.width() * c + textSize.height() * s;
+            const qreal markH = textSize.width() * s + textSize.height() * c;
+            const qreal dx = markW + qMax(0, m_gap.width());
+            const qreal dy = markH + qMax(0, m_gap.height());
+            const qreal startX = std::fmod(m_offset.x(), 2 * dx) - 2 * dx;
+            const qreal startY = std::fmod(m_offset.y(), dy) - 2 * dy;
+            int column = 0;
+            for (qreal x = startX; x < logicalSize.width(); x += dx, ++column)
             {
-                for (qreal tx = startX; tx < endX; tx += tileW)
+                const qreal shift = (column % 2) * dy / 2;
+                for (qreal y = startY + shift; y < logicalSize.height(); y += dy)
                 {
+                    if (x + markW < 0 || y + markH < 0)
+                        continue;
                     painter.save();
-                    const QPointF tileCenter(tx + tileW / 2.0 + m_offset.x(),
-                                             ty + tileH / 2.0 + m_offset.y());
-                    painter.translate(tileCenter);
+                    painter.translate(x + markW / 2, y + markH / 2);
                     painter.rotate(m_rotate);
                     drawWatermarkPattern(&painter, QPointF(0, 0), font, textColor);
                     painter.restore();
@@ -257,9 +258,7 @@ QColor AntWatermark::resolvedTextColor() const
     QColor textColor = m_font.color;
     if (!textColor.isValid())
     {
-        const auto& token = antTheme->tokens();
-        textColor = token.colorText;
-        textColor.setAlphaF(0.18);
+        textColor = antTheme->tokens().colorFill;
     }
     return textColor;
 }

@@ -29,6 +29,7 @@ class QT_ANT_DESIGN_EXPORT AntCarousel : public QWidget
 public:
     explicit AntCarousel(QWidget* parent = nullptr);
     ~AntCarousel() override;
+    QSize sizeHint() const override { return QSize(320, 160); }
 
     bool fade() const { return m_fade; }
     void setFade(bool fade);
@@ -83,6 +84,8 @@ protected:
     void hideEvent(QHideEvent* event) override;
     void paintEvent(QPaintEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void leaveEvent(QEvent*) override;
     void resizeEvent(QResizeEvent* event) override;
 
 private:
@@ -95,6 +98,7 @@ private:
     void forgetSlide(int index);
     void slideDestroyed(QObject* slide);
 
+    void updateNavigationHover(const QPoint& pos);
     int dotIndexAt(const QPoint& pos) const;
     bool handleManualClick(const QPoint& pos, bool emitSlideClick);
     void emitSlideClicked();
@@ -113,12 +117,12 @@ private:
     FadeOverlay* m_fadeOverlay = nullptr;
     bool m_fade = false;
     QWidget* m_dotsOverlay = nullptr;
-    bool m_autoPlay = true;
+    bool m_autoPlay = false;
     int m_interval = 3000;
     Ant::EdgePlacement m_dotPlacement = Ant::EdgePlacement::Bottom;
     bool m_showDots = true;
     bool m_manualNavigationEnabled = true;
-    bool m_showArrows = true;
+    bool m_showArrows = false;
     bool m_restartAutoPlayAfterTransition = false;
     int m_currentIndex = 0;
     int m_previousIndex = -1;

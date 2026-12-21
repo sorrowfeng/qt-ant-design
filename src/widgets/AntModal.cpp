@@ -33,7 +33,6 @@
 namespace
 {
 constexpr int kModalShadowMargin = 44;
-constexpr int kModalShadowWidth = 18;
 constexpr int kModalVisibleTopOffset = 100;
 
 const auto kModalOkTextKey = QStringLiteral("Modal.okText");
@@ -73,8 +72,8 @@ protected:
 class ModalPanel : public QWidget
 {
 public:
-    explicit ModalPanel(QWidget* parent = nullptr)
-        : QWidget(parent)
+    explicit ModalPanel(bool embedded, QWidget* parent)
+        : QWidget(parent), m_embedded(embedded)
     {
         setAttribute(Qt::WA_TranslucentBackground, true);
     }
@@ -84,14 +83,13 @@ protected:
     {
         Q_UNUSED(event)
         const auto& token = antTheme->tokens();
-        const QRect card = rect().adjusted(kModalShadowMargin,
-                                           kModalShadowMargin,
-                                           -kModalShadowMargin,
-                                           -kModalShadowMargin);
+        const int inset = m_embedded ? 0 : kModalShadowMargin;
+        const QRect card = rect().adjusted(inset, inset, -inset, -inset);
 
         QPainter painter(this);
         painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-        painter.drawPixmap(QPoint(0, 0), cachedShadowPixmap(card));
+        if (!m_embedded)
+            painter.drawPixmap(QPoint(0, 0), cachedShadowPixmap(card));
         painter.setPen(Qt::NoPen);
         painter.setBrush(token.colorBgElevated);
         painter.drawRoundedRect(card, token.borderRadiusLG, token.borderRadiusLG);
@@ -102,14 +100,13 @@ private:
     {
         const auto& token = antTheme->tokens();
         const qreal ratio = devicePixelRatioF();
-        const QString key = QStringLiteral("%1x%2:%3:%4:%5:%6:%7")
+        const QString key = QStringLiteral("%1x%2:%3:%4:%5:%6")
             .arg(width())
             .arg(height())
             .arg(qRound(ratio * 100.0))
             .arg(static_cast<int>(antTheme->themeMode()))
             .arg(token.colorShadow.rgba())
-            .arg(token.borderRadiusLG)
-            .arg(kModalShadowWidth);
+            .arg(token.borderRadiusLG);
 
         if (!m_shadowPixmap.isNull() && m_shadowKey == key)
         {
@@ -120,17 +117,7 @@ private:
 
         ++m_shadowBuildCount;
         m_shadowKey = key;
-        const QSize pixmapSize(qMax(1, qRound(width() * ratio)), qMax(1, qRound(height() * ratio)));
-        QPixmap pixmap(pixmapSize);
-        pixmap.setDevicePixelRatio(ratio);
-        pixmap.fill(Qt::transparent);
-
-        QPainter painter(&pixmap);
-        painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-        AntFeedbackOverlay::drawShadow(painter, card, token.borderRadiusLG, 1.0);
-        painter.end();
-
-        m_shadowPixmap = pixmap;
+        m_shadowPixmap = AntFeedbackOverlay::panelShadowPixmap(size(), ratio, card);
         syncPerfCounters();
         return m_shadowPixmap;
     }
@@ -142,6 +129,7 @@ private:
         that->setProperty("antModalShadowCacheHitCount", m_shadowCacheHitCount);
     }
 
+    const bool m_embedded;
     mutable QPixmap m_shadowPixmap;
     mutable QString m_shadowKey;
     mutable int m_shadowBuildCount = 0;
@@ -159,17 +147,24 @@ QRect fallbackGeometry()
 } // namespace
 
 AntModal::AntModal(QWidget* parent)
-    : QWidget(parent)
+    : AntModal(DisplayMode::Overlay, parent)
 {
+}
+
+AntModal::AntModal(DisplayMode mode, QWidget* parent)
+    : QWidget(parent), m_displayMode(mode)
+{
+    const bool embedded = mode == DisplayMode::Embedded;
     m_backdrop = new AntFeedbackOverlay::Backdrop(this);
     installAntStyle<AntModalStyle>(this);
     setAttribute(Qt::WA_StyledBackground, false);
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAttribute(Qt::WA_DeleteOnClose, false);
-    setFocusPolicy(Qt::StrongFocus);
-    hide();
+    setFocusPolicy(embedded ? Qt::NoFocus : Qt::StrongFocus);
+    if (!embedded)
+        hide();
 
-    m_dialog = new ModalPanel(this);
+    m_dialog = new ModalPanel(embedded, this);
     m_headerWidget = new QWidget(m_dialog);
     m_bodyWidget = new QWidget(m_dialog);
     m_footerWidgetHost = new QWidget(m_dialog);
@@ -250,9 +245,21 @@ AntModal::AntModal(QWidget* parent)
     dialogLayout->addWidget(m_footerWidgetHost);
 
     // Animation: drives mask opacity (via style) and dialog scale/fade.
-    m_dialogOpacity = new ModalZoomEffect(m_dialog);
-    m_dialogOpacity->setOpacity(0.0);
-    m_dialog->setGraphicsEffect(m_dialogOpacity);
+    if (embedded)
+    {
+        m_open = true;
+        m_animProgress = 1.0;
+        auto* root = new QVBoxLayout(this);
+        root->setContentsMargins(0, 0, 0, 0);
+        root->addWidget(m_dialog);
+        AntFeedbackOverlay::installPanelShadow(this);
+    }
+    else
+    {
+        m_dialogOpacity = new ModalZoomEffect(m_dialog);
+        m_dialogOpacity->setOpacity(0.0);
+        m_dialog->setGraphicsEffect(m_dialogOpacity);
+    }
 
     m_animation = new QVariantAnimation(this);
     m_animation->setDuration(200);
@@ -349,12 +356,13 @@ void AntModal::setKeyboard(bool enabled)
 
 bool AntModal::focusNextPrevChild(bool next)
 {
-    return isVisible() ? AntFeedbackOverlay::cycleFocus(this, next) : QWidget::focusNextPrevChild(next);
+    return m_displayMode == DisplayMode::Overlay && isVisible()
+        ? AntFeedbackOverlay::cycleFocus(this, next) : QWidget::focusNextPrevChild(next);
 }
 
 void AntModal::refreshBackdrop()
 {
-    if (m_open && m_mask.blur)
+    if (m_displayMode == DisplayMode::Overlay && m_open && m_mask.blur)
         m_backdrop->schedule(m_hostWidget);
     else
         m_backdrop->clear();
@@ -406,7 +414,12 @@ void AntModal::setOpen(bool open)
     }
 
     m_open = open;
-    if (m_open)
+    if (m_displayMode == DisplayMode::Embedded)
+    {
+        m_animProgress = open ? 1.0 : 0.0;
+        setVisible(open);
+    }
+    else if (m_open)
     {
         ensureHostWidget();
         m_maskPressed = false;
@@ -722,7 +735,8 @@ void AntModal::paintEvent(QPaintEvent* event)
 void AntModal::mousePressEvent(QMouseEvent* event)
 {
     const QRect panel = m_dialog->geometry().adjusted(kModalShadowMargin, kModalShadowMargin, -kModalShadowMargin, -kModalShadowMargin);
-    m_maskPressed = m_open && m_maskClosable && event->button() == Qt::LeftButton && !panel.contains(event->pos());
+    m_maskPressed = m_displayMode == DisplayMode::Overlay && m_open && m_maskClosable &&
+                    event->button() == Qt::LeftButton && !panel.contains(event->pos());
     event->accept();
 }
 
@@ -762,6 +776,8 @@ void AntModal::resizeEvent(QResizeEvent* event)
 {
     invalidateDialogGeometry();
     QWidget::resizeEvent(event);
+    if (m_displayMode == DisplayMode::Embedded)
+        updateDialogGeometry();
     refreshBackdrop();
 }
 
@@ -897,10 +913,9 @@ void AntModal::syncTheme()
 
     if (auto* dialogLayout = qobject_cast<QVBoxLayout*>(m_dialog->layout()))
     {
-        dialogLayout->setContentsMargins(token.paddingLG + kModalShadowMargin,
-                                         token.paddingMD + kModalShadowMargin,
-                                         token.paddingLG + kModalShadowMargin,
-                                         token.paddingMD + kModalShadowMargin);
+        const int inset = m_displayMode == DisplayMode::Embedded ? 0 : kModalShadowMargin;
+        dialogLayout->setContentsMargins(token.paddingLG + inset, token.paddingMD + inset,
+                                         token.paddingLG + inset, token.paddingMD + inset);
         dialogLayout->setSpacing(0);
         m_headerWidget->layout()->setContentsMargins(0, 0, m_closable ? token.controlHeightSM : 0, token.marginXS);
         m_footerWidgetHost->layout()->setContentsMargins(0, token.marginSM, 0, 0);
@@ -954,6 +969,11 @@ void AntModal::syncTheme()
 
 void AntModal::updateOverlayGeometry()
 {
+    if (m_displayMode == DisplayMode::Embedded)
+    {
+        updateDialogGeometry();
+        return;
+    }
     const QRect targetGeometry = m_hostWidget ? QRect(QPoint(0, 0), m_hostWidget->size()) : fallbackGeometry();
     if (geometry() == targetGeometry)
     {
@@ -977,6 +997,13 @@ void AntModal::updateDialogGeometry()
     }
 
     syncTheme();
+    if (m_displayMode == DisplayMode::Embedded)
+    {
+        const int inset = antTheme->tokens().marginSM;
+        m_closeButton->move(width() - inset - m_closeButton->width(), inset);
+        updateGeometry();
+        return;
+    }
     const DialogGeometryCache& cache = dialogGeometryCache();
     const int inset = kModalShadowMargin + antTheme->tokens().marginSM;
     m_closeButton->move(cache.geometry.width() - inset - m_closeButton->width(), inset);

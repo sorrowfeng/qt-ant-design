@@ -63,9 +63,10 @@ private:
     {
         int iconSize = 72;
         int padding = 32;
+        int paddingBlock = 48;
         int titleFontSize = 24;
         int subTitleFontSize = 14;
-        int spacing = 12;
+        int spacing = 24;
         int extraSpacing = 24;
     };
 

@@ -1133,7 +1133,7 @@ int AntTabs::tabLength(const AntTabItem& item) const
     {
         return std::max(1, text + icon + close);
     }
-    return std::max(72, text + icon + close + tabPaddingX() * 2);
+    return text + icon + close + (tabPaddingX() + antTheme->tokens().lineWidth) * 2;
 }
 
 QColor AntTabs::tabTextColor(const AntTabItem& item, bool active, bool hovered) const

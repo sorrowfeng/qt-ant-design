@@ -39,6 +39,9 @@ class QT_ANT_DESIGN_EXPORT AntNotification : public QWidget
     Q_PROPERTY(bool iconVisible READ iconVisible WRITE setIconVisible NOTIFY iconVisibleChanged)
 
 public:
+    enum class DisplayMode { Popup, Embedded };
+    Q_ENUM(DisplayMode)
+
     enum class ProgressMode
     {
         Countdown,
@@ -47,7 +50,9 @@ public:
     Q_ENUM(ProgressMode)
 
     explicit AntNotification(QWidget* parent = nullptr);
+    explicit AntNotification(DisplayMode mode, QWidget* parent = nullptr);
     ~AntNotification() override;
+    DisplayMode displayMode() const { return m_displayMode; }
 
     static AntNotification* open(const QString& title,
                                  const QString& description,
@@ -125,6 +130,8 @@ public:
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
+    bool hasHeightForWidth() const override;
+    int heightForWidth(int width) const override;
 
 Q_SIGNALS:
     void titleChanged(const QString& title);
@@ -196,7 +203,7 @@ private:
     QRectF noticeRect() const;
     QRectF closeButtonRect() const;
     QColor accentColor() const;
-    const NotificationLayout& notificationLayout() const;
+    const NotificationLayout& notificationLayout(int widthHint = -1) const;
     void invalidateNotificationLayout() const;
     QPixmap cachedShadowPixmap() const;
     void clearShadowCache() const;
@@ -209,6 +216,7 @@ private:
     void syncNotificationPerfCounters() const;
     void drawLoadingIcon(QPainter& painter, const QRectF& rect) const;
     void startCloseTimer();
+    void dismiss();
     void pauseCloseTimer();
     void resumeCloseTimer();
     void updateSpinnerState();
@@ -217,6 +225,7 @@ private:
     bool anchorReady() const;
     void handleAnchorChanged(QEvent::Type type);
 
+    const DisplayMode m_displayMode;
     QString m_title;
     QString m_description;
     Ant::MessageType m_notificationType = Ant::MessageType::Info;

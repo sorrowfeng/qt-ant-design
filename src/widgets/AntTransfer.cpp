@@ -3,12 +3,17 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QResizeEvent>
+#include <QSet>
 #include <QWheelEvent>
 
 #include <algorithm>
 #include <utility>
 
 #include "AntButton.h"
+#include "AntDropdown.h"
+#include "AntEmpty.h"
+#include "styles/AntIconSvgRenderer.h"
+#include "styles/AntFieldStyle_p.h"
 #include "core/AntStyleBase.h"
 #include "core/AntTheme.h"
 #include "styles/AntIconPainter.h"
@@ -28,18 +33,24 @@ AntTransfer::AntTransfer(QWidget* parent)
     setAttribute(Qt::WA_TranslucentBackground, true);
     setAutoFillBackground(false);
 
-    m_toTargetBtn = new AntButton(this);
-    m_toTargetBtn->setButtonType(Ant::ButtonType::Default);
-    m_toTargetBtn->setButtonIconType(Ant::IconType::Right);
-    m_toTargetBtn->setFixedSize(32, 32);
-    m_toSourceBtn = new AntButton(this);
-    m_toSourceBtn->setButtonType(Ant::ButtonType::Default);
-    m_toSourceBtn->setButtonIconType(Ant::IconType::Left);
-    m_toSourceBtn->setFixedSize(32, 32);
-
+    setMouseTracking(true);
+    const auto action = [this](bool toTarget) {
+        auto* button = new AntButton(this);
+        button->setButtonType(Ant::ButtonType::Primary);
+        button->setButtonSize(Ant::Size::Small);
+        button->setButtonIconName(toTarget ? QStringLiteral("RightOutlined") : QStringLiteral("LeftOutlined"));
+        button->setAccessibleName(toTarget ? tr("Move to target") : tr("Move to source"));
+        button->setGeometry(buttonRect(toTarget));
+        connect(button, &AntButton::clicked, this, [this, toTarget] { doTransfer(toTarget); });
+        return button;
+    };
+    m_toTargetBtn = action(true);
+    m_toSourceBtn = action(false);
+    m_sourceMenu = createSelectionMenu(true);
+    m_targetMenu = createSelectionMenu(false);
+    m_sourceEmpty = createEmptyState(true);
+    m_targetEmpty = createEmptyState(false);
     updateButtons();
-    m_toTargetBtn->hide();
-    m_toSourceBtn->hide();
     setMinimumSize(minimumSizeHint());
     syncTransferPerfCounters();
 
@@ -47,6 +58,35 @@ AntTransfer::AntTransfer(QWidget* parent)
         invalidatePanelLayouts();
         updateTransferRegion(rect(), QStringLiteral("theme"), false, true);
     });
+}
+
+AntDropdown* AntTransfer::createSelectionMenu(bool sourcePanel)
+{
+    // The 12 px chevron has a larger focus and hover area than the SVG itself.
+    auto* trigger = new QWidget(this);
+    trigger->setGeometry(panelRect(sourcePanel).left() + 31, 9, 18, 22);
+    trigger->setAccessibleName(sourcePanel ? tr("Source selection") : tr("Target selection"));
+    trigger->setFocusPolicy(Qt::StrongFocus);
+    trigger->setCursor(Qt::PointingHandCursor);
+
+    auto* menu = new AntDropdown(this);
+    menu->setTarget(trigger);
+    trigger->setVisible(isEnabled());
+    connect(menu, &AntDropdown::itemTriggered, this, [this, sourcePanel](const QString& key) {
+        if (isEnabled())
+            togglePanelSelection(sourcePanel, key == QStringLiteral("invert"));
+    });
+    return menu;
+}
+
+AntEmpty* AntTransfer::createEmptyState(bool sourcePanel)
+{
+    auto* empty = new AntEmpty(this);
+    empty->setSimple(true);
+    empty->setDescription(tr("No data"));
+    empty->setAttribute(Qt::WA_TransparentForMouseEvents);
+    empty->setGeometry(panelRect(sourcePanel).adjusted(1, kHeaderHeight + 1, -1, -1));
+    return empty;
 }
 
 QStringList AntTransfer::sourceItems() const
@@ -105,12 +145,12 @@ void AntTransfer::setTargetItems(const QStringList& items)
 
 QSize AntTransfer::sizeHint() const
 {
-    return QSize(412, 200);
+    return QSize(2 * kPanelWidth + kButtonColumnWidth, kPanelHeight);
 }
 
 QSize AntTransfer::minimumSizeHint() const
 {
-    return QSize(412, 200);
+    return QSize(2 * kPanelWidth + kButtonColumnWidth, kPanelHeight);
 }
 
 void AntTransfer::paintEvent(QPaintEvent* event)
@@ -121,77 +161,67 @@ void AntTransfer::paintEvent(QPaintEvent* event)
     QPainter painter(this);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
-    auto drawCheckBox = [&](const QRect& box, bool checked, bool partial = false) {
-        AntStyleBase::drawCrispRoundedRect(&painter, box, QPen(token.colorBorder, token.lineWidth),
-            token.colorBgContainer, token.borderRadiusSM, token.borderRadiusSM);
-        if (checked)
+    auto drawCheckBox = [&](const QRect& box, bool checked, bool partial = false, bool disabled = false) {
+        disabled = disabled || !isEnabled();
+        const QColor border = !disabled && box.contains(m_hoverPosition) ? token.colorPrimary : token.colorBorder;
+        AntStyleBase::drawCrispRoundedRect(&painter, box, QPen(border, token.lineWidth),
+            disabled ? token.colorBgContainerDisabled : token.colorBgContainer, token.borderRadiusSM, token.borderRadiusSM);
+        const QColor mark = disabled ? AntFieldStyle::mutedText() : token.colorPrimary;
+        if (partial)
         {
-            AntStyleBase::drawCrispRoundedRect(&painter, box, Qt::NoPen,
-                token.colorPrimary, token.borderRadiusSM, token.borderRadiusSM);
-            painter.setPen(QPen(token.colorTextLightSolid, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            if (partial)
-            {
-                painter.drawLine(box.left() + 4, box.center().y(), box.right() - 4, box.center().y());
-                return;
-            }
-            AntIconPainter::drawIcon(painter,
-                                     Ant::IconType::Check,
+            painter.fillRect(box.adjusted(4, 4, -4, -4), mark);
+        }
+        else if (checked)
+        {
+            if (!disabled)
+                AntStyleBase::drawCrispRoundedRect(&painter, box, Qt::NoPen,
+                    token.colorPrimary, token.borderRadiusSM, token.borderRadiusSM);
+            AntIconPainter::drawIcon(painter, Ant::IconType::Check,
                                      QRectF(box).adjusted(3, 3, -3, -3),
-                                     token.colorTextLightSolid);
+                                     disabled ? mark : token.colorTextLightSolid);
         }
     };
 
     auto drawPanel = [&](const PanelLayout& layout, const QStringList& items, const QStringList& selectedItems) {
         const QRect rect = layout.panelRect;
-        AntStyleBase::drawCrispRoundedRect(&painter, rect.adjusted(0, 0, -1, -1),
-            QPen(token.colorBorder, token.lineWidth), token.colorBgContainer,
-            token.borderRadius, token.borderRadius);
+        AntStyleBase::drawCrispRoundedRect(&painter, rect, QPen(token.colorBorder, token.lineWidth),
+            token.colorBgContainer, token.borderRadiusLG, token.borderRadiusLG);
 
-        painter.setPen(QPen(token.colorSplit, token.lineWidth));
-        painter.drawLine(rect.left(), rect.top() + kHeaderHeight, rect.right(), rect.top() + kHeaderHeight);
-
+        painter.fillRect(rect.left() + 1, rect.top() + kHeaderHeight, rect.width() - 2,
+                         token.lineWidth, token.colorSplit);
         const bool hasSelection = !selectedItems.isEmpty();
         const bool allSelected = !items.isEmpty() && selectedItems.size() >= items.size();
-        drawCheckBox(QRect(rect.left() + 12, rect.top() + 12, 16, 16), hasSelection,
-            hasSelection && !allSelected);
+        drawCheckBox(QRect(rect.left() + 13, rect.top() + 12, 16, 16), hasSelection,
+                     hasSelection && !allSelected, items.isEmpty());
+        AntIconSvgRenderer::drawIcon(painter, QStringLiteral("DownOutlined"),
+                                     QRectF(rect.left() + 34, 14, 12, 12), token.colorText);
         QFont headerFont = painter.font();
         headerFont.setPixelSize(token.fontSize);
         painter.setFont(headerFont);
         painter.setPen(token.colorText);
-        const int arrowX = rect.left() + 36;
-        const int arrowY = rect.top() + 17;
-        painter.drawLine(QPoint(arrowX, arrowY), QPoint(arrowX + 4, arrowY + 4));
-        painter.drawLine(QPoint(arrowX + 4, arrowY + 4), QPoint(arrowX + 8, arrowY));
-
-        const QString countText = hasSelection
-            ? QStringLiteral("%1/%2 items").arg(selectedItems.size()).arg(items.size())
-            : QStringLiteral("%1 item%2").arg(items.size()).arg(items.size() <= 1 ? QString() : QStringLiteral("s"));
-        painter.drawText(QRect(rect.left() + 50, rect.top(), rect.width() - 62, kHeaderHeight),
+        const QString countText = (hasSelection ? QString::number(selectedItems.size()) + QLatin1Char('/') : QString())
+            + QString::number(items.size()) + (items.size() > 1 ? tr(" items") : tr(" item"));
+        painter.drawText(QRect(rect.left() + 51, rect.top(), rect.width() - 63, kHeaderHeight),
                          Qt::AlignVCenter | Qt::AlignLeft, countText);
 
-        if (items.isEmpty())
-        {
-            painter.setPen(token.colorTextTertiary);
-            painter.drawText(rect.adjusted(0, kHeaderHeight, 0, 0), Qt::AlignCenter, QStringLiteral("No data"));
-            return;
-        }
-
-        const int itemCount = static_cast<int>(items.size());
         for (const RowLayout& rowLayout : layout.visibleRows)
         {
             const int itemIndex = rowLayout.itemIndex;
             const QRect row = rowLayout.rowRect;
             const bool selected = selectedItems.contains(items.at(itemIndex));
-            if (selected)
+            const bool hovered = isEnabled() && row.contains(m_hoverPosition);
+            if (selected || hovered)
             {
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(token.colorPrimaryBg);
-                painter.drawRect(row.adjusted(1, 0, -1, 0));
+                const QColor background = selected
+                    ? (hovered ? token.colorPrimaryBgHover : token.colorPrimaryBg)
+                    : token.colorFillTertiary;
+                painter.fillRect(row.adjusted(1, 0, -1, 0).intersected(rect.adjusted(1, 1, -1, -1)), background);
             }
             drawCheckBox(rowLayout.checkRect, selected);
-            painter.setPen(token.colorText);
-            painter.drawText(QRect(row.left() + 38, row.top(), row.width() - 46, row.height()),
-                             Qt::AlignVCenter | Qt::AlignLeft, items.at(itemIndex));
+            painter.setPen(isEnabled() ? token.colorText : AntFieldStyle::mutedText());
+            const QRect textRect = row.adjusted(37, 0, -13, 0);
+            painter.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft,
+                             painter.fontMetrics().elidedText(items.at(itemIndex), Qt::ElideRight, textRect.width()));
         }
 
         if (layout.hasScrollBar)
@@ -206,22 +236,36 @@ void AntTransfer::paintEvent(QPaintEvent* event)
 
     drawPanel(panelLayout(true), m_sourceItemsData, m_selectedSourceItems);
     drawPanel(panelLayout(false), m_targetItemsData, m_selectedTargetItems);
+}
 
-    auto drawArrowButton = [&](const QRect& rect, Ant::IconType iconType, bool enabled) {
-        AntStyleBase::drawCrispRoundedRect(&painter, rect,
-            QPen(enabled ? token.colorPrimary : token.colorBorderDisabled, token.lineWidth),
-            enabled ? token.colorPrimary : token.colorBgContainerDisabled,
-            token.borderRadiusSM, token.borderRadiusSM);
-        const QColor iconColor = enabled ? token.colorTextLightSolid : token.colorTextDisabled;
-        AntIconPainter::drawIcon(painter, iconType, QRectF(rect).adjusted(7, 7, -7, -7), iconColor);
-    };
-    drawArrowButton(buttonRect(true), Ant::IconType::Right, !m_selectedSourceItems.isEmpty());
-    drawArrowButton(buttonRect(false), Ant::IconType::Left, !m_selectedTargetItems.isEmpty());
+void AntTransfer::mouseMoveEvent(QMouseEvent* event)
+{
+    const QPoint previous = m_hoverPosition;
+    m_hoverPosition = event->pos();
+    for (bool source : {true, false})
+    {
+        const auto dirtyAt = [&](const QPoint& point) {
+            if (headerCheckRect(source).contains(point))
+                return headerCheckRect(source);
+            return rowRectForIndex(source, rowAt(point, source));
+        };
+        const QRect dirty = dirtyAt(previous).united(dirtyAt(m_hoverPosition));
+        if (!dirty.isEmpty())
+            update(dirty);
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+void AntTransfer::leaveEvent(QEvent* event)
+{
+    m_hoverPosition = QPoint(-1, -1);
+    update();
+    QWidget::leaveEvent(event);
 }
 
 void AntTransfer::mousePressEvent(QMouseEvent* event)
 {
-    if (event->button() != Qt::LeftButton)
+    if (!isEnabled() || event->button() != Qt::LeftButton)
     {
         QWidget::mousePressEvent(event);
         return;
@@ -296,6 +340,20 @@ void AntTransfer::mousePressEvent(QMouseEvent* event)
     }
 
     QWidget::mousePressEvent(event);
+}
+
+void AntTransfer::changeEvent(QEvent* event)
+{
+    if (event->type() == QEvent::EnabledChange)
+    {
+        for (auto* menu : {m_sourceMenu, m_targetMenu})
+        {
+            if (!isEnabled())
+                menu->setOpen(false);
+            menu->target()->setVisible(isEnabled());
+        }
+    }
+    QWidget::changeEvent(event);
 }
 
 void AntTransfer::resizeEvent(QResizeEvent* event)
@@ -380,6 +438,23 @@ void AntTransfer::updateButtons()
 {
     m_toTargetBtn->setEnabled(!m_selectedSourceItems.isEmpty());
     m_toSourceBtn->setEnabled(!m_selectedTargetItems.isEmpty());
+    m_sourceEmpty->setVisible(m_sourceItemsData.isEmpty());
+    m_targetEmpty->setVisible(m_targetItemsData.isEmpty());
+    const auto updateMenu = [this](AntDropdown* menu, bool all) {
+        const QString toggle = all ? tr("Deselect all data") : tr("Select all data");
+        if (menu->itemLabels().value(0) != toggle)
+        {
+            AntMenuItem select;
+            select.key = QStringLiteral("all");
+            select.label = toggle;
+            AntMenuItem invert;
+            invert.key = QStringLiteral("invert");
+            invert.label = tr("Invert current page");
+            menu->setItems({select, invert});
+        }
+    };
+    updateMenu(m_sourceMenu, !m_sourceItemsData.isEmpty() && m_selectedSourceItems.size() == m_sourceItemsData.size());
+    updateMenu(m_targetMenu, !m_targetItemsData.isEmpty() && m_selectedTargetItems.size() == m_targetItemsData.size());
 }
 
 int AntTransfer::rowAt(const QPoint& pos, bool sourcePanel) const
@@ -429,7 +504,7 @@ QRect AntTransfer::rowRectForIndex(bool sourcePanel, int itemIndex) const
 
 QRect AntTransfer::buttonRect(bool toTarget) const
 {
-    return QRect(kPanelWidth + 8, toTarget ? 74 : 106, 24, 24);
+    return QRect(kPanelWidth + 8, toTarget ? 74 : 102, 24, 24);
 }
 
 QRect AntTransfer::buttonColumnRect() const
@@ -475,11 +550,22 @@ void AntTransfer::setScrollOffset(bool sourcePanel, int offset)
     invalidatePanelLayout(sourcePanel);
 }
 
-void AntTransfer::togglePanelSelection(bool sourcePanel)
+void AntTransfer::togglePanelSelection(bool sourcePanel, bool invert)
 {
     const QStringList items = panelItems(sourcePanel);
     QStringList& selectedItems = sourcePanel ? m_selectedSourceItems : m_selectedTargetItems;
-    selectedItems = selectedItems.size() >= items.size() ? QStringList() : items;
+    if (invert)
+    {
+        const QSet<QString> previous(selectedItems.cbegin(), selectedItems.cend());
+        selectedItems.clear();
+        for (const auto& item : items)
+            if (!previous.contains(item))
+                selectedItems.append(item);
+    }
+    else
+    {
+        selectedItems = selectedItems.size() >= items.size() ? QStringList() : items;
+    }
     updateButtons();
     updateTransferRegion(panelRect(sourcePanel).united(buttonRect(sourcePanel)),
                          QStringLiteral("panelSelection"),
@@ -527,10 +613,10 @@ const AntTransfer::PanelLayout& AntTransfer::panelLayout(bool sourcePanel) const
         RowLayout row;
         row.itemIndex = offset + i;
         row.rowRect = QRect(layout.panelRect.left(),
-                            layout.panelRect.top() + kHeaderHeight + i * kRowHeight,
+                            layout.panelRect.top() + kHeaderHeight + 1 + i * kRowHeight,
                             layout.panelRect.width(),
                             kRowHeight);
-        row.checkRect = QRect(row.rowRect.left() + 12, row.rowRect.top() + 8, 16, 16);
+        row.checkRect = QRect(row.rowRect.left() + 13, row.rowRect.top() + 8, 16, 16);
         layout.visibleRows.append(row);
     }
 

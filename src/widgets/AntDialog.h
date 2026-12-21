@@ -47,6 +47,7 @@ public:
 
     QWidget* contentWidget() const;
     void setContentWidget(QWidget* widget);
+    void setVisible(bool visible) override;
 
     bool isTitleBarVisible() const;
     void setTitleBarVisible(bool visible);

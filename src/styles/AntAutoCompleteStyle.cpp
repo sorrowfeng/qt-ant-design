@@ -4,7 +4,7 @@
 #include <QPainter>
 #include <QStyleOption>
 
-#include "styles/AntPalette.h"
+#include "styles/AntFieldStyle_p.h"
 #include "widgets/AntAutoComplete.h"
 
 AntAutoCompleteStyle::AntAutoCompleteStyle(QStyle* style)
@@ -74,17 +74,10 @@ void AntAutoCompleteStyle::drawFrame(const QStyleOption* option, QPainter* paint
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing);
 
-    QColor border = focused ? token.colorPrimary : token.colorBorder;
-    if (!enabled) border = token.colorBorderDisabled;
+    const QColor border = AntFieldStyle::borderColor(Ant::Status::Normal, enabled, ac->underMouse(), focused);
 
     AntStyleBase::drawCrispRoundedRect(painter, r.toRect(), QPen(border, token.lineWidth),
         enabled ? QBrush(token.colorBgContainer) : QBrush(token.colorBgContainerDisabled), token.borderRadius, token.borderRadius);
-
-    if (focused && enabled)
-    {
-        AntStyleBase::drawInputFocusGlow(painter, r, token.borderRadius,
-            AntPalette::alpha(border, 0.16), token.controlOutlineWidth);
-    }
 
     painter->restore();
 }

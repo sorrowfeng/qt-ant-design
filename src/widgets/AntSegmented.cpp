@@ -1,8 +1,11 @@
 #include "AntSegmented.h"
 
 #include <QEvent>
+#include <QFocusEvent>
 #include <QFontMetrics>
+#include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QSizePolicy>
@@ -95,6 +98,7 @@ AntSegmented::AntSegmented(QWidget* parent)
     installAntStyle<AntSegmentedStyle>(this);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
+    setCursor(Qt::PointingHandCursor);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
     connect(antTheme, &AntTheme::themeChanged, this, [this]() {
@@ -111,9 +115,16 @@ AntSegmented::AntSegmented(QWidget* parent)
 
 void AntSegmented::setOptions(const QVector<AntSegmentedOption>& options)
 {
+    if (m_thumbAnimation)
+        m_thumbAnimation->stop();
     m_options = options;
     ++m_optionsRevision;
-    if (!m_value.isEmpty())
+    if (m_options.isEmpty())
+    {
+        m_value.clear();
+        m_thumbPos = 0;
+    }
+    else if (!m_value.isEmpty())
     {
         int idx = -1;
         for (int i = 0; i < m_options.size(); ++i)
@@ -124,14 +135,14 @@ void AntSegmented::setOptions(const QVector<AntSegmentedOption>& options)
                 break;
             }
         }
-        if (idx < 0 && !m_options.isEmpty())
+        if (idx < 0)
         {
             m_value = m_options[0].value;
             idx = 0;
         }
         m_thumbPos = static_cast<qreal>(idx);
     }
-    else if (!m_options.isEmpty())
+    else
     {
         m_value = m_options[0].value;
         m_thumbPos = 0;
@@ -159,8 +170,10 @@ void AntSegmented::setValue(const QString& value)
             m_value = value;
             updateSelectionRegion(oldIndex, i, oldThumbPosition);
             startThumbAnimation(i);
+            const QPointer<AntSegmented> guard(this);
             Q_EMIT currentIndexChanged(i);
-            Q_EMIT valueChanged(m_value);
+            if (guard && selectedIndex() == i)
+                Q_EMIT valueChanged(m_value);
             return;
         }
     }
@@ -229,6 +242,26 @@ void AntSegmented::setShape(Ant::SegmentedShape shape)
     Q_EMIT shapeChanged(m_shape);
 }
 
+void AntSegmented::setStrong(bool strong)
+{
+    if (m_strong == strong) return;
+    m_strong = strong;
+    invalidateLayoutCache();
+    updateGeometry();
+    update();
+    Q_EMIT strongChanged(m_strong);
+}
+
+void AntSegmented::setSelectedStrong(bool strong)
+{
+    if (m_selectedStrong == strong) return;
+    m_selectedStrong = strong;
+    invalidateLayoutCache();
+    updateGeometry();
+    update();
+    Q_EMIT selectedStrongChanged(m_selectedStrong);
+}
+
 QSize AntSegmented::sizeHint() const
 {
     return layoutCache().sizeHint;
@@ -244,6 +277,52 @@ void AntSegmented::paintEvent(QPaintEvent* event)
     Q_UNUSED(event)
 }
 
+void AntSegmented::focusInEvent(QFocusEvent* event)
+{
+    m_keyboardFocus = event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason;
+    QWidget::focusInEvent(event);
+    update();
+}
+
+void AntSegmented::focusOutEvent(QFocusEvent* event)
+{
+    m_keyboardFocus = false;
+    QWidget::focusOutEvent(event);
+    update();
+}
+
+void AntSegmented::keyPressEvent(QKeyEvent* event)
+{
+    const int count = m_options.size();
+    int index = currentIndex();
+    int step = 1;
+    switch (event->key())
+    {
+    case Qt::Key_Home: index = -1; break;
+    case Qt::Key_End: index = count; step = -1; break;
+    case Qt::Key_Up:
+    case Qt::Key_Left: step = -1; break;
+    case Qt::Key_Down:
+    case Qt::Key_Right: break;
+    default: QWidget::keyPressEvent(event); return;
+    }
+    event->accept();
+    if (!m_keyboardFocus)
+    {
+        m_keyboardFocus = true;
+        update();
+    }
+    for (int visited = 0; visited < count; ++visited)
+    {
+        index = (index + step + count) % count;
+        if (!m_options[index].disabled)
+        {
+            setCurrentIndex(index);
+            return;
+        }
+    }
+}
+
 void AntSegmented::mouseMoveEvent(QMouseEvent* event)
 {
     const int oldHovered = m_hoveredIndex;
@@ -252,6 +331,7 @@ void AntSegmented::mouseMoveEvent(QMouseEvent* event)
     const int pressedIdx = (event->buttons() & Qt::LeftButton) ? idx : -1;
     if (m_hoveredIndex != idx || m_pressedIndex != pressedIdx)
     {
+        setCursor(idx >= 0 && m_options.at(idx).disabled ? Qt::ForbiddenCursor : Qt::PointingHandCursor);
         m_hoveredIndex = idx;
         m_pressedIndex = pressedIdx;
         updateSegmentRegions({oldHovered, m_hoveredIndex, oldPressed, m_pressedIndex}, kSegmentsUpdateMode);
@@ -263,6 +343,11 @@ void AntSegmented::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton)
     {
+        if (m_keyboardFocus)
+        {
+            m_keyboardFocus = false;
+            update();
+        }
         const int idx = segmentIndexAt(event->pos());
         if (idx >= 0 && idx < m_options.size() && !m_options[idx].disabled)
         {
@@ -283,12 +368,12 @@ void AntSegmented::mouseReleaseEvent(QMouseEvent* event)
         const int idx = segmentIndexAt(event->pos());
         const int pressedIdx = m_pressedIndex;
         m_pressedIndex = -1;
+        updateSegmentRegions({pressedIdx}, kSegmentsUpdateMode);
+        event->accept();
         if (idx == pressedIdx && idx >= 0 && idx < m_options.size() && !m_options[idx].disabled)
         {
             setValue(m_options[idx].value);
         }
-        updateSegmentRegions({pressedIdx}, kSegmentsUpdateMode);
-        event->accept();
         return;
     }
     QWidget::mouseReleaseEvent(event);
@@ -325,6 +410,7 @@ void AntSegmented::changeEvent(QEvent* event)
     }
     else if (event->type() == QEvent::EnabledChange)
     {
+        setCursor(isEnabled() ? Qt::PointingHandCursor : Qt::ForbiddenCursor);
         update();
     }
     QWidget::changeEvent(event);
@@ -345,6 +431,8 @@ const AntSegmented::LayoutCache& AntSegmented::layoutCache() const
     QFont layoutFont = font();
     const int fontSize = segmentedFontSize(m_size);
     layoutFont.setPixelSize(fontSize);
+    if (m_strong)
+        layoutFont.setWeight(QFont::DemiBold);
     const int height = segmentedHeight(m_size);
     const int paddingHorizontal = segmentedPaddingHorizontal(m_size);
     const int trackRadius = segmentedRadius(m_size, m_shape);
@@ -388,7 +476,11 @@ const AntSegmented::LayoutCache& AntSegmented::layoutCache() const
     textWidths.reserve(n);
     segmentWidths.reserve(n);
 
-    QFontMetrics fm(layoutFont);
+    // Reserve the emphasized width so selecting a different tab cannot shift adjacent tabs.
+    QFont measureFont = layoutFont;
+    if (m_selectedStrong)
+        measureFont.setWeight(QFont::DemiBold);
+    QFontMetrics fm(measureFont);
     int maxWidth = height;
     int totalWidth = kTrackPadding * 2;
     for (const auto& option : m_options)

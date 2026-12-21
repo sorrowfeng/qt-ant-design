@@ -138,10 +138,10 @@ private:
 
     QVector<AntTreeNode> m_data;
     bool m_selectable = true;
-    bool m_checkable = true;
+    bool m_checkable = false;
     bool m_checkStrictly = false;
     bool m_showLine = false;
-    bool m_showIcon = true;
+    bool m_showIcon = false;
     bool m_blockNode = false;
     bool m_multiple = false;
     int m_scrollY = 0;

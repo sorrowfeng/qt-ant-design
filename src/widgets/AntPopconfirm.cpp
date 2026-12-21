@@ -4,6 +4,7 @@
 #include <QVBoxLayout>
 
 #include "AntButton.h"
+#include "AntFeedbackOverlay_p.h"
 #include "AntPopover.h"
 #include "core/AntLocale.h"
 #include "core/AntTheme.h"
@@ -123,12 +124,12 @@ void AntPopconfirm::syncDisabledState(bool disabled)
         return;
     }
     m_disabled = disabled;
-    if (m_disabled)
+    if (m_disabled && !m_embedded)
     {
         m_popover->setOpen(false);
         m_popover->setTarget(nullptr);
     }
-    else
+    else if (!m_embedded)
     {
         m_popover->setTarget(m_target.data());
     }
@@ -171,16 +172,68 @@ void AntPopconfirm::setTarget(QWidget* target)
         return;
     }
     m_target = target;
-    m_popover->setTarget(m_disabled ? nullptr : m_target.data());
+    m_popover->setTarget(m_disabled || m_embedded ? nullptr : m_target.data());
+}
+
+void AntPopconfirm::setEmbedded(bool embedded)
+{
+    if (m_embedded == embedded)
+        return;
+
+    m_popover->setOpen(false);
+    m_embedded = embedded;
+    m_popover->setTarget(m_embedded || m_disabled ? nullptr : m_target.data());
+    if (m_embedded)
+    {
+        m_popover->setWindowFlags(Qt::Widget);
+        m_popover->setGeometry(rect());
+        if (!graphicsEffect())
+        {
+            AntFeedbackOverlay::installPanelShadow(this, [popover = QPointer<AntPopover>(m_popover)] {
+                return popover && popover->isVisible() ? QRectF(popover->bubbleRect()) : QRectF();
+            });
+            m_panelShadow = graphicsEffect();
+        }
+        m_popover->show();
+    }
+    else
+    {
+        if (m_panelShadow)
+            setGraphicsEffect(nullptr);
+        m_popover->setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    }
+    updateGeometry();
+    Q_EMIT embeddedChanged(m_embedded);
+}
+
+QSize AntPopconfirm::sizeHint() const
+{
+    return m_embedded ? m_popover->sizeHint() : QWidget::sizeHint();
+}
+
+void AntPopconfirm::resizeEvent(QResizeEvent* event)
+{
+    if (m_embedded)
+        m_popover->setGeometry(rect());
+    QWidget::resizeEvent(event);
 }
 
 bool AntPopconfirm::isOpen() const
 {
-    return m_popover->isOpen();
+    return m_embedded ? !m_popover->isHidden() : m_popover->isOpen();
 }
 
 void AntPopconfirm::setOpen(bool open)
 {
+    if (m_embedded)
+    {
+        if (isOpen() != open)
+        {
+            m_popover->setVisible(open);
+            Q_EMIT openChanged(open);
+        }
+        return;
+    }
     if (m_disabled)
     {
         m_popover->setOpen(false);
@@ -206,15 +259,17 @@ void AntPopconfirm::rebuildActionWidget()
         m_actionContainer = new QWidget(m_popover);
         m_actionContainer->setObjectName(QStringLiteral("AntPopconfirmActionContainer"));
         auto* layout = new QHBoxLayout(m_actionContainer);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(8);
+        const int gap = antTheme->tokens().marginXS;
+        layout->setContentsMargins(gap, 0, 0, 0);
+        layout->setSpacing(gap);
 
         m_cancelButton = new AntButton(m_cancelText, m_actionContainer);
         m_cancelButton->setObjectName(QStringLiteral("AntPopconfirmCancelButton"));
         m_cancelButton->setButtonType(Ant::ButtonType::Default);
         m_cancelButton->setButtonSize(Ant::Size::Small);
         connect(m_cancelButton, &AntButton::clicked, this, [this]() {
-            m_popover->setOpen(false);
+            if (!m_embedded)
+                m_popover->setOpen(false);
             Q_EMIT cancelRequested();
         });
         layout->addWidget(m_cancelButton);
@@ -224,7 +279,8 @@ void AntPopconfirm::rebuildActionWidget()
         m_okButton->setButtonType(Ant::ButtonType::Primary);
         m_okButton->setButtonSize(Ant::Size::Small);
         connect(m_okButton, &AntButton::clicked, this, [this]() {
-            m_popover->setOpen(false);
+            if (!m_embedded)
+                m_popover->setOpen(false);
             Q_EMIT confirmRequested();
         });
         layout->addWidget(m_okButton);
@@ -250,7 +306,13 @@ void AntPopconfirm::rebuildActionWidget()
     else
     {
         m_actionContainer->updateGeometry();
-        m_popover->adjustSize();
+        if (m_embedded)
+        {
+            m_popover->syncActionGeometry();
+            updateGeometry();
+        }
+        else
+            m_popover->adjustSize();
         m_popover->update();
     }
 
@@ -273,6 +335,8 @@ void AntPopconfirm::syncPopoverContent()
 
     m_popover->setTitle(titleText);
     m_popover->setContent(m_description);
+    if (m_embedded)
+        updateGeometry();
     m_syncedTitle = titleText;
     m_syncedDescription = m_description;
     ++m_contentSyncApplyCount;

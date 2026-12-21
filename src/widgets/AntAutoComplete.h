@@ -3,9 +3,11 @@
 #include "core/QtAntDesignExport.h"
 
 #include <QWidget>
+#include <QPointer>
 #include <QVariant>
 
 class QLineEdit;
+class AntFocusRing;
 class QFrame;
 class QVBoxLayout;
 class QResizeEvent;
@@ -37,6 +39,7 @@ public:
     void removeSuggestion(int index);
     void clearSuggestions();
     int suggestionCount() const;
+    QSize sizeHint() const override;
 
 Q_SIGNALS:
     void textChanged(const QString& text);
@@ -50,6 +53,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
+    void applyLineEditTheme();
     void filterSuggestions();
     void showPopup();
     void hidePopup();
@@ -65,6 +69,7 @@ private:
     };
 
     QLineEdit* m_lineEdit = nullptr;
+    QPointer<AntFocusRing> m_focusRing;
     QFrame* m_popup = nullptr;
     QVBoxLayout* m_popupLayout = nullptr;
     QList<QWidget*> m_popupItems;
@@ -74,7 +79,6 @@ private:
     int m_maxVisibleItems = 8;
     Qt::CaseSensitivity m_caseSensitivity = Qt::CaseInsensitive;
     bool m_open = false;
-    bool m_focused = false;
     quint64 m_suggestionsRevision = 1;
     quint64 m_filterCacheRevision = 0;
     QString m_filterCacheInput;

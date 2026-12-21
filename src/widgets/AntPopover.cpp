@@ -12,7 +12,7 @@
 #include "core/AntPopupMotion.h"
 #include "core/AntTheme.h"
 #include "styles/AntPopoverStyle.h"
-#include "styles/AntPalette.h"
+#include "styles/AntPopupShadow_p.h"
 
 namespace
 {
@@ -310,7 +310,7 @@ bool AntPopover::eventFilter(QObject* watched, QEvent* event)
                 m_closeTimer->stop();
                 if (!m_open && !m_openTimer->isActive())
                 {
-                    m_openTimer->start(120);
+                    m_openTimer->start(100);
                 }
             }
             break;
@@ -320,7 +320,7 @@ bool AntPopover::eventFilter(QObject* watched, QEvent* event)
                 m_openTimer->stop();
                 if (m_open && !m_closeTimer->isActive())
                 {
-                    m_closeTimer->start(140);
+                    m_closeTimer->start(100);
                 }
             }
             break;
@@ -369,7 +369,7 @@ void AntPopover::hideEvent(QHideEvent* event)
 
 void AntPopover::enterEvent(AntEnterEvent* event)
 {
-    if (m_trigger == Ant::PopoverTrigger::Hover)
+    if (m_trigger == Ant::PopoverTrigger::Hover && isHoveringInteractiveArea())
     {
         m_closeTimer->stop();
     }
@@ -382,16 +382,56 @@ void AntPopover::leaveEvent(QEvent* event)
     {
         if (m_open && !m_closeTimer->isActive())
         {
-            m_closeTimer->start(140);
+            m_closeTimer->start(100);
         }
     }
     QWidget::leaveEvent(event);
 }
 
+void AntPopover::mouseMoveEvent(QMouseEvent* event)
+{
+    if (m_open && m_trigger == Ant::PopoverTrigger::Hover)
+    {
+        if (rect().marginsRemoved(extraShadowMargins()).contains(antEventPositionPoint(event)))
+            m_closeTimer->stop();
+        else if (!m_closeTimer->isActive())
+            m_closeTimer->start(100);
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+void AntPopover::mousePressEvent(QMouseEvent* event)
+{
+    const QPoint point = antEventPositionPoint(event);
+    if (m_open && rect().contains(point) && !rect().marginsRemoved(extraShadowMargins()).contains(point))
+    {
+        setOpen(false);
+        return;
+    }
+    QWidget::mousePressEvent(event);
+}
+
 AntPopover::Metrics AntPopover::metrics() const
 {
     Metrics m;
+    // Match the four-pixel trigger gap without extending the native popup
+    // across the trigger. The remaining edges keep the full shadow gutter.
+    if (isWindow() && m_target)
+        m.shadowMargin = antTheme->tokens().paddingXXS;
     return m;
+}
+
+QMargins AntPopover::extraShadowMargins() const
+{
+    // Keep the original interactive bounds and the short gutter facing the
+    // trigger. An expanded Qt::Popup on that side would cover the trigger.
+    if (!isWindow() || !m_target)
+        return {};
+    const int extra = AntPopupShadow::Margin - metrics().shadowMargin;
+    return QMargins(m_renderPlacement == Ant::Placement::Right ? 0 : extra,
+                    isBottomPlacement(m_renderPlacement) ? 0 : extra,
+                    m_renderPlacement == Ant::Placement::Left ? 0 : extra,
+                    isTopPlacement(m_renderPlacement) ? 0 : extra);
 }
 
 const AntPopover::PopoverLayoutCache& AntPopover::popoverLayout() const
@@ -438,7 +478,8 @@ const AntPopover::PopoverLayoutCache& AntPopover::popoverLayout() const
 
     QFont titleFont = font();
     titleFont.setPixelSize(token.fontSize);
-    titleFont.setWeight(QFont::DemiBold);
+    const bool simpleConfirmation = hasActionWidget && m_content.isEmpty() && m_titleIconType != Ant::IconType::None;
+    titleFont.setWeight(simpleConfirmation ? QFont::Normal : QFont::DemiBold);
     const QFontMetrics titleFm(titleFont);
 
     QFont bodyFont = font();
@@ -447,19 +488,24 @@ const AntPopover::PopoverLayoutCache& AntPopover::popoverLayout() const
 
     const Metrics& m = cache.metrics;
     const int textWidth = m.maxWidth;
-    const int titleIconExtra = (!m_title.isEmpty() && m_titleIconType != Ant::IconType::None) ? 26 : 0;
+    const int titleIconExtra = (!m_title.isEmpty() && m_titleIconType != Ant::IconType::None)
+        ? token.fontSize + token.marginXS : 0;
     const QRect titleBounds = m_title.isEmpty()
         ? QRect()
         : titleFm.boundingRect(QRect(0, 0, textWidth - titleIconExtra, 120), Qt::TextWordWrap, m_title);
     const QRect bodyBounds = m_content.isEmpty()
         ? QRect()
         : bodyFm.boundingRect(QRect(0, 0, textWidth, 240), Qt::TextWordWrap, m_content);
-    const int actionHeight = hasActionWidget ? qMax(28, actionSize.height()) + 10 : 0;
+    const int actionHeight = hasActionWidget ? actionSize.height() + token.marginXS : 0;
     const int arrow = m_arrowVisible ? m.arrowSize : 0;
     const int lineHeight = qRound(token.fontSize * token.lineHeight);
     const int titleHeight = titleBounds.isNull() ? 0 : qMax(qMax(titleBounds.height(), lineHeight), titleIconExtra > 0 ? 18 : 0);
     const int bodyHeight = bodyBounds.isNull() ? 0 : qMax(bodyBounds.height(), lineHeight);
-    const int bubbleWidth = qMax(m.titleMinWidth, qMax(titleBounds.width() + titleIconExtra, bodyBounds.width())) + m.paddingX * 2;
+    // Popconfirm derives its width from the text and action row.
+    const bool confirmation = hasActionWidget && m_titleIconType != Ant::IconType::None;
+    const int minWidth = confirmation || m_title.isEmpty() ? 0 : m.titleMinWidth;
+    const int bubbleWidth = qMax(qMax(minWidth, actionSize.width()),
+                                 qMax(titleBounds.width() + titleIconExtra, bodyBounds.width())) + m.paddingX * 2;
     const int bubbleHeight = m.paddingY * 2 +
         titleHeight +
         (titleBounds.isNull() || bodyBounds.isNull() ? 0 : m.titleBodyGap) +
@@ -470,45 +516,31 @@ const AntPopover::PopoverLayoutCache& AntPopover::popoverLayout() const
     const bool verticalArrow = m_arrowVisible && !sideArrow;
     const int width = bubbleWidth + m.shadowMargin * 2 + (sideArrow ? arrow : 0);
     const int height = bubbleHeight + m.shadowMargin * 2 + (verticalArrow ? arrow : 0);
-    cache.sizeHint = QSize(width, qMax(56, height));
-    cache.minimumSizeHint = QSize(180, 64);
+    const QMargins shadow = extraShadowMargins();
+    const QSize extra(shadow.left() + shadow.right(), shadow.top() + shadow.bottom());
+    cache.sizeHint = QSize(width, qMax(56, height)) + extra;
+    cache.minimumSizeHint = QSize(qMin(width, 180), qMin(height, 64)) + extra;
 
-    if (!m_arrowVisible)
-    {
-        cache.bubbleRect = rect().adjusted(m.shadowMargin, m.shadowMargin, -m.shadowMargin, -m.shadowMargin);
-    }
-    else if (isTopPlacement(m_renderPlacement))
-    {
-        cache.bubbleRect = rect().adjusted(m.shadowMargin, m.shadowMargin, -m.shadowMargin, -(m.shadowMargin + m.arrowSize));
-    }
-    else if (isBottomPlacement(m_renderPlacement))
-    {
-        cache.bubbleRect = rect().adjusted(m.shadowMargin, m.shadowMargin + m.arrowSize, -m.shadowMargin, -m.shadowMargin);
-    }
-    else if (m_renderPlacement == Ant::Placement::Left)
-    {
-        cache.bubbleRect = rect().adjusted(m.shadowMargin, m.shadowMargin, -(m.shadowMargin + m.arrowSize), -m.shadowMargin);
-    }
-    else
-    {
-        cache.bubbleRect = rect().adjusted(m.shadowMargin + m.arrowSize, m.shadowMargin, -m.shadowMargin, -m.shadowMargin);
-    }
+    cache.bubbleRect = rect().marginsRemoved(shadow).adjusted(
+        m.shadowMargin + (m_renderPlacement == Ant::Placement::Right ? arrow : 0),
+        m.shadowMargin + (isBottomPlacement(m_renderPlacement) ? arrow : 0),
+        -m.shadowMargin - (m_renderPlacement == Ant::Placement::Left ? arrow : 0),
+        -m.shadowMargin - (isTopPlacement(m_renderPlacement) ? arrow : 0));
     cache.arrowPolygon = arrowPolygonFor(cache.bubbleRect, m.arrowSize, m_renderPlacement, m_arrowVisible);
 
     const QRect inner = cache.bubbleRect.adjusted(m.paddingX, m.paddingY, -m.paddingX, -m.paddingY);
     int headerHeight = 0;
     if (!m_title.isEmpty())
     {
-        const int iconExtra = m_titleIconType != Ant::IconType::None ? 26 : 0;
-        headerHeight = titleFm.boundingRect(QRect(0, 0, inner.width() - iconExtra, 120), Qt::TextWordWrap, m_title).height();
-        headerHeight = qMax(headerHeight, iconExtra > 0 ? 18 : 0);
+        headerHeight = titleFm.boundingRect(QRect(0, 0, inner.width() - titleIconExtra, 120), Qt::TextWordWrap, m_title).height();
+        headerHeight = qMax(headerHeight, lineHeight);
     }
     cache.headerRect = QRect(inner.left(), inner.top(), inner.width(), headerHeight);
 
     if (hasActionWidget)
     {
-        cache.actionRect = QRect(inner.right() - actionSize.width(),
-                                 inner.bottom() - actionSize.height(),
+        cache.actionRect = QRect(inner.right() + 1 - actionSize.width(),
+                                 inner.bottom() + 1 - actionSize.height(),
                                  actionSize.width(),
                                  actionSize.height());
     }
@@ -516,7 +548,7 @@ const AntPopover::PopoverLayoutCache& AntPopover::popoverLayout() const
     const int bodyTop = cache.headerRect.height() <= 0
         ? inner.top()
         : cache.headerRect.top() + cache.headerRect.height() + m.titleBodyGap;
-    const int bodyBottom = hasActionWidget ? cache.actionRect.top() - 10 : inner.bottom();
+    const int bodyBottom = hasActionWidget ? cache.actionRect.top() - token.marginXS : inner.bottom();
     cache.bodyRect = QRect(inner.left(), bodyTop, inner.width(), qMax(24, bodyBottom - bodyTop));
 
     m_layoutCache = cache;
@@ -537,6 +569,12 @@ void AntPopover::invalidatePopoverPlacementCache() const
 
 void AntPopover::applyPopoverSizeHint()
 {
+    if (!isWindow())
+    {
+        updateGeometry();
+        syncActionGeometry();
+        return;
+    }
     const QSize targetSize = sizeHint();
     if (size() == targetSize)
     {
@@ -614,7 +652,10 @@ void AntPopover::updatePosition()
     applyPopoverSizeHint();
     const QRect targetRect(m_target->mapToGlobal(QPoint(0, 0)), m_target->size());
     const QRect screenRect = availableScreenGeometryFor(m_target);
-    QSize popupSize = sizeHint();
+    const auto interactiveSize = [this] {
+        return QRect(QPoint(), sizeHint()).marginsRemoved(extraShadowMargins()).size();
+    };
+    QSize popupSize = interactiveSize();
     Ant::Placement placement = m_cachedResolvedPlacement;
     if (m_positionCacheValid &&
         m_cachedTargetRect == targetRect &&
@@ -641,12 +682,17 @@ void AntPopover::updatePosition()
         m_renderPlacement = placement;
         m_layoutCache.valid = false;
         applyPopoverSizeHint();
-        popupSize = sizeHint();
+        popupSize = interactiveSize();
     }
+    syncActionGeometry();
 
     QPoint topLeft = popupTopLeft(targetRect, popupSize, placement);
-    topLeft.setX(qBound(screenRect.left() + 4, topLeft.x(), screenRect.right() - popupSize.width() - 4));
-    topLeft.setY(qBound(screenRect.top() + 4, topLeft.y(), screenRect.bottom() - popupSize.height() - 4));
+    topLeft.setX(qBound(screenRect.left() + 4, topLeft.x(),
+                        qMax(screenRect.left() + 4, screenRect.right() - popupSize.width() - 4)));
+    topLeft.setY(qBound(screenRect.top() + 4, topLeft.y(),
+                        qMax(screenRect.top() + 4, screenRect.bottom() - popupSize.height() - 4)));
+    const QMargins shadow = extraShadowMargins();
+    topLeft -= QPoint(shadow.left(), shadow.top());
     if (pos() == topLeft)
     {
         ++m_positionSkipCount;
@@ -681,7 +727,7 @@ void AntPopover::syncActionGeometry()
 void AntPopover::installTarget(QWidget* target)
 {
     m_target = target;
-    invalidatePopoverPlacementCache();
+    invalidatePopoverLayout();
     if (m_target)
     {
         m_target->installEventFilter(this);
@@ -696,7 +742,7 @@ void AntPopover::uninstallTarget()
         m_target->removeEventFilter(this);
     }
     m_target = nullptr;
-    invalidatePopoverPlacementCache();
+    invalidatePopoverLayout();
 }
 
 bool AntPopover::isHoveringInteractiveArea() const
@@ -710,7 +756,7 @@ bool AntPopover::isHoveringInteractiveArea() const
             return true;
         }
     }
-    return isVisible() && geometry().contains(globalPos);
+    return isVisible() && geometry().marginsRemoved(extraShadowMargins()).contains(globalPos);
 }
 
 Ant::Placement AntPopover::resolvedPlacement(const QRect& targetRect, const QRect& screenRect, const QSize& popupSize) const
@@ -743,24 +789,29 @@ Ant::Placement AntPopover::resolvedPlacement(const QRect& targetRect, const QRec
 QPoint AntPopover::popupTopLeft(const QRect& targetRect, const QSize& popupSize, Ant::Placement placement) const
 {
     const int gap = metrics().gap;
+    const int inset = metrics().shadowMargin;
+    const int centerX = targetRect.x() + (targetRect.width() - popupSize.width()) / 2;
+    const int centerY = targetRect.y() + (targetRect.height() - popupSize.height()) / 2;
+    const int rightX = targetRect.right() + 1 - popupSize.width() + inset;
+    const int below = targetRect.bottom() + 1 + gap;
     switch (placement)
     {
     case Ant::Placement::Top:
-        return {targetRect.center().x() - popupSize.width() / 2, targetRect.top() - popupSize.height() - gap};
+        return {centerX, targetRect.top() - popupSize.height() - gap};
     case Ant::Placement::TopLeft:
-        return {targetRect.left(), targetRect.top() - popupSize.height() - gap};
+        return {targetRect.left() - inset, targetRect.top() - popupSize.height() - gap};
     case Ant::Placement::TopRight:
-        return {targetRect.right() - popupSize.width(), targetRect.top() - popupSize.height() - gap};
+        return {rightX, targetRect.top() - popupSize.height() - gap};
     case Ant::Placement::Bottom:
-        return {targetRect.center().x() - popupSize.width() / 2, targetRect.bottom() + gap};
+        return {centerX, below};
     case Ant::Placement::BottomLeft:
-        return {targetRect.left(), targetRect.bottom() + gap};
+        return {targetRect.left() - inset, below};
     case Ant::Placement::BottomRight:
-        return {targetRect.right() - popupSize.width(), targetRect.bottom() + gap};
+        return {rightX, below};
     case Ant::Placement::Left:
-        return {targetRect.left() - popupSize.width() - gap, targetRect.center().y() - popupSize.height() / 2};
+        return {targetRect.left() - popupSize.width() - gap, centerY};
     case Ant::Placement::Right:
     default:
-        return {targetRect.right() + gap, targetRect.center().y() - popupSize.height() / 2};
+        return {targetRect.right() + 1 + gap, centerY};
     }
 }

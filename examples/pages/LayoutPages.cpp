@@ -11,7 +11,6 @@
 
 #include "core/AntTheme.h"
 #include "core/AntTypes.h"
-#include "styles/AntPalette.h"
 #include "widgets/AntCard.h"
 #include "widgets/AntButton.h"
 #include "widgets/AntDivider.h"
@@ -93,55 +92,37 @@ private:
     bool m_bottomBorder = false;
 };
 
-class SplitterDemoFrame : public QFrame
+class SplitterDemo : public AntSplitter
 {
 public:
-    explicit SplitterDemoFrame(QWidget* parent = nullptr)
-        : QFrame(parent)
+    explicit SplitterDemo(Qt::Orientation direction, QWidget* parent)
+        : AntSplitter(direction, parent)
     {
         setFixedHeight(200);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        for (const auto& text : {QStringLiteral("First"), QStringLiteral("Second")})
+        {
+            auto* label = new AntTypography(text);
+            label->setType(Ant::TypographyType::Secondary);
+            label->setTitle(true);
+            label->setTitleLevel(Ant::TypographyTitleLevel::H5);
+            label->setAlignment(Qt::AlignCenter);
+            label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+            addWidget(label);
+        }
+        setSizes(direction == Qt::Horizontal ? QList<int>{40, 60} : QList<int>{50, 50});
     }
 
 protected:
-    void paintEvent(QPaintEvent*) override
+    void resizeEvent(QResizeEvent* event) override
     {
-        const auto& token = antTheme->tokens();
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QPen(token.colorBorder, token.lineWidth));
-        p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(rect().adjusted(0, 0, -1, -1), token.borderRadiusLG, token.borderRadiusLG);
+        if (orientation() == Qt::Horizontal)
+        {
+            widget(0)->setMinimumWidth(qRound(width() * 0.2));
+            widget(0)->setMaximumWidth(qRound(width() * 0.7));
+        }
+        AntSplitter::resizeEvent(event);
     }
-};
-
-class SplitterPanel : public QFrame
-{
-public:
-    explicit SplitterPanel(const QString& text, const QColor& bg, QWidget* parent = nullptr)
-        : QFrame(parent), m_bg(bg)
-    {
-        connect(antTheme, &AntTheme::themeChanged, this, qOverload<>(&QWidget::update));
-        auto* layout = new QHBoxLayout(this);
-        layout->setContentsMargins(16, 16, 16, 16);
-        layout->addStretch();
-        layout->addWidget(new AntTypography(text, this));
-        layout->addStretch();
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        const auto& token = antTheme->tokens();
-        QPainter p(this);
-        const QColor fill = antTheme->themeMode() == Ant::ThemeMode::Dark
-            ? AntPalette::mix(token.colorBgContainer, m_bg, 0.16)
-            : m_bg;
-        p.fillRect(rect(), fill);
-    }
-
-private:
-    QColor m_bg;
 };
 }
 
@@ -492,27 +473,21 @@ QWidget* createSplitterPage(QWidget* /*owner*/)
 {
     auto [page, layout] = makePage();
 
-    {
-        auto* card = makeCard(layout, QStringLiteral("Basic Splitter"));
-        auto* cl = card->bodyLayout();
-        cl->setSpacing(0);
+    auto* basic = makeCard(layout, QStringLiteral("Basic Splitter"));
+    basic->bodyLayout()->addWidget(new SplitterDemo(Qt::Horizontal, basic));
 
-        auto* frame = new SplitterDemoFrame(page);
-        auto* frameLayout = new QVBoxLayout(frame);
-        frameLayout->setContentsMargins(1, 1, 1, 1);
-        frameLayout->setSpacing(0);
+    auto* vertical = makeCard(layout, QStringLiteral("Vertical"));
+    vertical->bodyLayout()->addWidget(new SplitterDemo(Qt::Vertical, vertical));
 
-        auto* splitter = new AntSplitter(Qt::Horizontal, frame);
-        auto* left = new SplitterPanel(QStringLiteral("Left Panel"), QColor(QStringLiteral("#f0f5ff")), splitter);
-        auto* right = new SplitterPanel(QStringLiteral("Right Panel"), QColor(QStringLiteral("#fff6ff")), splitter);
-        splitter->addWidget(left);
-        splitter->addWidget(right);
-        splitter->setSizes({1, 1});
-        frameLayout->addWidget(splitter);
+    auto* collapsible = makeCard(layout, QStringLiteral("Collapsible"));
+    auto* toggle = new SplitterDemo(Qt::Vertical, collapsible);
+    toggle->setChildrenCollapsible(true);
+    collapsible->bodyLayout()->addWidget(toggle);
 
-        cl->addWidget(frame);
-
-    }
+    auto* fixed = makeCard(layout, QStringLiteral("Disabled"));
+    auto* disabled = new SplitterDemo(Qt::Horizontal, fixed);
+    disabled->handle(1)->setEnabled(false);
+    fixed->bodyLayout()->addWidget(disabled);
 
     layout->addStretch();
     return page;

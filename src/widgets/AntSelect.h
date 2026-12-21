@@ -41,6 +41,7 @@ class QT_ANT_DESIGN_EXPORT AntSelect : public QWidget
     Q_PROPERTY(Ant::Status status READ status WRITE setStatus NOTIFY statusChanged)
     Q_PROPERTY(Ant::Variant variant READ variant WRITE setVariant NOTIFY variantChanged)
     Q_PROPERTY(QString placeholderText READ placeholderText WRITE setPlaceholderText NOTIFY placeholderTextChanged)
+    Q_PROPERTY(QString prefixIconName READ prefixIconName WRITE setPrefixIconName NOTIFY prefixIconNameChanged)
     Q_PROPERTY(bool allowClear READ allowClear WRITE setAllowClear NOTIFY allowClearChanged)
     Q_PROPERTY(bool editable READ isEditable WRITE setEditable NOTIFY editableChanged)
     Q_PROPERTY(bool loading READ isLoading WRITE setLoading NOTIFY loadingChanged)
@@ -55,6 +56,7 @@ class QT_ANT_DESIGN_EXPORT AntSelect : public QWidget
     Q_PROPERTY(Ant::SelectMode selectMode READ selectMode WRITE setSelectMode NOTIFY selectModeChanged)
     Q_PROPERTY(int maxCount READ maxCount WRITE setMaxCount NOTIFY maxCountChanged)
     Q_PROPERTY(int maxTagCount READ maxTagCount WRITE setMaxTagCount NOTIFY maxTagCountChanged)
+    Q_PROPERTY(bool responsiveTagCount READ responsiveTagCount WRITE setResponsiveTagCount NOTIFY responsiveTagCountChanged)
     Q_PROPERTY(qreal arrowRotation READ arrowRotation WRITE setArrowRotation)
 
 public:
@@ -75,6 +77,8 @@ public:
 
     QString placeholderText() const;
     void setPlaceholderText(const QString& text);
+    QString prefixIconName() const { return m_prefixIconName; }
+    void setPrefixIconName(const QString& name);
 
     bool allowClear() const;
     void setAllowClear(bool allowClear);
@@ -153,6 +157,8 @@ public:
 
     int maxTagCount() const;
     void setMaxTagCount(int count);
+    bool responsiveTagCount() const { return m_responsiveTagCount; }
+    void setResponsiveTagCount(bool responsive);
 
     QList<int> selectedIndices() const;
     QList<QVariant> selectedValues() const;
@@ -180,6 +186,7 @@ Q_SIGNALS:
     void statusChanged(Ant::Status status);
     void variantChanged(Ant::Variant variant);
     void placeholderTextChanged(const QString& text);
+    void prefixIconNameChanged(const QString& name);
     void allowClearChanged(bool allowClear);
     void editableChanged(bool editable);
     void loadingChanged(bool loading);
@@ -201,6 +208,7 @@ Q_SIGNALS:
     void selectModeChanged(Ant::SelectMode mode);
     void maxCountChanged(int count);
     void maxTagCountChanged(int count);
+    void responsiveTagCountChanged(bool responsive);
     void selectionChanged(const QList<QVariant>& values);
     void tagRemoved(const QVariant& value);
 
@@ -253,6 +261,7 @@ private:
     void updateFocusFrame();
     Metrics metrics() const;
     QRectF controlRect() const;
+    int prefixWidth() const;
     QRectF clearButtonRect(const Metrics& metrics) const;
     QColor borderColor() const;
     QColor backgroundColor() const;
@@ -283,10 +292,12 @@ private:
     QList<int> m_selectedIndices;
     int m_maxCount = 0;
     int m_maxTagCount = 0; // 0 = show all
+    bool m_responsiveTagCount = false;
     Ant::Size m_size = Ant::Size::Middle;
     Ant::Status m_status = Ant::Status::Normal;
     Ant::Variant m_variant = Ant::Variant::Outlined;
     QString m_placeholderText;
+    QString m_prefixIconName;
     bool m_allowClear = false;
     bool m_editable = false;
     bool m_loading = false;

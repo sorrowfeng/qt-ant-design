@@ -143,6 +143,7 @@ void TestAntAdvancedInteractions::colorPickerHexEditorCommitsSelection()
 void TestAntAdvancedInteractions::treeExpandCheckAndSelectFlow()
 {
     AntTree tree;
+    tree.setCheckable(true);
     const AntTreeNode child = treeNode(QStringLiteral("child"), QStringLiteral("Child"));
     tree.setTreeData({treeNode(QStringLiteral("root"), QStringLiteral("Root"), false, {child})});
     tree.resize(240, 120);

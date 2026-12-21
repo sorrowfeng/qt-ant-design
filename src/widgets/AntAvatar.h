@@ -2,6 +2,7 @@
 
 #include "core/QtAntDesignExport.h"
 
+#include <QBrush>
 #include <QColor>
 #include <QPainterPath>
 #include <QPixmap>
@@ -23,6 +24,7 @@ class QT_ANT_DESIGN_EXPORT AntAvatarGroup : public QWidget
 
 public:
     explicit AntAvatarGroup(QWidget* parent = nullptr);
+    ~AntAvatarGroup() override;
 
     int maxCount() const;
     void setMaxCount(int maxCount);
@@ -65,6 +67,8 @@ class QT_ANT_DESIGN_EXPORT AntAvatar : public QWidget
     Q_PROPERTY(QString iconText READ iconText WRITE setIconText NOTIFY iconTextChanged)
     Q_PROPERTY(QString imagePath READ imagePath WRITE setImagePath NOTIFY imagePathChanged)
     Q_PROPERTY(QColor backgroundColor READ backgroundColor WRITE setBackgroundColor NOTIFY backgroundColorChanged)
+    Q_PROPERTY(QColor textColor READ textColor WRITE setTextColor NOTIFY textColorChanged)
+    Q_PROPERTY(QBrush backgroundBrush READ backgroundBrush WRITE setBackgroundBrush NOTIFY backgroundBrushChanged)
     Q_PROPERTY(int gap READ gap WRITE setGap NOTIFY gapChanged)
     Q_PROPERTY(int customSize READ customSize WRITE setCustomSize NOTIFY customSizeChanged)
     Q_PROPERTY(Ant::AvatarShape shape READ shape WRITE setShape NOTIFY shapeChanged)
@@ -86,6 +90,10 @@ public:
 
     QColor backgroundColor() const;
     void setBackgroundColor(const QColor& color);
+    QColor textColor() const;
+    void setTextColor(const QColor& color);
+    QBrush backgroundBrush() const;
+    void setBackgroundBrush(const QBrush& brush);
 
     int gap() const;
     void setGap(int gap);
@@ -110,6 +118,8 @@ Q_SIGNALS:
     void iconTextChanged(const QString& iconText);
     void imagePathChanged(const QString& imagePath);
     void backgroundColorChanged(const QColor& color);
+    void textColorChanged(const QColor& color);
+    void backgroundBrushChanged(const QBrush& brush);
     void gapChanged(int gap);
     void customSizeChanged(int size);
     void shapeChanged(Ant::AvatarShape shape);
@@ -147,7 +157,8 @@ private:
     QString m_text;
     QString m_iconText;
     QString m_imagePath;
-    QColor m_backgroundColor;
+    QBrush m_backgroundBrush;
+    QColor m_textColor;
     QPixmap m_pixmap;
     int m_gap = 4;
     int m_customSize = 0;

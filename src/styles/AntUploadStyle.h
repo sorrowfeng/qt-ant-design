@@ -23,7 +23,7 @@ public:
 private:
     void drawUpload(const QStyleOption* option, QPainter* painter, const QWidget* widget) const;
 
-    void drawTriggerArea(QPainter* painter, const QRect& rect, bool hovered, bool disabled, bool dragger = false) const;
+    void drawTriggerArea(QPainter* painter, const QRect& rect, bool hovered, bool disabled, bool dragger = false, bool pictureCard = false) const;
     void drawTextFileItem(QPainter* painter, const QRect& itemRect, const AntUploadFile& file,
                           bool hovered, bool removeHovered) const;
     void drawPictureFileItem(QPainter* painter, const QRect& itemRect, const AntUploadFile& file, const QWidget* widget,

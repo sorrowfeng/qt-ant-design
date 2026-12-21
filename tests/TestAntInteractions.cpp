@@ -10,12 +10,20 @@
 #include <QTest>
 #include <QUrl>
 
+#include "widgets/AntButton.h"
 #include "widgets/AntCascader.h"
 #include "widgets/AntDatePicker.h"
 #include "widgets/AntDropdown.h"
 #include "widgets/AntInputNumber.h"
 #include "widgets/AntMenu.h"
+#include "widgets/AntPopconfirm.h"
+#include "widgets/AntPopover.h"
+#include "widgets/AntProgress.h"
+#include "widgets/AntSegmented.h"
 #include "widgets/AntSelect.h"
+#include "widgets/AntSpace.h"
+#include "widgets/AntSpin.h"
+#include "widgets/AntSteps.h"
 #include "widgets/AntTimePicker.h"
 #include "widgets/AntUpload.h"
 
@@ -25,6 +33,11 @@ class TestAntInteractions : public QObject
 
 private slots:
     void dropdownClickTargetAndMenuItem();
+    void compactDropdownKeepsBothButtonsReachable();
+    void dropdownKeyboardKeepsTriggerFocusAndSkipsDisabled();
+    void embeddedConfirmationKeepsActionsAvailable();
+    void segmentedKeyboardSkipsDisabledAndWraps();
+    void compactProgressAndStepsKeepTheirGeometry();
     void dropdownRejectsOutOfDomainPlacement();
     void menuSubmenuPopupItemSelection();
     void menuNavigationWaitsForConfirmation();
@@ -137,6 +150,188 @@ void TestAntInteractions::dropdownClickTargetAndMenuItem()
     QCOMPARE(itemSpy.count(), 1);
     QCOMPARE(itemSpy.takeFirst().at(0).toString(), QStringLiteral("download"));
     QCOMPARE(dropdown.isOpen(), false);
+}
+
+void TestAntInteractions::compactDropdownKeepsBothButtonsReachable()
+{
+    AntSpace group;
+    group.setCompact(true);
+    auto* main = new AntButton(QStringLiteral("Dropdown"), &group);
+    auto* arrow = new AntButton(&group);
+    arrow->setButtonIconName(QStringLiteral("DownOutlined"));
+    group.addItem(main);
+    group.addItem(arrow);
+    AntDropdown dropdown(&group);
+    dropdown.setTarget(arrow);
+    dropdown.setTrigger(Ant::DropdownTrigger::Click);
+    dropdown.addItem(QStringLiteral("option"), QStringLiteral("Option"));
+    group.resize(group.sizeHint());
+    group.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&group));
+    QCOMPARE(main->geometry().right() + 1, arrow->x());
+    QCOMPARE(group.childAt(main->geometry().center()), main);
+    QCOMPARE(group.childAt(arrow->geometry().center()), arrow);
+    QSignalSpy clicked(main, &AntButton::clicked);
+    QTest::mouseClick(main, Qt::LeftButton);
+    QCOMPARE(clicked.count(), 1);
+    QVERIFY(!dropdown.isOpen());
+    QTest::mouseClick(arrow, Qt::LeftButton);
+    QVERIFY(dropdown.isOpen());
+    dropdown.setOpen(false);
+}
+
+void TestAntInteractions::dropdownKeyboardKeepsTriggerFocusAndSkipsDisabled()
+{
+    AntButton trigger(QStringLiteral("Filter"));
+    AntDropdown dropdown;
+    dropdown.setTrigger(Ant::DropdownTrigger::Click);
+    dropdown.setTarget(&trigger);
+    dropdown.addItem(QStringLiteral("disabled"), QStringLiteral("Unavailable"), {}, true);
+    dropdown.addItem(QStringLiteral("all"), QStringLiteral("All"));
+    dropdown.addDivider();
+    dropdown.addItem(QStringLiteral("staff"), QStringLiteral("Employees"));
+    dropdown.menu()->setSelectedKey(QStringLiteral("staff"));
+    connect(&trigger, &AntButton::clicked, &dropdown, [&dropdown] { dropdown.setOpen(true); });
+    QSignalSpy activated(&dropdown, &AntDropdown::itemTriggered);
+    trigger.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&trigger));
+    trigger.activateWindow();
+    trigger.setFocus();
+    QTRY_VERIFY(trigger.hasFocus());
+
+    QTest::keyClick(&trigger, Qt::Key_Return);
+    QVERIFY(dropdown.isOpen());
+    const auto initial = dropdown.menu()->grab().toImage();
+    QTest::keyClick(&trigger, Qt::Key_Down);
+    QVERIFY(dropdown.menu()->grab().toImage() != initial);
+    QCOMPARE(dropdown.menu()->selectedKey(), QStringLiteral("staff"));
+    QVERIFY(activated.isEmpty());
+    QVERIFY(trigger.hasFocus());
+    QTest::keyClick(&trigger, Qt::Key_Return);
+    QCOMPARE(activated.count(), 1);
+    QCOMPARE(activated.takeFirst().first().toString(), QStringLiteral("all"));
+    QVERIFY(!dropdown.isOpen());
+
+    QTest::keyClick(&trigger, Qt::Key_Space);
+    QVERIFY(dropdown.isOpen());
+    QTest::keyClick(&trigger, Qt::Key_Down);
+    QTest::keyClick(&trigger, Qt::Key_Down);
+    QTest::keyClick(&trigger, Qt::Key_Space);
+    QCOMPARE(activated.count(), 1);
+    QCOMPARE(activated.takeFirst().first().toString(), QStringLiteral("staff"));
+    QVERIFY(!dropdown.isOpen());
+
+    QTest::keyClick(&trigger, Qt::Key_Up);
+    QVERIFY(dropdown.isOpen());
+    QTest::keyClick(&trigger, Qt::Key_Escape);
+    QVERIFY(!dropdown.isOpen());
+    QVERIFY(activated.isEmpty());
+    QTest::keyClick(&trigger, Qt::Key_Down);
+    QTest::keyClick(&trigger, Qt::Key_Up);
+    QTest::keyClick(&trigger, Qt::Key_Enter);
+    QCOMPARE(activated.count(), 1);
+    QCOMPARE(activated.takeFirst().first().toString(), QStringLiteral("staff"));
+    QVERIFY(!dropdown.isOpen());
+}
+
+void TestAntInteractions::embeddedConfirmationKeepsActionsAvailable()
+{
+    AntPopconfirm confirm;
+    confirm.setTitle(QStringLiteral("Are you OK?"));
+    confirm.setPlacement(Ant::Placement::TopRight);
+    confirm.setEmbedded(true);
+    confirm.resize(288, 102);
+    confirm.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&confirm));
+    auto* popover = confirm.findChild<AntPopover*>();
+    auto* ok = confirm.findChild<AntButton*>(QStringLiteral("AntPopconfirmOkButton"));
+    auto* cancel = confirm.findChild<AntButton*>(QStringLiteral("AntPopconfirmCancelButton"));
+    QVERIFY(popover && ok && cancel);
+    QVERIFY(!popover->isWindow());
+    QCOMPARE(popover->geometry(), confirm.rect());
+    QSignalSpy accepted(&confirm, &AntPopconfirm::confirmRequested);
+    QSignalSpy rejected(&confirm, &AntPopconfirm::cancelRequested);
+    QTest::mouseClick(ok, Qt::LeftButton);
+    QTest::mouseClick(cancel, Qt::LeftButton);
+    QCOMPARE(accepted.count(), 1);
+    QCOMPARE(rejected.count(), 1);
+    QVERIFY(confirm.isOpen());
+    confirm.setDisabled(true);
+    QVERIFY(!ok->isEnabled() && !cancel->isEnabled());
+    confirm.setDisabled(false);
+    confirm.setOpen(false);
+    QVERIFY(!popover->isVisible());
+    confirm.setOpen(true);
+    const int twoButtons = popover->actionWidget()->width();
+    confirm.setShowCancel(false);
+    QVERIFY(cancel->isHidden());
+    QVERIFY(popover->actionWidget()->width() < twoButtons);
+    confirm.setShowCancel(true);
+    QCOMPARE(popover->actionWidget()->width(), twoButtons);
+    confirm.setTitle(QStringLiteral("Try again?"));
+    confirm.resize(320, 110);
+    QCOMPARE(popover->geometry(), confirm.rect());
+    QVERIFY(ok->isVisible());
+    confirm.setEmbedded(false);
+    QVERIFY(popover->isWindow());
+    QVERIFY(!confirm.isOpen());
+}
+
+void TestAntInteractions::segmentedKeyboardSkipsDisabledAndWraps()
+{
+    AntSegmented options;
+    options.setShape(Ant::SegmentedShape::Round);
+    options.setOptions({{QStringLiteral("chats"), QStringLiteral("Chats"), QStringLiteral("MessageOutlined")},
+                        {QStringLiteral("calls"), QStringLiteral("Calls"), {}, true},
+                        {QStringLiteral("email"), QStringLiteral("Emails"), QStringLiteral("MailOutlined")}});
+    options.setSelectedStrong(true);
+    const auto before = options.sizeHint();
+    QSignalSpy changed(&options, &AntSegmented::currentIndexChanged);
+    QTest::keyClick(&options, Qt::Key_Right);
+    QCOMPARE(options.currentIndex(), 2);
+    QCOMPARE(options.sizeHint(), before);
+    QTest::keyClick(&options, Qt::Key_Right);
+    QCOMPARE(options.currentIndex(), 0);
+    QTest::keyClick(&options, Qt::Key_Left);
+    QCOMPARE(options.currentIndex(), 2);
+    QTest::keyClick(&options, Qt::Key_Home);
+    QCOMPARE(options.currentIndex(), 0);
+    QTest::keyClick(&options, Qt::Key_End);
+    QCOMPARE(options.currentIndex(), 2);
+    QCOMPARE(changed.count(), 5);
+    options.setStrong(true);
+    QCOMPARE(options.sizeHint(), before);
+}
+
+void TestAntInteractions::compactProgressAndStepsKeepTheirGeometry()
+{
+    AntProgress progress;
+    progress.setProgressType(Ant::ProgressType::Circle);
+    progress.setCircleSize(20);
+    progress.setShowInfo(false);
+    progress.setStrokeWidth(3);
+    progress.setPercent(25);
+    QCOMPARE(progress.sizeHint(), QSize(20, 20));
+    QCOMPARE(progress.minimumSizeHint(), QSize(20, 20));
+
+    AntSpin spin;
+    spin.setIndicatorIconName(QStringLiteral("LoadingOutlined"));
+    spin.resize(20, 20);
+    spin.show();
+    const int initial = spin.angle();
+    QTRY_VERIFY(spin.angle() != initial);
+
+    AntSteps steps;
+    steps.addStep(QStringLiteral("Finished"));
+    steps.addStep(QStringLiteral("In Process"), {}, {}, Ant::StepStatus::Error);
+    steps.addStep(QStringLiteral("Waiting"));
+    steps.setCurrentIndex(1);
+    steps.resize(456, 32);
+    steps.show();
+    QTest::mouseClick(&steps, Qt::LeftButton, Qt::NoModifier, QPoint(450, 16));
+    QCOMPARE(steps.currentIndex(), 2);
+    QTest::mouseClick(&steps, Qt::LeftButton, Qt::NoModifier, QPoint(16, 16));
+    QCOMPARE(steps.currentIndex(), 0);
 }
 
 void TestAntInteractions::dropdownRejectsOutOfDomainPlacement()

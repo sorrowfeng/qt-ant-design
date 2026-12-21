@@ -5,6 +5,7 @@
 
 #include <QEvent>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
@@ -614,6 +615,11 @@ AntInput::Metrics AntInput::metrics() const
         m.iconSize = m.fontSize;
         break;
     }
+    if (m_otpCell)
+    {
+        m.paddingX = m_size == Ant::Size::Large ? token.paddingXS :
+                     m_size == Ant::Size::Small ? token.paddingXXS / 2 : token.paddingXXS;
+    }
     m_cachedMetrics = m;
     m_metricsDirty = false;
     ++m_metricsResolveCount;
@@ -957,4 +963,217 @@ QRect AntInput::clearButtonRect() const
 QRect AntInput::passwordButtonRect() const
 {
     return m_passwordButton && !m_passwordButton->isHidden() ? m_passwordButton->geometry() : QRect();
+}
+
+AntInputOTP::AntInputOTP(QWidget* parent)
+    : QWidget(parent)
+{
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    auto* row = new QHBoxLayout(this);
+    row->setContentsMargins(0, 0, 0, 0);
+    setLength(6);
+    connect(antTheme, &AntTheme::themeChanged, this, &AntInputOTP::configureCells);
+}
+
+AntInputOTP::~AntInputOTP()
+{
+    for (auto* cell : m_cells)
+        cell->lineEdit()->removeEventFilter(this);
+}
+
+int AntInputOTP::length() const { return m_cells.size(); }
+
+void AntInputOTP::setLength(int length)
+{
+    // Bound widget allocation for values coming from a dynamic Qt property.
+    length = qBound(1, length, 64);
+    if (this->length() == length)
+        return;
+    while (this->length() > length)
+    {
+        auto* cell = m_cells.takeLast();
+        cell->lineEdit()->removeEventFilter(this);
+        disconnect(cell, nullptr, this, nullptr);
+        layout()->removeWidget(cell);
+        cell->hide();
+        cell->deleteLater();
+    }
+    while (this->length() < length)
+    {
+        const int index = this->length();
+        auto* cell = new AntInput(this);
+        cell->m_otpCell = true;
+        cell->invalidateMetricsCache();
+        cell->rebuildLayout();
+        cell->setAlignment(Qt::AlignCenter);
+        auto* editor = cell->lineEdit();
+        editor->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        editor->installEventFilter(this);
+        // The whole OTP is one tab stop. Arrow keys navigate individual cells.
+        if (index > 0)
+            cell->setFocusPolicy(Qt::ClickFocus);
+        connect(cell, &AntInput::textEdited, this, [this, index](const QString& value) {
+            editCell(index, value);
+        });
+        m_cells.append(cell);
+        layout()->addWidget(cell);
+    }
+    setFocusProxy(m_cells.first());
+    configureCells();
+    const QString old = m_text;
+    m_text.clear();
+    for (auto* cell : m_cells)
+        m_text += cell->text();
+    QPointer<AntInputOTP> guard(this);
+    Q_EMIT lengthChanged(length);
+    if (guard && old != m_text)
+        Q_EMIT textChanged(m_text);
+}
+
+QString AntInputOTP::text() const { return m_text; }
+
+void AntInputOTP::setText(const QString& text)
+{
+    const QString value = text.left(length());
+    for (int i = 0; i < length(); ++i)
+        m_cells[i]->setText(value.mid(i, 1));
+    if (m_text == value)
+        return;
+    m_text = value;
+    Q_EMIT textChanged(value);
+}
+
+void AntInputOTP::clear() { setText(QString()); }
+
+Ant::Size AntInputOTP::size() const { return m_size; }
+
+void AntInputOTP::setSize(Ant::Size size)
+{
+    if (size == m_size)
+        return;
+    m_size = size;
+    configureCells();
+    Q_EMIT sizeChanged(size);
+}
+
+Ant::Variant AntInputOTP::variant() const { return m_variant; }
+
+void AntInputOTP::setVariant(Ant::Variant variant)
+{
+    if (variant == m_variant)
+        return;
+    m_variant = variant;
+    configureCells();
+    Q_EMIT variantChanged(variant);
+}
+
+Ant::Status AntInputOTP::status() const { return m_status; }
+
+void AntInputOTP::setStatus(Ant::Status status)
+{
+    if (status == m_status)
+        return;
+    m_status = status;
+    configureCells();
+    Q_EMIT statusChanged(status);
+}
+
+bool AntInputOTP::isMasked() const { return m_masked; }
+
+void AntInputOTP::setMasked(bool masked)
+{
+    if (masked == m_masked)
+        return;
+    m_masked = masked;
+    configureCells();
+    Q_EMIT maskedChanged(masked);
+}
+
+void AntInputOTP::configureCells()
+{
+    const auto& token = antTheme->tokens();
+    layout()->setSpacing(token.paddingXS);
+    for (int i = 0; i < length(); ++i)
+    {
+        auto* cell = m_cells[i];
+        cell->setSize(m_size);
+        cell->setStatus(m_status);
+        cell->setVariant(m_variant);
+        cell->setEchoMode(m_masked ? QLineEdit::Password : QLineEdit::Normal);
+        // Native paste and IME commits can contain the entire remaining code.
+        cell->setMaxLength(length() - i);
+        cell->lineEdit()->setAccessibleName(tr("Character %1 of %2").arg(i + 1).arg(length()));
+        const auto metrics = cell->metrics();
+        const int width = qRound(metrics.fontSize * 0.75) + 2 * (metrics.paddingX + token.lineWidth);
+        cell->setFixedSize(width, metrics.height);
+    }
+    updateGeometry();
+}
+
+void AntInputOTP::focusCell(int index)
+{
+    index = qBound(0, index, length() - 1);
+    for (int i = 0; i < index; ++i)
+        if (m_cells[i]->text().isEmpty())
+        {
+            index = i;
+            break;
+        }
+    m_cells[index]->setFocus(Qt::OtherFocusReason);
+    m_cells[index]->selectAll();
+}
+
+void AntInputOTP::editCell(int index, const QString& value)
+{
+    // A multi-character edit replaces the tail, a single keystroke edits one cell.
+    const QString inserted = value.left(length() - index);
+    if (inserted.size() > 1)
+        for (int i = index; i < length(); ++i)
+            m_cells[i]->setText(inserted.mid(i - index, 1));
+
+    QString next;
+    for (auto* cell : m_cells)
+        next += cell->text();
+    const bool changed = m_text != next;
+    m_text = next;
+    QPointer<AntInputOTP> guard(this);
+    if (!inserted.isEmpty())
+        focusCell(index + inserted.size());
+    if (guard && changed)
+        Q_EMIT textChanged(next);
+    if (guard)
+        Q_EMIT textEdited(next);
+    if (guard && changed && next == m_text && next.size() == length())
+        Q_EMIT completed(next);
+}
+
+bool AntInputOTP::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() != QEvent::KeyPress && event->type() != QEvent::FocusIn &&
+        event->type() != QEvent::MouseButtonRelease)
+        return QWidget::eventFilter(watched, event);
+    for (int i = 0; i < length(); ++i)
+    {
+        auto* cell = m_cells[i];
+        if (watched != cell->lineEdit())
+            continue;
+        if (event->type() != QEvent::KeyPress)
+        {
+            focusCell(i);
+            return event->type() == QEvent::FocusIn && !cell->lineEdit()->hasFocus();
+        }
+        auto* key = static_cast<QKeyEvent*>(event);
+        if (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right ||
+            (key->key() == Qt::Key_Backspace && cell->text().isEmpty()))
+        {
+            focusCell(i + (key->key() == Qt::Key_Right ? 1 : -1));
+            return true;
+        }
+        if (key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo))
+            return true;
+        if (!key->text().isEmpty() || key->matches(QKeySequence::Paste))
+            cell->selectAll();
+        break;
+    }
+    return QWidget::eventFilter(watched, event);
 }

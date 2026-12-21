@@ -110,6 +110,12 @@ struct AntThemeTokens
     int lineWidthFocus = 3;
     QColor colorPrimaryBorderHover;
     QColor colorInfo;
+    QColor colorPrimaryBgHover;
+    QColor colorSuccessBorder;
+    QColor colorWarningBorder;
+    QColor colorErrorBorder;
+    QColor colorInfoBg;
+    QColor colorInfoBorder;
 };
 
 class QPainter;

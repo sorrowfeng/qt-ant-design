@@ -104,9 +104,9 @@ private:
 
     QColor m_color;
     int m_count = 1;
-    int m_duration = 3000;
-    int m_beamLength = 48;
-    int m_lineWidth = 2;
+    int m_duration = 6000;
+    int m_beamLength = 100;
+    int m_lineWidth = 1;
     int m_borderRadius = -1;
     bool m_running = true;
     bool m_activeOnHover = false;

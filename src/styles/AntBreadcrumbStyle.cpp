@@ -7,6 +7,8 @@
 
 #include "styles/AntPalette.h"
 #include "widgets/AntBreadcrumb.h"
+#include "widgets/AntDropdown.h"
+#include "widgets/AntIcon.h"
 
 AntBreadcrumbStyle::AntBreadcrumbStyle(QStyle* style)
     : AntStyleBase(style)
@@ -96,18 +98,42 @@ void AntBreadcrumbStyle::drawBreadcrumb(const QStyleOption* option, QPainter* pa
             continue;
         }
 
-        const QColor color = breadcrumb->itemColor(item, i, breadcrumb->m_hoveredIndex == i);
+        const auto* dropdown = breadcrumb->itemDropdown(i);
+        const bool active = breadcrumb->m_hoveredIndex == i || (dropdown && dropdown->isOpen())
+            || (breadcrumb->hasFocus() && breadcrumb->m_keyboardIndex == i);
+        const QColor color = breadcrumb->itemColor(item, i, active);
+        if (active)
+        {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(token.colorFillTertiary);
+            painter->drawRoundedRect(rect.adjusted(-token.paddingXXS, 0, token.paddingXXS, 0),
+                                     token.borderRadiusSM, token.borderRadiusSM);
+        }
+        const auto drawIcon = [&](const QString& name, int x, int size) {
+            const qreal dpr = painter->device()->devicePixelRatioF();
+            auto icon = AntIcon::renderPixmap(name, qRound(size * dpr), color);
+            icon.setDevicePixelRatio(dpr);
+            painter->drawPixmap(x, (rect.height() - size) / 2, icon);
+        };
 
         painter->setPen(color);
         int tx = rect.left();
-        if (!item.iconText.isEmpty())
+        if (!item.iconName.isEmpty())
+        {
+            drawIcon(item.iconName, tx, token.fontSize);
+            tx += token.fontSize + token.paddingXXS;
+        }
+        else if (!item.iconText.isEmpty())
         {
             painter->drawText(QRect(tx, rect.top(), 18, rect.height()), Qt::AlignCenter, item.iconText.left(2));
             tx += 18 + token.marginXS / 2;
         }
-        painter->drawText(QRect(tx, rect.top(), rect.right() - tx, rect.height()),
-                          Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
-                          item.title);
+        if (!item.title.isEmpty())
+            painter->drawText(QRect(tx, rect.top(), rect.right() + 1 - tx, rect.height()),
+                              Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                              item.title);
+        if (!item.menuItems.isEmpty())
+            drawIcon(QStringLiteral("DownOutlined"), rect.right() + 1 - token.fontSizeSM, token.fontSizeSM);
 
         if (i < count - 1)
         {

@@ -6,7 +6,7 @@
 #include <QStyleOption>
 
 #include "widgets/AntToolTip.h"
-#include "widgets/AntFeedbackOverlay_p.h"
+#include "styles/AntPopupShadow_p.h"
 
 AntToolTipStyle::AntToolTipStyle(QStyle* style)
     : AntStyleBase(style)
@@ -71,7 +71,7 @@ void AntToolTipStyle::drawTooltip(const QStyleOption* option, QPainter* painter,
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
-    AntFeedbackOverlay::drawShadow(*painter, layout.bubbleRect, layout.tokenBorderRadius, 0.6);
+    AntPopupShadow::drawForPanel(*painter, layout.bubbleRect, tooltip->isWindow() ? tooltip->rect() : QRect());
     QPainterPath bubble;
     bubble.addRoundedRect(layout.bubbleRect, layout.tokenBorderRadius, layout.tokenBorderRadius);
     if (layout.arrowVisible)

@@ -2,6 +2,7 @@
 
 #include <QEvent>
 #include <QHideEvent>
+#include <QPointer>
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QTimer>
@@ -95,10 +96,18 @@ void AntSkeleton::setAvatarVisible(bool visible)
     {
         return;
     }
+    const int previousRows = paragraphRows();
     m_avatarVisible = visible;
     invalidateSkeletonLayout();
     updateGeometry();
     requestSkeletonUpdate(rect(), QStringLiteral("avatarVisible"));
+    if (previousRows != paragraphRows())
+    {
+        QPointer<AntSkeleton> self(this);
+        Q_EMIT paragraphRowsChanged(paragraphRows());
+        if (!self)
+            return;
+    }
     Q_EMIT avatarVisibleChanged(m_avatarVisible);
 }
 
@@ -124,10 +133,18 @@ void AntSkeleton::setTitleVisible(bool visible)
     {
         return;
     }
+    const int previousRows = paragraphRows();
     m_titleVisible = visible;
     invalidateSkeletonLayout();
     updateGeometry();
     requestSkeletonUpdate(rect(), QStringLiteral("titleVisible"));
+    if (previousRows != paragraphRows())
+    {
+        QPointer<AntSkeleton> self(this);
+        Q_EMIT paragraphRowsChanged(paragraphRows());
+        if (!self)
+            return;
+    }
     Q_EMIT titleVisibleChanged(m_titleVisible);
 }
 
@@ -146,16 +163,18 @@ void AntSkeleton::setParagraphVisible(bool visible)
     Q_EMIT paragraphVisibleChanged(m_paragraphVisible);
 }
 
-int AntSkeleton::paragraphRows() const { return m_paragraphRows; }
+int AntSkeleton::paragraphRows() const
+{
+    return m_paragraphRows >= 0 ? m_paragraphRows : (!m_avatarVisible && m_titleVisible ? 3 : 2);
+}
 
 void AntSkeleton::setParagraphRows(int rows)
 {
     rows = qMax(0, rows);
-    if (m_paragraphRows == rows)
-    {
-        return;
-    }
+    const int previousRows = paragraphRows();
     m_paragraphRows = rows;
+    if (previousRows == rows)
+        return;
     invalidateSkeletonLayout();
     updateGeometry();
     requestSkeletonUpdate(rect(), QStringLiteral("paragraphRows"));
@@ -219,7 +238,11 @@ void AntSkeleton::setTitleWidthRatio(qreal ratio)
 
 qreal AntSkeleton::titleWidthRatio() const
 {
-    return m_titleWidthRatio;
+    if (m_titleWidthRatio >= 0.0)
+        return m_titleWidthRatio;
+    if (!m_paragraphVisible)
+        return 1.0;
+    return m_avatarVisible ? 0.50 : 0.38;
 }
 
 void AntSkeleton::setParagraphWidthRatios(const QList<qreal>& ratios)
@@ -308,9 +331,9 @@ const AntSkeleton::SkeletonLayoutCache& AntSkeleton::skeletonLayout() const
         m_layoutCache.avatarShape == m_avatarShape &&
         m_layoutCache.titleVisible == m_titleVisible &&
         m_layoutCache.paragraphVisible == m_paragraphVisible &&
-        m_layoutCache.paragraphRows == m_paragraphRows &&
+        m_layoutCache.paragraphRows == paragraphRows() &&
         m_layoutCache.element == m_element &&
-        qFuzzyCompare(m_layoutCache.titleWidthRatio, m_titleWidthRatio) &&
+        qFuzzyCompare(m_layoutCache.titleWidthRatio, titleWidthRatio()) &&
         m_layoutCache.paragraphWidthRatios == m_paragraphWidthRatios &&
         m_layoutCache.hasContentWidget == static_cast<bool>(m_contentWidget) &&
         m_layoutCache.contentSizeHint == contentHint)
@@ -338,16 +361,16 @@ const AntSkeleton::SkeletonLayoutCache& AntSkeleton::skeletonLayout() const
     cache.avatarShape = m_avatarShape;
     cache.titleVisible = m_titleVisible;
     cache.paragraphVisible = m_paragraphVisible;
-    cache.paragraphRows = m_paragraphRows;
+    cache.paragraphRows = paragraphRows();
     cache.element = m_element;
-    cache.titleWidthRatio = m_titleWidthRatio;
+    cache.titleWidthRatio = titleWidthRatio();
     cache.paragraphWidthRatios = m_paragraphWidthRatios;
     cache.hasContentWidget = static_cast<bool>(m_contentWidget);
     cache.contentSizeHint = contentHint;
     cache.metrics = resolveMetrics();
     cache.sizeHint = skeletonSizeHint(cache.metrics);
     cache.minimumSizeHint = QSize(180, 24);
-    cache.baseColor = token.colorFillTertiary;
+    cache.baseColor = token.colorFillSecondary;
     cache.highlightColor = AntPalette::mix(token.colorBgContainer, token.colorFillQuaternary, 0.45);
 
     if (m_loading)
@@ -386,33 +409,31 @@ const AntSkeleton::SkeletonLayoutCache& AntSkeleton::skeletonLayout() const
         {
             int textLeft = 0;
             int textWidth = width();
-            const int totalHeight = cache.sizeHint.height();
             int top = 0;
 
             if (m_avatarVisible)
             {
-                const int avatarY = qMax(0, (totalHeight - m.avatarSize) / 2);
-                appendPlaceholder(cache, QRectF(0, avatarY, m.avatarSize, m.avatarSize));
+                appendPlaceholder(cache, QRectF(0, 0, m.avatarSize, m.avatarSize));
                 textLeft = m.avatarSize + m.columnGap;
                 textWidth = qMax(40, width() - textLeft);
             }
 
             if (m_titleVisible)
             {
-                const int titleWidth = qMax(48, static_cast<int>(textWidth * m_titleWidthRatio));
+                const int titleWidth = qRound(textWidth * titleWidthRatio());
                 appendPlaceholder(cache, QRectF(textLeft, top + m.titleTop, titleWidth, m.titleHeight));
-                top += m.titleHeight;
+                top += m.titleHeight + m.titleTop;
             }
 
-            if (m_paragraphVisible && m_paragraphRows > 0)
+            if (m_paragraphVisible && paragraphRows() > 0)
             {
                 if (m_titleVisible)
                 {
-                    top += token.marginSM;
+                    top += m.paragraphMargin;
                 }
-                for (int i = 0; i < m_paragraphRows; ++i)
+                for (int i = 0; i < paragraphRows(); ++i)
                 {
-                    const int rowWidth = qMax(56, static_cast<int>(textWidth * rowWidthRatio(i)));
+                    const int rowWidth = qRound(textWidth * rowWidthRatio(i));
                     appendPlaceholder(cache, QRectF(textLeft, top, rowWidth, m.paragraphHeight));
                     top += m.paragraphHeight + m.rowSpacing;
                 }
@@ -441,9 +462,10 @@ AntSkeleton::Metrics AntSkeleton::resolveMetrics() const
     Metrics m;
     const auto& token = antTheme->tokens();
     m.avatarSize = token.controlHeightLG;
-    m.titleHeight = token.fontSizeLG;
-    m.paragraphHeight = token.fontSizeSM + 2;
-    m.rowSpacing = token.marginSM;
+    m.titleHeight = m.paragraphHeight = token.controlHeight / 2;
+    m.titleTop = m_avatarVisible ? qMax(0, (m.avatarSize - m.titleHeight) / 2) : 0;
+    m.paragraphMargin = token.marginLG + (m_avatarVisible ? token.paddingXXS : 0);
+    m.rowSpacing = token.margin;
     m.columnGap = token.margin;
     m.radius = token.borderRadiusSM;
     return m;
@@ -489,16 +511,16 @@ QSize AntSkeleton::skeletonSizeHint(const Metrics& m) const
     int textHeight = 0;
     if (m_titleVisible)
     {
-        textHeight += m.titleHeight;
+        textHeight += m.titleTop + m.titleHeight;
     }
-    if (m_paragraphVisible && m_paragraphRows > 0)
+    if (m_paragraphVisible && paragraphRows() > 0)
     {
         if (textHeight > 0)
         {
-            textHeight += m.rowSpacing;
+            textHeight += m.paragraphMargin;
         }
-        textHeight += m_paragraphRows * m.paragraphHeight;
-        textHeight += qMax(0, m_paragraphRows - 1) * m.rowSpacing;
+        textHeight += paragraphRows() * m.paragraphHeight;
+        textHeight += qMax(0, paragraphRows() - 1) * m.rowSpacing;
     }
 
     height = m_avatarVisible ? qMax(height, textHeight) : textHeight;
@@ -536,9 +558,9 @@ qreal AntSkeleton::rowWidthRatio(int rowIndex) const
     {
         return qBound(0.15, m_paragraphWidthRatios.at(rowIndex), 1.0);
     }
-    if (rowIndex == m_paragraphRows - 1)
+    if ((!m_avatarVisible || !m_titleVisible) && rowIndex == paragraphRows() - 1)
     {
-        return 0.62;
+        return 0.61;
     }
     return 1.0;
 }

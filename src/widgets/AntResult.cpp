@@ -5,7 +5,7 @@
 #include <QResizeEvent>
 
 #include "core/AntTheme.h"
-#include "styles/AntIconPainter.h"
+#include "widgets/AntIcon.h"
 #include "styles/AntPalette.h"
 #include "styles/AntResultStyle.h"
 
@@ -141,7 +141,16 @@ void AntResult::resizeEvent(QResizeEvent* event)
 
 AntResult::Metrics AntResult::metrics() const
 {
-    return {};
+    const auto& token = antTheme->tokens();
+    Metrics m;
+    m.padding = token.paddingXL;
+    m.paddingBlock = token.paddingLG * 2;
+    m.iconSize = token.controlHeightLG + token.controlHeight;
+    m.spacing = token.marginLG;
+    m.extraSpacing = token.marginLG;
+    m.titleFontSize = token.fontSizeXL + token.sizeUnit;
+    m.subTitleFontSize = token.fontSize;
+    return m;
 }
 
 const AntResult::ResultLayoutCache& AntResult::resultLayout() const
@@ -183,7 +192,7 @@ const AntResult::ResultLayoutCache& AntResult::resultLayout() const
     cache.minimumSizeHint = QSize(180, 120);
     cache.iconColor = iconColor();
     cache.titleColor = token.colorText;
-    cache.subTitleColor = token.colorTextSecondary;
+    cache.subTitleColor = token.colorTextTertiary;
     cache.iconSecondaryColor = token.colorTextLightSolid;
     cache.iconType = iconTypeForStatus();
 
@@ -194,26 +203,28 @@ const AntResult::ResultLayoutCache& AntResult::resultLayout() const
 
     QFont titleFont = font();
     titleFont.setPixelSize(m.titleFontSize);
-    titleFont.setWeight(QFont::DemiBold);
+    titleFont.setWeight(QFont::Normal);
     const QFontMetrics titleFm(titleFont);
 
     QFont subFont = font();
     subFont.setPixelSize(m.subTitleFontSize);
     const QFontMetrics subFm(subFont);
 
-    int hintHeight = m.padding;
+    int hintHeight = m.paddingBlock;
     if (m_iconVisible)
     {
         hintHeight += m.iconSize + m.spacing;
     }
 
     const int hintTitleHeight =
-        titleFm.boundingRect(QRect(0, 0, textWidth, 200), Qt::AlignCenter | Qt::TextWordWrap, m_title).height();
+        qMax(m_title.isEmpty() ? 0 : token.controlHeight,
+             titleFm.boundingRect(QRect(0, 0, textWidth, 200), Qt::AlignCenter | Qt::TextWordWrap, m_title).height());
     const int titleHeight =
-        titleFm.boundingRect(QRect(0, 0, widgetTextWidth, 200), Qt::AlignCenter | Qt::TextWordWrap, m_title).height();
+        qMax(m_title.isEmpty() ? 0 : token.controlHeight,
+             titleFm.boundingRect(QRect(0, 0, widgetTextWidth, 200), Qt::AlignCenter | Qt::TextWordWrap, m_title).height());
     hintHeight += hintTitleHeight;
 
-    int top = m.padding;
+    int top = m.paddingBlock;
     if (m_iconVisible)
     {
         cache.iconRect = QRect((width() - m.iconSize) / 2, top, m.iconSize, m.iconSize);
@@ -224,14 +235,16 @@ const AntResult::ResultLayoutCache& AntResult::resultLayout() const
 
     if (!m_subTitle.isEmpty())
     {
-        hintHeight += m.spacing;
+        hintHeight += token.marginXS;
         const int hintSubTitleHeight =
-            subFm.boundingRect(QRect(0, 0, textWidth, 200), Qt::AlignCenter | Qt::TextWordWrap, m_subTitle).height();
+            qMax(m_subTitle.isEmpty() ? 0 : qRound(token.fontSize * token.lineHeight),
+             subFm.boundingRect(QRect(0, 0, textWidth, 200), Qt::AlignCenter | Qt::TextWordWrap, m_subTitle).height());
         hintHeight += hintSubTitleHeight;
 
-        top += m.spacing;
+        top += token.marginXS;
         const int subTitleHeight =
-            subFm.boundingRect(QRect(0, 0, widgetTextWidth, 200), Qt::AlignCenter | Qt::TextWordWrap, m_subTitle).height();
+            qMax(m_subTitle.isEmpty() ? 0 : qRound(token.fontSize * token.lineHeight),
+             subFm.boundingRect(QRect(0, 0, widgetTextWidth, 200), Qt::AlignCenter | Qt::TextWordWrap, m_subTitle).height());
         cache.subTitleRect = QRect(m.padding, top, widgetTextWidth, subTitleHeight);
         top += subTitleHeight;
     }
@@ -243,7 +256,7 @@ const AntResult::ResultLayoutCache& AntResult::resultLayout() const
         cache.extraRect = QRect((width() - extraSize.width()) / 2, top, extraSize.width(), extraSize.height());
     }
 
-    hintHeight += m.padding;
+    hintHeight += m.paddingBlock;
     cache.sizeHint = QSize(contentWidth, hintHeight);
 
     m_layoutCache = cache;
@@ -279,18 +292,10 @@ QPixmap AntResult::statusIconPixmap(qreal devicePixelRatio) const
     cache.iconColor = layout.iconColor;
     cache.secondaryColor = layout.iconSecondaryColor;
     cache.iconType = layout.iconType;
-    cache.pixmap = QPixmap(cache.logicalSize * dpr);
+    cache.pixmap = AntIcon::renderPixmap(AntIcon::iconNameForType(cache.iconType),
+                                         qRound(cache.logicalSize.width() * dpr),
+                                         cache.iconColor, {}, Ant::IconTheme::Filled);
     cache.pixmap.setDevicePixelRatio(dpr);
-    cache.pixmap.fill(Qt::transparent);
-
-    QPainter painter(&cache.pixmap);
-    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-    AntIconPainter::drawIcon(painter,
-                             cache.iconType,
-                             QRectF(QPointF(0, 0), QSizeF(cache.logicalSize)),
-                             cache.iconColor,
-                             Ant::IconTheme::Filled,
-                             cache.secondaryColor);
 
     m_iconPixmapCache = cache;
     syncResultPerfCounters();

@@ -17,8 +17,29 @@
 
 namespace
 {
-constexpr int kRowHeight = 40;
-constexpr int kGroupHeaderHeight = 32;
+int textHeight()
+{
+    const auto& t = antTheme->tokens();
+    return qRound(t.fontSize * t.lineHeight);
+}
+
+int groupHeight()
+{
+    return textHeight() + 2 * antTheme->tokens().paddingXS;
+}
+
+void drawGroup(QPainter& painter, const QRect& rect, const QString& title)
+{
+    const auto& t = antTheme->tokens();
+    painter.fillRect(rect, t.colorFillQuaternary);
+    const QRect text = rect.adjusted(t.padding, 0, -t.padding, 0);
+    QFont font = painter.font();
+    font.setPixelSize(t.fontSize);
+    font.setWeight(QFont::DemiBold);
+    painter.setFont(font);
+    painter.setPen(t.colorTextSecondary);
+    painter.drawText(text, Qt::AlignVCenter | Qt::AlignLeading, title);
+}
 
 enum ListyRole
 {
@@ -323,7 +344,7 @@ private:
     bool m_dragSorting = false;
 };
 
-// 吸顶分组指示 chip，悬浮在列表顶部。
+// 吸顶分组头与列表中的分组头复用相同的行高、边距和颜色。
 class AntListyGroupChip : public QWidget
 {
 public:
@@ -347,25 +368,14 @@ public:
 
     QSize sizeHint() const override
     {
-        const QFontMetrics fm(font());
-        return QSize(fm.horizontalAdvance(m_text) + 20, 24);
+        return QSize(parentWidget()->width(), groupHeight());
     }
 
 protected:
     void paintEvent(QPaintEvent*) override
     {
-        const auto& tokens = AntTheme::instance()->tokens();
         QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.setRenderHint(QPainter::TextAntialiasing, true);
-
-        QColor bg = tokens.colorBgElevated;
-        painter.setPen(QPen(tokens.colorBorderSecondary, 1));
-        painter.setBrush(bg);
-        painter.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 6, 6);
-
-        painter.setPen(tokens.colorTextSecondary);
-        painter.drawText(rect(), Qt::AlignCenter, m_text);
+        drawGroup(painter, rect(), m_text);
     }
 
 private:
@@ -385,7 +395,11 @@ public:
     {
         Q_UNUSED(option)
         const int kind = index.data(RowKindRole).toInt();
-        return QSize(100, kind == 1 ? kGroupHeaderHeight : kRowHeight);
+        if (kind == 1)
+            return QSize(100, groupHeight());
+        const auto& t = antTheme->tokens();
+        const int lines = index.data(DescriptionRole).toString().isEmpty() ? 1 : 2;
+        return QSize(100, lines * textHeight() + 2 * t.paddingSM + t.lineWidth);
     }
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
@@ -398,16 +412,12 @@ public:
         painter->setRenderHint(QPainter::Antialiasing, true);
         painter->setRenderHint(QPainter::TextAntialiasing, true);
 
+        QFont font = option.font;
+        font.setPixelSize(tokens.fontSize);
+        painter->setFont(font);
         if (kind == 1)
         {
-            // 分组头：小字标题 + 底部分隔
-            QFont f = option.font;
-            f.setBold(true);
-            painter->setFont(f);
-            painter->setPen(tokens.colorTextSecondary);
-            painter->drawText(r.adjusted(12, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft, index.data(TitleRole).toString());
-            painter->setPen(QPen(tokens.colorSplit, 1));
-            painter->drawLine(r.left() + 12, r.bottom(), r.right(), r.bottom());
+            drawGroup(*painter, r, index.data(TitleRole).toString());
         }
         else if (kind == 2)
         {
@@ -417,37 +427,21 @@ public:
         else
         {
             const bool selected = option.state & QStyle::State_Selected;
-            const bool hovered = option.state & QStyle::State_MouseOver;
-            if (selected)
-            {
-                painter->setPen(Qt::NoPen);
-                painter->setBrush(tokens.colorPrimaryBg);
-                painter->drawRoundedRect(r.adjusted(4, 2, -4, -2), 6, 6);
-            }
-            else if (hovered)
-            {
-                painter->setPen(Qt::NoPen);
-                painter->setBrush(tokens.colorFillTertiary);
-                painter->drawRoundedRect(r.adjusted(4, 2, -4, -2), 6, 6);
-            }
+            if (selected || (option.state & QStyle::State_MouseOver))
+                painter->fillRect(r, selected ? tokens.colorPrimaryBg : tokens.colorFillTertiary);
+            painter->fillRect(r.left(), r.bottom() + 1 - tokens.lineWidth, r.width(), tokens.lineWidth, tokens.colorSplit);
 
-            const QString title = index.data(TitleRole).toString();
+            const int line = textHeight();
+            const QRect text(r.left() + tokens.padding, r.top() + tokens.paddingSM,
+                             qMax(0, r.width() - 2 * tokens.padding), line);
+            const int flags = Qt::AlignVCenter | Qt::AlignLeading | Qt::TextSingleLine;
+            painter->setPen(selected ? tokens.colorPrimary : tokens.colorText);
+            painter->drawText(text, flags, index.data(TitleRole).toString());
             const QString description = index.data(DescriptionRole).toString();
-            QRect textRect = r.adjusted(16, 0, -12, 0);
-            if (description.isEmpty())
+            if (!description.isEmpty())
             {
-                painter->setPen(selected ? tokens.colorPrimary : tokens.colorText);
-                painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, title);
-            }
-            else
-            {
-                painter->setPen(selected ? tokens.colorPrimary : tokens.colorText);
-                painter->drawText(textRect.adjusted(0, 5, 0, 0), Qt::AlignTop | Qt::AlignLeft, title);
                 painter->setPen(tokens.colorTextSecondary);
-                QFont f = option.font;
-                f.setPointSizeF(f.pointSizeF() - 1.0);
-                painter->setFont(f);
-                painter->drawText(textRect.adjusted(0, 21, 0, 0), Qt::AlignTop | Qt::AlignLeft, description);
+                painter->drawText(text.translated(0, line), flags, description);
             }
         }
         painter->restore();
@@ -466,6 +460,8 @@ AntListy::AntListy(QWidget* parent)
     m_view->setModel(m_model);
     m_view->setItemDelegate(new AntListyItemDelegate(m_view));
     m_view->setFrameShape(QFrame::NoFrame);
+    m_view->setMouseTracking(true);
+    m_view->viewport()->setAutoFillBackground(false);
     m_view->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_view->setVerticalScrollBar(new AntScrollBar(Qt::Vertical, m_view));
@@ -474,6 +470,11 @@ AntListy::AntListy(QWidget* parent)
     layout->addWidget(m_view);
 
     m_stickyChip = new AntListyGroupChip(m_view->viewport());
+    connect(antTheme, &AntTheme::themeChanged, this, [this] {
+        m_view->doItemsLayout();
+        m_view->viewport()->update();
+        syncStickyChip();
+    });
 
     connect(m_view, &QListView::clicked, this, &AntListy::onViewClicked);
     m_model->onOrderChanged = [this]() { Q_EMIT orderChanged(); };
@@ -725,6 +726,12 @@ void AntListy::onScrolled(int value)
     }
 }
 
+void AntListy::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    syncStickyChip();
+}
+
 void AntListy::syncStickyChip()
 {
     if (!m_stickyChip)
@@ -752,8 +759,7 @@ void AntListy::syncStickyChip()
         return;
     }
     m_stickyChip->setText(group);
-    m_stickyChip->adjustSize();
-    m_stickyChip->move(8, 6);
+    m_stickyChip->setGeometry(0, 0, m_view->viewport()->width(), groupHeight());
     m_stickyChip->show();
     m_stickyChip->raise();
 }

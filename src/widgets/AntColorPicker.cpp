@@ -25,18 +25,18 @@
 #include "core/AntTheme.h"
 #include "core/AntThemeRefresh_p.h"
 #include "styles/AntPalette.h"
+#include "styles/AntPopupShadow_p.h"
+#include "styles/AntFieldStyle_p.h"
 
 namespace
 {
-constexpr int kColorPickerPopupShadowMargin = 28;
+constexpr int kColorPickerPopupShadowMargin = AntPopupShadow::Margin;
 constexpr int kColorPickerPopupPanelPadding = 12;
 constexpr int kColorPickerPopupContentWidth = 234;
 constexpr int kColorPickerPopupContentHeight = 248;
-constexpr int kColorPickerPopupShadowWidth = 12;
 constexpr int kColorPickerLiveRefreshIntervalMs = 16;
 constexpr int kColorPickerPopupMotionDistance = 10;
 constexpr int kColorPickerPopupLeaveSettleMs = 180;
-constexpr qreal kColorPickerPopupShadowStrength = 0.30;
 
 QPoint colorPickerGlobalMousePos(const QMouseEvent* event)
 {
@@ -220,7 +220,7 @@ private:
 
         QPainter p(&m_background);
         p.setRenderHint(QPainter::Antialiasing);
-        const QRectF field = rect().adjusted(0.5, 0.5, -0.5, -0.5);
+        const QRectF field = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         p.setPen(Qt::NoPen);
         p.setBrush(QColor::fromHsv(m_hue, 255, 255));
         p.drawRoundedRect(field, 3, 3);
@@ -280,7 +280,7 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
 
-        const QRectF r = rect().adjusted(0.5, 4.5, -0.5, -4.5);
+        const QRectF r = QRectF(rect()).adjusted(0.5, 4.5, -0.5, -4.5);
         QLinearGradient grad(r.left(), 0, r.right(), 0);
         for (int i = 0; i <= 6; ++i)
         {
@@ -307,7 +307,7 @@ protected:
 private:
     void updateFromPos(const QPoint& pos)
     {
-        const QRectF r = rect().adjusted(0.5, 4.5, -0.5, -4.5);
+        const QRectF r = QRectF(rect()).adjusted(0.5, 4.5, -0.5, -4.5);
         const int nextHue = qBound(0, static_cast<int>((pos.x() - r.left()) * 359.0 / r.width()), 359);
         if (nextHue != m_hue)
         {
@@ -346,7 +346,7 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
 
-        const QRectF r = rect().adjusted(0.5, 4.5, -0.5, -4.5);
+        const QRectF r = QRectF(rect()).adjusted(0.5, 4.5, -0.5, -4.5);
         const int cell = 4;
         for (int y = static_cast<int>(r.top()); y < r.bottom(); y += cell)
         {
@@ -426,8 +426,6 @@ public:
         setFocusPolicy(Qt::StrongFocus);
         setProperty("antColorPickerPopupNoNativeShadow", true);
         setProperty("antColorPickerPopupShadowMargin", kColorPickerPopupShadowMargin);
-        setProperty("antColorPickerPopupShadowWidth", kColorPickerPopupShadowWidth);
-        setProperty("antColorPickerPopupShadowStrength", kColorPickerPopupShadowStrength);
         setProperty("antColorPickerPopupMotionEnabled", true);
         setProperty("antColorPickerPopupMotionDistance", kColorPickerPopupMotionDistance);
         setProperty("antColorPickerPopupUsesManualOutsideClose", true);
@@ -473,42 +471,17 @@ private:
     void paintEvent(QPaintEvent* event) override
     {
         Q_UNUSED(event)
-        const auto& token = antTheme->tokens();
-        const QRectF panel = QRectF(rect()).adjusted(kColorPickerPopupShadowMargin + 0.5,
-                                                     kColorPickerPopupShadowMargin + 0.5,
-                                                     -kColorPickerPopupShadowMargin - 0.5,
-                                                     -kColorPickerPopupShadowMargin - 0.5);
+        const int margin = kColorPickerPopupShadowMargin;
+        const QRectF panel = rect().adjusted(margin, margin, -margin, -margin);
         const QPointF arrowCenter(panel.left() + 22.0, panel.top());
-
         QPainter painter(this);
-        painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-        antTheme->drawEffectShadow(&painter,
-                                   panel.toRect(),
-                                   kColorPickerPopupShadowWidth,
-                                   token.borderRadiusLG,
-                                   kColorPickerPopupShadowStrength);
-
+        AntPopupShadow::drawSurface(painter, panel);
         QPainterPath arrow;
         arrow.moveTo(arrowCenter.x() - 7.0, arrowCenter.y());
         arrow.lineTo(arrowCenter.x(), arrowCenter.y() - 7.0);
         arrow.lineTo(arrowCenter.x() + 7.0, arrowCenter.y());
         arrow.closeSubpath();
-
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(token.colorBgElevated);
         painter.drawPath(arrow);
-        painter.drawRoundedRect(panel, token.borderRadiusLG, token.borderRadiusLG);
-
-        QPainterPath border;
-        border.addRoundedRect(panel, token.borderRadiusLG, token.borderRadiusLG);
-        border.addPath(arrow);
-        painter.setPen(QPen(token.colorBorder, 1));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawPath(border);
-
-        painter.setPen(QPen(token.colorBgElevated, 2));
-        painter.drawLine(QPointF(arrowCenter.x() - 6.0, panel.top() + 0.5),
-                         QPointF(arrowCenter.x() + 6.0, panel.top() + 0.5));
     }
 
     AntColorPicker* m_owner = nullptr;
@@ -686,11 +659,11 @@ void ColorPickerPopup::emitColor()
 namespace
 {
 constexpr int TriggerHeight = 32;
-constexpr int SwatchSize = 22;
-constexpr int TriggerPadding = 5;
+constexpr int SwatchSize = 24;
+constexpr int TriggerPadding = 4;
 constexpr int TextGap = 8;
-constexpr int TextRightPadding = 11;
-constexpr qreal TriggerBorderInset = 1.5;
+constexpr int TextRightPadding = 8;
+constexpr qreal TriggerBorderInset = 0.5;
 }
 
 AntColorPicker::AntColorPicker(QWidget* parent)
@@ -862,13 +835,13 @@ void AntColorPicker::paintEvent(QPaintEvent* /*event*/)
     const bool enabled = isEnabled();
     const TriggerLayoutCache& layout = cachedTriggerLayout();
 
-    QColor border = enabled ? token.colorBorder : token.colorBorderSecondary;
-    if (enabled && (m_hovered || hasFocus()))
+    QColor border = enabled ? token.colorBorder : token.colorBorderDisabled;
+    if (enabled && (m_hovered || hasFocus() || m_open))
     {
-        border = m_hovered ? token.colorPrimaryHover : token.colorPrimary;
+        border = hasFocus() || m_open ? token.colorPrimary : token.colorPrimaryHover;
     }
 
-    QColor background = enabled ? token.colorBgContainer : token.colorBgContainerDisabled;
+    QColor background = enabled ? token.colorBgElevated : token.colorBgContainerDisabled;
 
     QPainter painter(this);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
@@ -878,14 +851,14 @@ void AntColorPicker::paintEvent(QPaintEvent* /*event*/)
     painter.drawRoundedRect(layout.frameRect, token.borderRadius, token.borderRadius);
 
     const QRect block = layout.colorBlockRect;
-    QColor color = m_currentColor;
-    if (!enabled)
-    {
-        color.setAlpha(120);
-    }
+    const QColor color = m_currentColor;
 
-    painter.setPen(QPen(AntPalette::alpha(token.colorText, 0.06), 1));
+    // The translucent inset border overlays the swatch, not the trigger surface.
+    painter.setPen(Qt::NoPen);
     painter.setBrush(color);
+    painter.drawRoundedRect(QRectF(block), token.borderRadiusSM, token.borderRadiusSM);
+    painter.setPen(QPen(AntPalette::alpha(token.colorText, 0.06), 1));
+    painter.setBrush(Qt::NoBrush);
     painter.drawRoundedRect(QRectF(block).adjusted(0.5, 0.5, -0.5, -0.5), token.borderRadiusSM, token.borderRadiusSM);
 
     if (m_showText)
@@ -893,8 +866,8 @@ void AntColorPicker::paintEvent(QPaintEvent* /*event*/)
         QFont f = painter.font();
         f.setPixelSize(token.fontSize);
         painter.setFont(f);
-        painter.setPen(enabled ? token.colorText : token.colorTextDisabled);
-        painter.drawText(layout.textRect, Qt::AlignLeft | Qt::AlignVCenter, layout.displayText);
+        painter.setPen(enabled ? token.colorText : AntFieldStyle::mutedText());
+        painter.drawText(QRectF(layout.textRect), Qt::AlignLeft | Qt::AlignVCenter, layout.displayText);
     }
 }
 
@@ -969,7 +942,7 @@ bool AntColorPicker::eventFilter(QObject* watched, QEvent* event)
     {
         const QPoint globalPos = colorPickerGlobalMousePos(static_cast<QMouseEvent*>(event));
         const bool insideTrigger = rect().contains(mapFromGlobal(globalPos));
-        const bool insidePopup = m_popup->rect().contains(m_popup->mapFromGlobal(globalPos));
+        const bool insidePopup = AntPopupShadow::panelRect(m_popup->geometry()).contains(globalPos);
         if (!insideTrigger && !insidePopup)
         {
             setOpen(false);
@@ -1010,16 +983,12 @@ void AntColorPicker::updatePopupGeometry()
         available = screen->availableGeometry();
     }
 
-    if (globalPos.x() + m_popup->width() > available.right())
+    if (globalPos.y() + m_popup->height() - kColorPickerPopupShadowMargin > available.bottom() + 1)
     {
-        globalPos.setX(qMax(available.left() + 8, available.right() - m_popup->width() - 8));
-    }
-    if (globalPos.y() + m_popup->height() > available.bottom())
-    {
-        globalPos.setY(mapToGlobal(QPoint(-kColorPickerPopupShadowMargin,
-                                          -m_popup->height() + kColorPickerPopupShadowMargin - 4)).y());
+        globalPos.setY(mapToGlobal(QPoint(0, -m_popup->height() + kColorPickerPopupShadowMargin - 4)).y());
         m_popupOpensAbove = true;
     }
+    globalPos = AntPopupShadow::fitToScreen(QRect(globalPos, m_popup->size()), available, 0).topLeft();
     m_popup->setProperty("antColorPickerPopupMotionPlacement",
                          m_popupOpensAbove ? QStringLiteral("top") : QStringLiteral("bottom"));
     m_popup->move(globalPos);

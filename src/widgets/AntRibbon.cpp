@@ -21,6 +21,7 @@
 #include "AntScrollBar.h"
 #include "AntToolTip.h"
 #include "core/AntTheme.h"
+#include "styles/AntPopupShadow_p.h"
 
 namespace
 {
@@ -36,6 +37,37 @@ constexpr int kLargeButtonHeight = 92;
 constexpr int kSmallButtonHeight = 34;
 constexpr int kSmallColumnWidth = 156;
 constexpr int kButtonRadius = 6;
+
+class RibbonPopup final : public QFrame
+{
+public:
+    explicit RibbonPopup(QWidget* parent)
+        : QFrame(parent, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
+    {
+        setAttribute(Qt::WA_TranslucentBackground);
+        // The top edge is flush with the tabs. Keep the tab strip clickable.
+        constexpr int margin = AntPopupShadow::Margin;
+        setContentsMargins(margin, 0, margin, margin);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        AntPopupShadow::drawForPanel(painter, contentsRect());
+        painter.fillRect(contentsRect(), antTheme->tokens().colorBgContainer);
+    }
+
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        if (rect().contains(event->pos()) && !contentsRect().contains(event->pos()))
+        {
+            close();
+            return;
+        }
+        QFrame::mousePressEvent(event);
+    }
+};
 
 QString cleanActionText(QString text)
 {
@@ -672,7 +704,7 @@ AntRibbon::AntRibbon(QWidget* parent)
     m_scrollArea->setHorizontalScrollBar(new AntScrollBar(Qt::Horizontal));
     m_scrollArea->setWidget(m_stack);
 
-    m_popup = new QFrame(this, Qt::Popup);
+    m_popup = new RibbonPopup(this);
     m_popup->setObjectName(QStringLiteral("AntRibbonPopup"));
     m_popup->setAttribute(Qt::WA_Hover, true);
     m_popup->installEventFilter(this);
@@ -1325,9 +1357,8 @@ void AntRibbon::showCurrentPagePopup()
     m_scrollArea->setVisible(true);
     updateStackSize();
 
-    const int popupHeight = ContentHeight;
-    m_popup->resize(width(), popupHeight);
-    m_popup->move(mapToGlobal(QPoint(0, TabBarHeight)));
+    const QRect panel(mapToGlobal(QPoint(0, TabBarHeight)), QSize(width(), ContentHeight));
+    m_popup->setGeometry(panel.marginsAdded(m_popup->contentsMargins()));
     m_popup->show();
     m_popup->raise();
 }
@@ -1391,6 +1422,6 @@ void AntRibbon::syncTheme()
         QPalette popupPal = m_popup->palette();
         popupPal.setColor(QPalette::Window, token.colorBgContainer);
         m_popup->setPalette(popupPal);
-        m_popup->setAutoFillBackground(true);
+        m_popup->update();
     }
 }

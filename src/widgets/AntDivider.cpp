@@ -124,7 +124,7 @@ QSize AntDivider::sizeHint() const
     const int textHeight = m_text.isEmpty() ? 0 : lineHeight;
     const int height = m_text.isEmpty()
         ? margin * 2 + token.lineWidth
-        : margin + std::max(textHeight, token.lineWidth);
+        : margin * 2 + std::max(textHeight, token.lineWidth);
     return QSize(160, std::max(1, height));
 }
 
@@ -143,7 +143,7 @@ const AntDivider::PaintCache& AntDivider::paintCache(const QRect& rect) const
     const auto& token = antTheme->tokens();
     const QFont currentFont = font();
     const QColor lineColor = token.colorSplit;
-    const QColor textColor = token.colorText;
+    const QColor textColor = m_plain && m_size == Ant::Size::Small ? token.colorTextSecondary : token.colorText;
     const Ant::ThemeMode mode = antTheme->themeMode();
 
     if (m_paintCache.valid &&
@@ -193,19 +193,19 @@ const AntDivider::PaintCache& AntDivider::paintCache(const QRect& rect) const
     {
         penStyle = Qt::DotLine;
     }
-    m_paintCache.linePen = QPen(lineColor, token.lineWidth, penStyle);
+    m_paintCache.linePen = QPen(lineColor, token.lineWidth, penStyle, Qt::FlatCap);
 
     if (m_paintCache.horizontal)
     {
         const int y = rect.height() / 2;
         if (!m_paintCache.hasTitle)
         {
-            m_paintCache.firstLine = QLineF(rect.left(), y, rect.right(), y);
+            m_paintCache.firstLine = QLineF(rect.left(), y, rect.right() + 1, y);
         }
         else
         {
             QFont titleFont = currentFont;
-            titleFont.setPixelSize(m_plain ? token.fontSize : token.fontSizeLG);
+            titleFont.setPixelSize(textFontSize());
             titleFont.setWeight(m_plain ? QFont::Normal : QFont::Medium);
             const QFontMetrics fm(titleFont);
             m_paintCache.titleFont = titleFont;
@@ -222,12 +222,12 @@ const AntDivider::PaintCache& AntDivider::paintCache(const QRect& rect) const
             {
                 blockX = rect.right() - qRound(rect.width() * 0.05) - totalTextWidth;
             }
-            blockX = qBound(rect.left(), blockX, rect.right() - totalTextWidth);
+            blockX = qBound(rect.left(), blockX, qMax(rect.left(), rect.right() + 1 - totalTextWidth));
 
             m_paintCache.firstLine = QLineF(rect.left(), y, blockX, y);
-            m_paintCache.secondLine = QLineF(blockX + totalTextWidth, y, rect.right(), y);
+            m_paintCache.secondLine = QLineF(blockX + totalTextWidth, y, rect.right() + 1, y);
             m_paintCache.textRect = QRect(blockX + m_paintCache.textPadding,
-                                          y - fm.height() / 2 - 1,
+                                          y - fm.height() / 2,
                                           m_paintCache.textWidth,
                                           fm.height());
         }
@@ -271,6 +271,8 @@ int AntDivider::horizontalMargin() const
 
 int AntDivider::textFontSize() const
 {
+    if (m_plain && m_size == Ant::Size::Small)
+        return antTheme->tokens().fontSizeSM;
     return m_plain ? antTheme->tokens().fontSize : antTheme->tokens().fontSizeLG;
 }
 

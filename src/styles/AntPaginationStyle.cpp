@@ -6,6 +6,7 @@
 #include <QStyleOption>
 
 #include "styles/AntIconPainter.h"
+#include "styles/AntIconSvgRenderer.h"
 #include "widgets/AntPagination.h"
 
 AntPaginationStyle::AntPaginationStyle(QStyle* style)
@@ -82,20 +83,22 @@ void AntPaginationStyle::drawPagination(const QStyleOption* option, QPainter* pa
             && quickJumper->geometry() == item.rect;
         if (item.kind != AntPagination::ItemKind::Text)
         {
-            AntStyleBase::drawCrispRoundedRect(painter, item.rect,
-                QPen((item.active || (quickJumperOwnsItem && quickJumper->hasFocus())) ? token.colorPrimary : token.colorBorder,
-                    token.lineWidth),
-                pagination->itemBackgroundColor(item, hovered),
-                token.borderRadius, token.borderRadius);
+            QColor border = Qt::transparent;
+            if (item.active && item.enabled)
+                border = hovered ? token.colorPrimaryHover : token.colorPrimary;
+            else if (item.kind == AntPagination::ItemKind::QuickJumper || item.kind == AntPagination::ItemKind::SizeChanger)
+                border = hovered || (quickJumperOwnsItem && quickJumper->hasFocus()) ? token.colorPrimary : token.colorBorder;
+            AntStyleBase::drawCrispRoundedRect(painter, item.rect, QPen(border, token.lineWidth),
+                pagination->itemBackgroundColor(item, hovered), token.borderRadius, token.borderRadius);
         }
         if (quickJumperOwnsItem)
         {
             continue;
         }
         const QColor itemColor = pagination->itemTextColor(item, hovered);
-        const qreal side = qMin(item.rect.width(), item.rect.height()) * 0.44;
-        const QRectF iconRect(item.rect.center().x() - side / 2.0,
-                              item.rect.center().y() - side / 2.0,
+        const qreal side = token.fontSizeSM;
+        const QRectF iconRect(QRectF(item.rect).center().x() - side / 2.0,
+                              QRectF(item.rect).center().y() - side / 2.0,
                               side,
                               side);
         bool drewIcon = false;
@@ -109,7 +112,11 @@ void AntPaginationStyle::drawPagination(const QStyleOption* option, QPainter* pa
             break;
         case AntPagination::ItemKind::JumpPrev:
         case AntPagination::ItemKind::JumpNext:
-            AntIconPainter::drawEllipsis(*painter, iconRect, itemColor);
+            if (!hovered || !item.enabled || !AntIconSvgRenderer::drawIcon(*painter,
+                    item.kind == AntPagination::ItemKind::JumpPrev ? QStringLiteral("DoubleLeftOutlined")
+                                                                  : QStringLiteral("DoubleRightOutlined"),
+                    iconRect, itemColor))
+                AntIconPainter::drawEllipsis(*painter, iconRect, itemColor);
             drewIcon = true;
             break;
         default:
@@ -117,6 +124,10 @@ void AntPaginationStyle::drawPagination(const QStyleOption* option, QPainter* pa
         }
         if (!drewIcon)
         {
+            QFont itemFont = f;
+            if (item.active)
+                itemFont.setWeight(QFont::DemiBold);
+            painter->setFont(itemFont);
             painter->setPen(itemColor);
             painter->drawText(item.rect, Qt::AlignCenter | Qt::TextSingleLine, item.text);
         }

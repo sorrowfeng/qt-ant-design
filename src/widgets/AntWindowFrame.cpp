@@ -386,7 +386,7 @@ protected:
             }
 
             QColor shadow = shadowBase;
-            shadow.setAlphaF(opacity);
+            shadow.setAlphaF(shadowBase.alphaF() * opacity);
 
             const qreal radiusGrowth = static_cast<qreal>(distance) * 0.55;
             QPainterPath outerPath;
@@ -533,7 +533,7 @@ void applyNativeFrame(QWidget* widget, const NativeFrameOptions& options)
     }
 
     const auto& token = antTheme->tokens();
-    if (options.translucentBackground)
+    if (options.translucentBackground && !(widget->windowType() == Qt::Dialog && antTheme->isDarkMode()))
     {
         const COLORREF borderColor = RGB(token.colorBorder.red(), token.colorBorder.green(), token.colorBorder.blue());
         setWindowAttribute(hwnd, kDwmBorderColor, &borderColor, sizeof(borderColor));

@@ -1,5 +1,6 @@
 #include "AntSteps.h"
 
+#include <QFontMetrics>
 #include <QMouseEvent>
 #include <QPainter>
 
@@ -154,12 +155,19 @@ QSize AntSteps::sizeHint() const
     {
         return QSize(420, qMax(120, m_steps.size() * 92));
     }
-    return QSize(qMax(320, m_steps.size() * 220), 120);
+    int height = m.iconSize;
+    if (m_labelPlacement == Ant::StepLabelPlacement::Vertical || m_stepType != Ant::StepType::Default)
+        height = 120;
+    else
+        for (const auto& step : m_steps)
+            if (!step.description.isEmpty())
+                height = m.iconSize + qRound(m.descFontSize * antTheme->tokens().lineHeight);
+    return QSize(qMax(320, int(m_steps.size()) * 220), height);
 }
 
 QSize AntSteps::minimumSizeHint() const
 {
-    return QSize(220, 96);
+    return QSize(220, qMin(96, sizeHint().height()));
 }
 
 void AntSteps::paintEvent(QPaintEvent* event)
@@ -228,7 +236,7 @@ AntSteps::Metrics AntSteps::metrics() const
         m.iconSize = 8; // 小圆点
     }
     m.titleGap = token.marginXS;
-    m.tailThickness = 2;
+    m.tailThickness = token.lineWidth;
     m.itemGap = token.marginLG;
     m.titleFontSize = token.fontSizeLG;
     m.descFontSize = token.fontSize;
@@ -261,14 +269,47 @@ QVector<AntSteps::LayoutItem> AntSteps::layoutItems() const
 
     if (m_direction == Ant::Orientation::Horizontal)
     {
-        const int itemWidth = qMax(160, width() / m_steps.size());
+        // Horizontal labels have different intrinsic widths. Share the remaining
+        // length between the connectors, with no trailing gap after the last label.
+        const int count = m_steps.size();
+        const auto m = metrics();
+        QFont titleFont = font();
+        titleFont.setPixelSize(m.titleFontSize);
+        const QFontMetrics metrics(titleFont);
+        QFont descriptionFont = font();
+        descriptionFont.setPixelSize(m.descFontSize);
+        const QFontMetrics descriptionMetrics(descriptionFont);
+        QVector<int> widths;
+        const int inset = m.tailThickness + 1;
+        int remaining = width() - inset;
+        for (const auto& step : m_steps)
+        {
+            int label = metrics.horizontalAdvance(step.title);
+            if (!step.subTitle.isEmpty())
+                label += m.titleGap + descriptionMetrics.horizontalAdvance(step.subTitle);
+            const int w = m.iconSize + m.titleGap + qMax(label, descriptionMetrics.horizontalAdvance(step.description));
+            widths.append(w);
+            remaining -= w;
+
+        }
+        const bool fitLabels = remaining >= 0 && m_labelPlacement == Ant::StepLabelPlacement::Horizontal
+            && m_stepType == Ant::StepType::Default && count > 1;
+        int left = inset;
         for (int i = 0; i < m_steps.size(); ++i)
         {
             LayoutItem item;
-            item.itemRect = QRect(i * itemWidth, 0, itemWidth, height());
+            int itemWidth = (width() - left) / (count - i);
+            if (fitLabels)
+            {
+                const int gap = i < count - 1 ? remaining / (count - 1 - i) : 0;
+                itemWidth = widths.at(i) + gap;
+                remaining -= gap;
+            }
+            item.itemRect = QRect(left, 0, itemWidth, height());
             item.iconRect = iconRect(item.itemRect);
             item.textRect = textRect(item.itemRect);
             items.push_back(item);
+            left += itemWidth;
         }
     }
     else
@@ -305,7 +346,8 @@ QRect AntSteps::iconRect(const QRect& itemRect) const
             const int iconX = itemRect.left() + (itemRect.width() - m.iconSize) / 2;
             return QRect(iconX, 8, m.iconSize, m.iconSize);
         }
-        return QRect(itemRect.left() + leftInset, 8, m.iconSize, m.iconSize);
+        const int top = m_stepType == Ant::StepType::Default ? 0 : qBound(0, (itemRect.height() - m.iconSize) / 2, 8);
+        return QRect(itemRect.left(), top, m.iconSize, m.iconSize);
     }
     return QRect(itemRect.left() + leftInset, itemRect.top() + 8, m.iconSize, m.iconSize);
 }

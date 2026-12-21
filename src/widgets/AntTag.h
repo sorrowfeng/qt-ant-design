@@ -19,6 +19,8 @@ class QT_ANT_DESIGN_EXPORT AntTag : public QWidget
     Q_PROPERTY(QString text READ text WRITE setText NOTIFY textChanged)
     Q_PROPERTY(QString color READ color WRITE setColor NOTIFY colorChanged)
     Q_PROPERTY(QString iconText READ iconText WRITE setIconText NOTIFY iconTextChanged)
+    Q_PROPERTY(QString iconName READ iconName WRITE setIconName NOTIFY iconNameChanged)
+    Q_PROPERTY(bool strong READ isStrong WRITE setStrong NOTIFY strongChanged)
     Q_PROPERTY(bool closable READ isClosable WRITE setClosable NOTIFY closableChanged)
     Q_PROPERTY(bool checkable READ isCheckable WRITE setCheckable NOTIFY checkableChanged)
     Q_PROPERTY(bool checked READ isChecked WRITE setChecked NOTIFY checkedChanged)
@@ -36,6 +38,10 @@ public:
 
     QString iconText() const;
     void setIconText(const QString& iconText);
+    QString iconName() const { return m_iconName; }
+    void setIconName(const QString& name);
+    bool isStrong() const { return m_strong; }
+    void setStrong(bool strong);
 
     bool isClosable() const;
     void setClosable(bool closable);
@@ -56,6 +62,8 @@ Q_SIGNALS:
     void textChanged(const QString& text);
     void colorChanged(const QString& color);
     void iconTextChanged(const QString& iconText);
+    void iconNameChanged(const QString& name);
+    void strongChanged(bool strong);
     void closableChanged(bool closable);
     void checkableChanged(bool checkable);
     void checkedChanged(bool checked);
@@ -93,6 +101,8 @@ private:
     QString m_text;
     QString m_color;
     QString m_iconText;
+    QString m_iconName;
+    bool m_strong = false;
     bool m_closable = false;
     bool m_checkable = false;
     bool m_checked = false;

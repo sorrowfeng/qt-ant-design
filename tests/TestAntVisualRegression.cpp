@@ -1,4 +1,5 @@
 #include <QColor>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
@@ -13,6 +14,7 @@
 #include <memory>
 
 #include "core/AntTheme.h"
+#include "styles/AntPopupShadow_p.h"
 #include "widgets/AntAlert.h"
 #include "widgets/AntBadge.h"
 #include "widgets/AntButton.h"
@@ -20,8 +22,11 @@
 #include "widgets/AntCard.h"
 #include "widgets/AntCheckBox.h"
 #include "widgets/AntColorPicker.h"
+#include "widgets/AntDatePicker.h"
 #include "widgets/AntDescriptions.h"
+#include "widgets/AntDialog.h"
 #include "widgets/AntDrawer.h"
+#include "widgets/AntDropdown.h"
 #include "widgets/AntInputNumber.h"
 #include "widgets/AntLayout.h"
 #include "widgets/AntList.h"
@@ -62,6 +67,9 @@ private slots:
     void modalShadowFadesBeforeDialogEdge();
     void popconfirmArrowSurfaceHasNoInternalSeam();
     void popupEffectShadowPaintsOutsidePanel();
+    void dropdownShadowMatchesDatePicker();
+    void largePopupShadowKeepsEdgeProfile();
+    void darkPopupEdges();
     void dataDisplayBordersAndSeparatorsStayVisible();
     void showcaseModalPreviewKeepsContentReadable();
     void navigationAndLayoutStructureStayVisible();
@@ -524,18 +532,11 @@ void TestAntVisualRegression::colorPickerTriggerBordersStayInsideFrame()
     const auto& token = antTheme->tokens();
 
     AntColorPicker normal(QColor(QStringLiteral("#1677ff")));
-    const QImage normalImage = renderWidget(&normal, QSize(32, 32));
-    QCOMPARE(countNearColorOnOuterEdge(normalImage, token.colorBorder, 30), 0);
-    const QRect normalBorderBounds = nearColorBounds(normalImage, token.colorBorder, 30);
-    QVERIFY2(!normalBorderBounds.isNull(), "normal ColorPicker border should render visible gray pixels");
-    QVERIFY2(normalBorderBounds.left() >= 1 && normalBorderBounds.top() >= 1 &&
-                 normalBorderBounds.right() <= normalImage.width() - 2 &&
-                 normalBorderBounds.bottom() <= normalImage.height() - 2,
-             qPrintable(QStringLiteral("normal ColorPicker border bounds: %1,%2 %3x%4")
-                            .arg(normalBorderBounds.x())
-                            .arg(normalBorderBounds.y())
-                            .arg(normalBorderBounds.width())
-                            .arg(normalBorderBounds.height())));
+    // A shown top-level trigger can take focus automatically on the offscreen platform.
+    normal.resize(32, 32);
+    const QImage normalImage = renderCurrentWidget(&normal);
+    QVERIFY(countNearColorOnOuterEdge(normalImage, token.colorBorder, 30) >= 64);
+    QCOMPARE(nearColorBounds(normalImage, token.colorBorder, 30), normalImage.rect());
 
     AntColorPicker focused(QColor(QStringLiteral("#1677ff")));
     focused.resize(32, 32);
@@ -547,17 +548,8 @@ void TestAntVisualRegression::colorPickerTriggerBordersStayInsideFrame()
     QCoreApplication::processEvents();
 
     const QImage focusedImage = renderCurrentWidget(&focused);
-    QCOMPARE(countNearColorOnOuterEdge(focusedImage, token.colorPrimary, 30), 0);
-    const QRect focusedBorderBounds = nearColorBounds(focusedImage, token.colorPrimary, 30);
-    QVERIFY2(!focusedBorderBounds.isNull(), "focused ColorPicker border should render visible primary pixels");
-    QVERIFY2(focusedBorderBounds.left() >= 1 && focusedBorderBounds.top() >= 1 &&
-                 focusedBorderBounds.right() <= focusedImage.width() - 2 &&
-                 focusedBorderBounds.bottom() <= focusedImage.height() - 2,
-             qPrintable(QStringLiteral("focused ColorPicker border bounds: %1,%2 %3x%4")
-                            .arg(focusedBorderBounds.x())
-                            .arg(focusedBorderBounds.y())
-                            .arg(focusedBorderBounds.width())
-                            .arg(focusedBorderBounds.height())));
+    QVERIFY(countNearColorOnOuterEdge(focusedImage, token.colorPrimary, 30) >= 64);
+    QCOMPARE(nearColorBounds(focusedImage, token.colorPrimary, 30), focusedImage.rect());
     focused.hide();
 }
 
@@ -645,7 +637,7 @@ void TestAntVisualRegression::resultStatusIconKeepsTransparentBackground()
     result.setStatus(Ant::ResultStatus::Success);
     result.setSubTitle(QStringLiteral("The status icon should not paint an opaque tile."));
     const QImage image = renderWidget(&result, QSize(320, 220));
-    const QRect iconRect((image.width() - 72) / 2, 32, 72, 72);
+    const QRect iconRect((image.width() - 72) / 2, 48, 72, 72);
     const int cornerSize = 12;
     const int whitePixels =
         countNearColor(image, QRect(iconRect.topLeft(), QSize(cornerSize, cornerSize)), QColor(255, 255, 255), 24) +
@@ -689,10 +681,10 @@ void TestAntVisualRegression::feedbackPopupShadowsStaySubtle()
                                 .arg(maxExpected)));
     };
 
-    assertMessageShadow(Ant::ThemeMode::Default, 30);
-    assertNotificationShadow(Ant::ThemeMode::Default, 36);
-    assertMessageShadow(Ant::ThemeMode::Dark, 44);
-    assertNotificationShadow(Ant::ThemeMode::Dark, 50);
+    assertMessageShadow(Ant::ThemeMode::Default, 34);
+    assertNotificationShadow(Ant::ThemeMode::Default, 34);
+    assertMessageShadow(Ant::ThemeMode::Dark, 7);
+    assertNotificationShadow(Ant::ThemeMode::Dark, 7);
 }
 
 void TestAntVisualRegression::modalShadowFadesBeforeDialogEdge()
@@ -849,6 +841,8 @@ void TestAntVisualRegression::popupEffectShadowPaintsOutsidePanel()
         const int farAlpha = maxAlphaInStrip(image, QRect(sampleBand.left() + 18, sampleBand.top(), 3, sampleBand.height()));
 
         const int sidePeakAlpha = qMax(nearAlpha, qMax(midAlpha, farAlpha));
+        if (mode == Ant::ThemeMode::Dark)
+            QVERIFY2(sidePeakAlpha <= 5, "dark shadow layers must retain the theme's low opacity");
         QVERIFY2(sidePeakAlpha > 0,
                  qPrintable(QStringLiteral("popup shadow side alpha should be visible: %1/%2/%3")
                                 .arg(nearAlpha)
@@ -918,6 +912,132 @@ void TestAntVisualRegression::popupEffectShadowPaintsOutsidePanel()
     assertSoftFeather(Ant::ThemeMode::Dark);
 }
 
+void TestAntVisualRegression::dropdownShadowMatchesDatePicker()
+{
+    ThemeModeGuard guard;
+    for (auto mode : {Ant::ThemeMode::Default, Ant::ThemeMode::Dark})
+    {
+        antTheme->setThemeMode(mode);
+        QWidget host;
+        host.resize(420, 250);
+        AntDatePicker date(&host);
+        date.setGeometry(50, 30, 180, 32);
+        AntButton target(&host);
+        target.setGeometry(245, 30, 120, 32);
+        AntDropdown dropdown(&host);
+        dropdown.setTrigger(Ant::DropdownTrigger::Click);
+        dropdown.setTarget(&target);
+        for (int i = 0; i < 5; ++i)
+            dropdown.addItem(QString::number(i), QStringLiteral("Option %1").arg(i));
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+        date.setOpen(true);
+        auto* calendar = date.findChild<QFrame*>();
+        QTRY_VERIFY(calendar && calendar->isVisible());
+        const QImage reference = renderCurrentWidget(calendar);
+        date.setOpen(false);
+        dropdown.setOpen(true);
+        QTRY_VERIFY(dropdown.menu()->isVisible());
+        const QImage actual = renderCurrentWidget(dropdown.menu()->window());
+        dropdown.setOpen(false);
+
+        // Compare straight edges, independent of the different panel sizes.
+        constexpr int margin = 32;
+        QVERIFY(reference.width() > 2 * margin && reference.height() > 2 * margin);
+        QVERIFY(actual.width() > 2 * margin && actual.height() > 2 * margin);
+        QCOMPARE(reference.pixelColor(reference.width() / 2, reference.height() - margin).alpha(),
+                 mode == Ant::ThemeMode::Dark ? 7 : 34);
+        for (int i = 0; i < margin; ++i)
+        {
+            QCOMPARE(actual.pixelColor(actual.width() / 2, actual.height() - margin + i),
+                     reference.pixelColor(reference.width() / 2, reference.height() - margin + i));
+            QCOMPARE(actual.pixelColor(i, actual.height() / 2),
+                     reference.pixelColor(i, reference.height() / 2));
+            QCOMPARE(actual.pixelColor(actual.width() - 1 - i, actual.height() / 2),
+                     reference.pixelColor(reference.width() - 1 - i, reference.height() / 2));
+        }
+        // The calendar reserves only 12 pixels next to the trigger.
+        constexpr int topMargin = 12;
+        for (int i = 0; i < topMargin; ++i)
+        {
+            QCOMPARE(actual.pixelColor(actual.width() / 2, margin - topMargin + i),
+                     reference.pixelColor(reference.width() / 2, i));
+        }
+    }
+}
+
+void TestAntVisualRegression::largePopupShadowKeepsEdgeProfile()
+{
+    ThemeModeGuard guard;
+    antTheme->setThemeMode(Ant::ThemeMode::Default);
+    auto shadow = [](const QSize& size) {
+        QImage image(size, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        AntPopupShadow::drawForPanel(painter, AntPopupShadow::panelRect(image.rect()));
+        painter.end();
+        return image;
+    };
+    const QImage reference = shadow(QSize(352, 396));
+    for (const QSize size : {QSize(800, 396), QSize(352, 900), QSize(800, 900)})
+    {
+        const QImage image = shadow(size);
+        for (int i = 0; i < 32; ++i)
+        {
+            QCOMPARE(image.pixel(i, image.height() / 2), reference.pixel(i, reference.height() / 2));
+            QCOMPARE(image.pixel(image.width() / 2, image.height() - 1 - i),
+                     reference.pixel(reference.width() / 2, reference.height() - 1 - i));
+            QCOMPARE(image.pixel(i, i), reference.pixel(i, i));
+        }
+    }
+}
+
+void TestAntVisualRegression::darkPopupEdges()
+{
+    ThemeModeGuard guard;
+    antTheme->setThemeMode(Ant::ThemeMode::Default);
+    AntDialog dialog;
+    dialog.resize(368, 240);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    antTheme->setThemeMode(Ant::ThemeMode::Dark);
+    const auto& token = antTheme->tokens();
+    const QImage frame = renderCurrentWidget(&dialog);
+    // Transparent strips let a light window behind the dialog show through.
+    const QRect r = frame.rect();
+    for (const auto& point : {QPoint(r.center().x(), r.top()), QPoint(r.center().x(), r.bottom()),
+                              QPoint(r.left(), r.center().y()), QPoint(r.right(), r.center().y())})
+        QCOMPARE(frame.pixelColor(point), token.colorBgContainer);
+    if (dialog.usesRoundedCorners())
+        QCOMPARE(frame.pixelColor(0, 0).alpha(), 0);
+
+    AntDropdown dropdown(&dialog);
+    dropdown.setTrigger(Ant::DropdownTrigger::Click);
+    dropdown.setTarget(dialog.contentWidget());
+    dropdown.addItem("first", "First");
+    dropdown.addItem("second", "Second");
+    dropdown.setOpen(true);
+    auto* menu = dropdown.menu();
+    QTRY_VERIFY(menu->isVisible());
+    const QImage popup = renderCurrentWidget(menu->window());
+    const QRect panel = menu->geometry().adjusted(-4, -4, 4, 4);
+    // The padding, menu and outermost pixels should form one elevated surface.
+    const int x = panel.center().x();
+    QCOMPARE(popup.pixelColor(x, panel.top()), token.colorBgElevated);
+    QCOMPARE(popup.pixelColor(x, panel.bottom()), token.colorBgElevated);
+    QCOMPARE(popup.pixelColor(menu->geometry().topLeft()), token.colorBgElevated);
+    QCOMPARE(popup.pixelColor(panel.left(), panel.center().y()), token.colorBgElevated);
+    QCOMPARE(popup.pixelColor(panel.right(), panel.center().y()), token.colorBgElevated);
+    QVERIFY(popup.pixelColor(x, panel.top() - 1).alpha() <= 8);
+    QVERIFY(popup.pixelColor(x, panel.bottom() + 1).alpha() <= 8);
+    // Dock and list context menus explicitly enable the dark menu theme.
+    menu->setMenuTheme(Ant::MenuTheme::Dark);
+    const QImage darkMenu = renderCurrentWidget(menu->window());
+    QCOMPARE(darkMenu.pixelColor(menu->geometry().topLeft()), token.colorBgElevated);
+    dropdown.setOpen(false);
+}
+
 void TestAntVisualRegression::dataDisplayBordersAndSeparatorsStayVisible()
 {
     ThemeModeGuard guard;
@@ -968,6 +1088,7 @@ void TestAntVisualRegression::dataDisplayBordersAndSeparatorsStayVisible()
     normalRow.data.insert(QStringLiteral("role"), QStringLiteral("Engineer"));
 
     AntTable table;
+    table.setBordered(true);
     table.setRowSelection(Ant::TableSelectionMode::Checkbox);
     table.setPageSize(4);
     table.setColumns({nameColumn, roleColumn});
@@ -993,7 +1114,7 @@ void TestAntVisualRegression::dataDisplayBordersAndSeparatorsStayVisible()
     const auto& darkToken = antTheme->tokens();
     AntCalendar calendar;
     const QImage calendarImage = renderWidget(&calendar, QSize(460, 340));
-    assertNearColorPixels(calendarImage, darkToken.colorBgElevated, 80000, "dark calendar elevated surface", 16);
+    assertNearColorPixels(calendarImage, darkToken.colorBgContainer, 80000, "dark calendar container surface", 5);
     const int staleLightCalendarPixels = countNearColor(calendarImage, QColor(QStringLiteral("#bfbfbf")), 18);
     QVERIFY2(staleLightCalendarPixels < 1200,
              qPrintable(QStringLiteral("dark calendar should not keep stale light viewport pixels: %1")
@@ -1054,7 +1175,10 @@ void TestAntVisualRegression::navigationAndLayoutStructureStayVisible()
     const QImage menuImage = renderWidget(&menu, QSize(260, 160));
     assertNearColorPixels(menuImage, token.colorBgContainer, 26000, "menu container surface", 12);
     assertNearColorPixels(menuImage, token.colorPrimaryBg, 3500, "menu selected item fill", 18);
-    assertNearColorPixels(menuImage, token.colorPrimary, 120, "menu selected item text and icon");
+    // In the second 40px row, the 14px icon and the normal-weight label
+    // must each be primary. A solid underline must not mask missing glyphs.
+    QVERIFY(countNearColor(menuImage, QRect(20, 61, 14, 14), token.colorPrimary, 42) > 16);
+    QVERIFY(countNearColor(menuImage, QRect(44, 57, 80, 22), token.colorPrimary, 42) > 55);
     assertNearColorPixels(menuImage, token.colorSplit, 120, "menu divider", 18);
 
     AntPagination pagination;
@@ -1065,7 +1189,14 @@ void TestAntVisualRegression::navigationAndLayoutStructureStayVisible()
     pagination.setShowQuickJumper(true);
     const QImage paginationImage = renderWidget(&pagination, QSize(640, 48));
     assertNearColorPixels(paginationImage, token.colorBgContainer, 7000, "pagination item surfaces", 12);
-    assertNearColorPixels(paginationImage, token.colorBorder, 1200, "pagination item borders", 18);
+    assertNearColorPixels(paginationImage, token.colorBorder, 200, "pagination input borders", 18);
+    // Default AntD 6 page numbers and arrows have a transparent border.
+    AntPagination pages;
+    pages.setTotal(50);
+    pages.setCurrent(2);
+    const QImage pageImage = renderWidget(&pages, pages.sizeHint());
+    QCOMPARE(pageImage.pixelColor(40, 16).rgb(), token.colorBgContainer.rgb());
+    QCOMPARE(pageImage.pixelColor(80, 16).rgb(), token.colorPrimary.rgb());
     assertNearColorPixels(paginationImage, token.colorPrimary, 80, "pagination active page");
     assertNearColorPixels(paginationImage, token.colorTextSecondary, 120, "pagination total text", 36);
 
@@ -1092,7 +1223,7 @@ void TestAntVisualRegression::navigationAndLayoutStructureStayVisible()
     layout.setFooter(new AntLayoutFooter);
     const QImage layoutImage = renderWidget(&layout, QSize(480, 260));
     assertNearColorPixels(layoutImage, token.colorBgLayout, 56000, "layout background and footer", 12);
-    assertNearColorPixels(layoutImage, token.colorBgContainer, 45000, "layout content surface", 12);
+    QCOMPARE(layoutImage.pixelColor(360, 120), token.colorBgLayout);
     assertNearColorPixels(layoutImage, QColor(0, 21, 41), 34000, "layout header and sider dark surface", 12);
 
     antTheme->setThemeMode(Ant::ThemeMode::Dark);
@@ -1162,7 +1293,7 @@ void TestAntVisualRegression::complexPopupSurfacesStayElevated()
     })(), 300);
     QWidget* popupPanel = popupMenu->parentWidget();
     QVERIFY(popupPanel != nullptr);
-    const QRect popupSurface = popupPanel->rect().adjusted(8, 8, -8, -8);
+    const QRect popupSurface = popupPanel->rect().adjusted(32, 32, -32, -32);
     QVERIFY2(popupMenu->geometry().left() > popupSurface.left(),
              "horizontal submenu content should leave the popup left edge visible");
     QVERIFY2(popupMenu->geometry().top() > popupSurface.top(),
@@ -1174,28 +1305,11 @@ void TestAntVisualRegression::complexPopupSurfacesStayElevated()
     QTest::qWait(180);
     const QImage submenuImage = renderCurrentWidget(popupPanel);
     assertNearColorPixels(submenuImage, token.colorBgElevated, 8500, "submenu popup elevated surface", 12);
-    assertNearColorPixels(submenuImage, token.colorBorder, 50, "submenu popup border", 18);
-    auto maxAlphaInRect = [](const QImage& image, QRect rect) {
-        int maxAlpha = 0;
-        rect = rect.intersected(image.rect());
-        for (int y = rect.top(); y <= rect.bottom(); ++y)
-        {
-            for (int x = rect.left(); x <= rect.right(); ++x)
-            {
-                maxAlpha = qMax(maxAlpha, image.pixelColor(x, y).alpha());
-            }
-        }
-        return maxAlpha;
-    };
-    const QRect submenuPanel = popupPanel->rect().adjusted(32, 32, -32, -32);
-    const int submenuBottomShadowEdgeAlpha =
-        maxAlphaInRect(submenuImage, QRect(submenuPanel.left() + 16,
-                                           submenuPanel.bottom() + 1,
-                                           submenuPanel.width() - 32,
-                                           1));
-    QVERIFY2(submenuBottomShadowEdgeAlpha <= 8,
-             qPrintable(QStringLiteral("submenu popup should have only one visible bottom border; shadow edge alpha: %1")
-                            .arg(submenuBottomShadowEdgeAlpha)));
+    const int centerX = popupSurface.center().x();
+    QCOMPARE(submenuImage.pixelColor(centerX, popupSurface.top()), token.colorBgElevated);
+    QCOMPARE(submenuImage.pixelColor(centerX, popupSurface.bottom()), token.colorBgElevated);
+    QCOMPARE(submenuImage.pixelColor(centerX, popupSurface.bottom() + 1).alpha(), 34);
+    QVERIFY(submenuImage.pixelColor(centerX, popupSurface.bottom() + 32).alpha() <= 2);
 
     AntPopover popover;
     popover.setTitle(QStringLiteral("Popover Title"));

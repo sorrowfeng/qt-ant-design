@@ -96,6 +96,10 @@ class TestAntDataDisplayB : public QObject
     Q_OBJECT
 private slots:
     void propertiesAndSignals();
+    void dataDisplayDefaults();
+    void descriptionGridSpacing();
+    void collapseKeyboardAndSpacing();
+    void timelineHitTestFollowsLayout();
     void listyPropertiesGroupingAndSignals();
     void listyGroupedRowsUseItemIndices();
     void listyCanLoadSuccessivePages();
@@ -112,6 +116,8 @@ private slots:
     void tableLargePageWindow();
     void tableCompoundFiltersAndPopup();
     void tablePinnedColumnsAndDetailHitTesting();
+    void tableVisibleCellWidgets();
+    void tableCellFactoryCanReplaceRows();
     void treeKeyboardNavigationAndScroll();
     void tableModelChangesDuringActivation();
     void tableSortHandlesMixedAndMissingValues();
@@ -124,6 +130,8 @@ private slots:
     void carouselPausesAutoplayAndScopesTransitionWork();
     void collapseCachesSizeHintsAndScopesAnimationUpdates();
     void qrCodeReusesRenderedModuleCache();
+    void qrCodeTransparentPaddingAndBorder();
+    void qrCodeBoostMatchesAntDesign();
     void qrCodeRejectsInvalidInputs();
     void qrCodeHonorsByteModeCapacity();
     void watermarkCachesRenderedPixmap();
@@ -131,6 +139,77 @@ private slots:
     void descriptionsUpdatesTextWithoutGridRebuildAndCachesSizeHint();
     void listSelectionHighlightUsesBalancedInset();
 };
+
+void TestAntDataDisplayB::dataDisplayDefaults()
+{
+    AntCarousel carousel;
+    QVERIFY(!carousel.autoPlay());
+    QVERIFY(!carousel.showArrows());
+    QVERIFY(carousel.showDots());
+    AntTable table;
+    QVERIFY(!table.isBordered());
+    QCOMPARE(table.size(), Ant::Size::Large);
+    AntTree tree;
+    QVERIFY(!tree.isCheckable());
+    QVERIFY(!tree.isShowIcon());
+}
+
+void TestAntDataDisplayB::descriptionGridSpacing()
+{
+    AntDescriptions descriptions;
+    descriptions.setColumnCount(1);
+    auto* name = descriptions.addItem(QStringLiteral("Name"), QStringLiteral("Alpha"));
+    descriptions.addItem(QStringLiteral("Role"), QStringLiteral("Owner"));
+    QCOMPARE(descriptions.sizeHint().height(), 62);
+    descriptions.setTitle(QStringLiteral("Profile"));
+    QCOMPARE(descriptions.sizeHint().height(), 106);
+    name->setLabel(QStringLiteral("Team"));
+    bool hasColon = false;
+    const auto labels = descriptions.findChildren<QLabel*>();
+    for (const auto* label : labels)
+        hasColon |= label->text() == QStringLiteral("Team :");
+    QVERIFY(hasColon);
+    descriptions.setTitle(QString());
+    descriptions.setBordered(true);
+    QCOMPARE(descriptions.sizeHint().height(), 111);
+}
+
+void TestAntDataDisplayB::collapseKeyboardAndSpacing()
+{
+    AntCollapse collapse;
+    collapse.setAccordion(true);
+    auto* first = collapse.addPanel(QStringLiteral("First"));
+    auto* second = collapse.addPanel(QStringLiteral("Second"));
+    QCOMPARE(collapse.sizeHint().height(), 46 * 2 + 3);
+    QTest::keyClick(first, Qt::Key_Return);
+    QVERIFY(first->isExpanded());
+    QTest::keyClick(second, Qt::Key_Space);
+    QVERIFY(second->isExpanded());
+    QVERIFY(!first->isExpanded());
+}
+
+void TestAntDataDisplayB::timelineHitTestFollowsLayout()
+{
+    AntTimeline timeline;
+    timeline.addItem(QString(), QStringLiteral("Alpha"));
+    timeline.addItem(QString(), QStringLiteral("Beta"));
+    timeline.addItem(QString(), QStringLiteral("Gamma"));
+    QCOMPARE(timeline.sizeHint().height(), 144);
+    timeline.resize(360, 120);
+    QSignalSpy clicks(&timeline, &AntTimeline::itemClicked);
+    QTest::mouseClick(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(30, 60));
+    QCOMPARE(clicks.size(), 1);
+    QCOMPARE(clicks.takeFirst().first().toInt(), 1);
+    timeline.setReverse(true);
+    QTest::mouseClick(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(30, 108));
+    QCOMPARE(clicks.size(), 1);
+    QCOMPARE(clicks.takeFirst().first().toInt(), 0);
+    timeline.setOrientation(Ant::TimelineOrientation::Horizontal);
+    timeline.resize(720, 120);
+    QTest::mouseClick(&timeline, Qt::LeftButton, Qt::NoModifier, QPoint(200, 40));
+    QCOMPARE(clicks.size(), 1);
+    QCOMPARE(clicks.takeFirst().first().toInt(), 2);
+}
 
 void TestAntDataDisplayB::propertiesAndSignals()
 {
@@ -174,8 +253,8 @@ void TestAntDataDisplayB::propertiesAndSignals()
 
     // AntTable
     auto* tbl = new AntTable;
-    QCOMPARE(tbl->isBordered(), true);
-    QCOMPARE(tbl->tableSize(), Ant::Size::Middle);
+    QCOMPARE(tbl->isBordered(), false);
+    QCOMPARE(tbl->tableSize(), Ant::Size::Large);
     QCOMPARE(tbl->isLoading(), false);
     QCOMPARE(tbl->rowSelection(), Ant::TableSelectionMode::None);
     QCOMPARE(tbl->currentPage(), 1);
@@ -185,8 +264,8 @@ void TestAntDataDisplayB::propertiesAndSignals()
     QVERIFY(tbl->findChild<AntToolTip*>(QStringLiteral("AntTableRowToolTip")) != nullptr);
 
     QSignalSpy tBorderSpy(tbl, &AntTable::borderedChanged);
-    tbl->setBordered(false);
-    QCOMPARE(tbl->isBordered(), false);
+    tbl->setBordered(true);
+    QCOMPARE(tbl->isBordered(), true);
     QCOMPARE(tBorderSpy.count(), 1);
 
     QSignalSpy tSizeSpy(tbl, &AntTable::tableSizeChanged);
@@ -275,9 +354,9 @@ void TestAntDataDisplayB::propertiesAndSignals()
     // AntTree
     auto* tree = new AntTree;
     QCOMPARE(tree->isSelectable(), true);
-    QCOMPARE(tree->isCheckable(), true);
+    QCOMPARE(tree->isCheckable(), false);
     QCOMPARE(tree->isShowLine(), false);
-    QCOMPARE(tree->isShowIcon(), true);
+    QCOMPARE(tree->isShowIcon(), false);
     QCOMPARE(tree->isMultiple(), false);
 
     QSignalSpy treeSelSpy(tree, &AntTree::selectableChanged);
@@ -286,8 +365,8 @@ void TestAntDataDisplayB::propertiesAndSignals()
     QCOMPARE(treeSelSpy.count(), 1);
 
     QSignalSpy treeCheckSpy(tree, &AntTree::checkableChanged);
-    tree->setCheckable(false);
-    QCOMPARE(tree->isCheckable(), false);
+    tree->setCheckable(true);
+    QCOMPARE(tree->isCheckable(), true);
     QCOMPARE(treeCheckSpy.count(), 1);
 
     QSignalSpy lineSpy(tree, &AntTree::showLineChanged);
@@ -296,8 +375,8 @@ void TestAntDataDisplayB::propertiesAndSignals()
     QCOMPARE(lineSpy.count(), 1);
 
     QSignalSpy iconSpy(tree, &AntTree::showIconChanged);
-    tree->setShowIcon(false);
-    QCOMPARE(tree->isShowIcon(), false);
+    tree->setShowIcon(true);
+    QCOMPARE(tree->isShowIcon(), true);
     QCOMPARE(iconSpy.count(), 1);
 
     QSignalSpy multiSpy(tree, &AntTree::multipleChanged);
@@ -485,17 +564,17 @@ void TestAntDataDisplayB::propertiesAndSignals()
 
     // AntCarousel
     auto* car = new AntCarousel;
-    QCOMPARE(car->autoPlay(), true);
+    QCOMPARE(car->autoPlay(), false);
     QCOMPARE(car->interval(), 3000);
     QCOMPARE(car->showDots(), true);
     QCOMPARE(car->manualNavigationEnabled(), true);
-    QCOMPARE(car->showArrows(), true);
+    QCOMPARE(car->showArrows(), false);
     QCOMPARE(car->currentIndex(), 0);
     QCOMPARE(car->count(), 0);
 
     QSignalSpy autoSpy(car, &AntCarousel::autoPlayChanged);
-    car->setAutoPlay(false);
-    QCOMPARE(car->autoPlay(), false);
+    car->setAutoPlay(true);
+    QCOMPARE(car->autoPlay(), true);
     QCOMPARE(autoSpy.count(), 1);
 
     QSignalSpy intSpy(car, &AntCarousel::intervalChanged);
@@ -514,8 +593,8 @@ void TestAntDataDisplayB::propertiesAndSignals()
     QCOMPARE(manualSpy.count(), 1);
 
     QSignalSpy arrowsSpy(car, &AntCarousel::showArrowsChanged);
-    car->setShowArrows(false);
-    QCOMPARE(car->showArrows(), false);
+    car->setShowArrows(true);
+    QCOMPARE(car->showArrows(), true);
     QCOMPARE(arrowsSpy.count(), 1);
 
     auto* s1 = new QWidget;
@@ -613,6 +692,8 @@ void TestAntDataDisplayB::carouselPlacementAndSlideLifetime()
 void TestAntDataDisplayB::carouselPausesAutoplayAndScopesTransitionWork()
 {
     AntCarousel carousel;
+    carousel.setAutoPlay(true);
+    carousel.setShowArrows(true);
     carousel.resize(260, 160);
     carousel.setInterval(1000);
     auto* first = new SolidColorTestWidget(QColor(QStringLiteral("#1677ff")));
@@ -1236,6 +1317,7 @@ void TestAntDataDisplayB::listUsesExpandingLayoutPolicy()
 void TestAntDataDisplayB::treeCheckboxConduction()
 {
     AntTree tree;
+    tree.setCheckable(true);
     AntTreeNode root{QStringLiteral("root"), QStringLiteral("Root")};
     root.expanded = true;
     AntTreeNode locked{QStringLiteral("locked"), QStringLiteral("Locked")};
@@ -1298,6 +1380,7 @@ void TestAntDataDisplayB::treeCachesFlattenedVisibleNodes()
     }
 
     AntTree tree;
+    tree.setCheckable(true);
     tree.resize(320, 160);
     tree.setTreeData(roots);
     QCOMPARE(tree.property("antTreeFlatCacheHit").toBool(), false);
@@ -1651,6 +1734,60 @@ void TestAntDataDisplayB::timelineCachesPaintLayoutAndColors()
     QCOMPARE(timeline.property("antTimelineLayoutCacheHit").toBool(), false);
     QCOMPARE(timeline.property("antTimelineColorCacheHit").toBool(), false);
     QCOMPARE(timeline.property("antTimelineCachedItemCount").toInt(), 4);
+}
+
+void TestAntDataDisplayB::qrCodeBoostMatchesAntDesign()
+{
+    using Level = Ant::QRCodeErrorLevel;
+    using Generator = Ant::AntQRGenerator;
+    AntQRCode code;
+    code.setValue(QStringLiteral("https://ant.design/"));
+    QVERIFY(code.boostLevel());
+    QCOMPARE(code.errorLevel(), Level::M);
+    const auto matrix = code.qrMatrix();
+    QCOMPARE(matrix.size(), 25);
+    // Ant Design 6.7.4 default output, one 25-bit integer per row.
+    static const quint32 expected[] = {
+        0x1fdbe7f, 0x1047e41, 0x175525d, 0x175825d, 0x174575d,
+        0x1052341, 0x1fd557f, 0x0010700, 0x0aff3ed, 0x1c2c1c1,
+        0x0160193, 0x1613470, 0x19e70cb, 0x0caa06d, 0x166a075,
+        0x0bacb92, 0x1d495fc, 0x0015f19, 0x1fdc75b, 0x105891d,
+        0x174b9fb, 0x175a2bc, 0x174fa35, 0x1054bc8, 0x1fc0723
+    };
+    for (int row = 0; row < matrix.size(); ++row)
+    {
+        quint32 actual = 0;
+        for (bool dark : matrix.at(row))
+            actual = (actual << 1) | quint32(dark);
+        QCOMPARE(actual, expected[row]);
+    }
+    QVERIFY(matrix == Generator::generate(code.value(), Level::Q));
+    QSignalSpy boostSpy(&code, &AntQRCode::boostLevelChanged);
+    code.setBoostLevel(false);
+    QCOMPARE(boostSpy.count(), 1);
+    QVERIFY(code.qrMatrix() == Generator::generate(code.value(), Level::M));
+    QVERIFY(code.qrMatrix() != matrix);
+    code.setBoostLevel(true);
+    code.setValue(QString(Generator::maximumDataBytes(10, Level::M), QLatin1Char('a')));
+    QVERIFY(code.isEncodingValid());
+    QVERIFY(code.qrMatrix() == Generator::generate(code.value(), Level::M, 10));
+}
+
+void TestAntDataDisplayB::qrCodeTransparentPaddingAndBorder()
+{
+    AntQRCode code;
+    code.setValue(QStringLiteral("https://ant.design/"));
+    code.resize(code.sizeHint());
+    QImage image(code.size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    code.render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+    QCOMPARE(image.pixelColor(6, 80).alpha(), 0);
+    QVERIFY(image.pixelColor(0, 80).alpha() > 0);
+    QVERIFY(image.pixelColor(80, 0).alpha() > 0);
+    code.setBgColor(Qt::yellow);
+    code.render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+    QCOMPARE(image.pixelColor(6, 80), QColor(Qt::yellow));
+    QCOMPARE(image.pixelColor(0, 0).alpha(), 0);
 }
 
 void TestAntDataDisplayB::qrCodeReusesRenderedModuleCache()
@@ -2034,6 +2171,7 @@ void TestAntDataDisplayB::tableCompoundFiltersAndPopup()
 void TestAntDataDisplayB::tablePinnedColumnsAndDetailHitTesting()
 {
     AntTable table;
+    table.setSize(Ant::Size::Middle);
     AntTableColumn name{QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name"), 100};
     name.fixed = true;
     table.setColumns({name, {QStringLiteral("Age"), QStringLiteral("age"), QStringLiteral("age"), 180},
@@ -2091,9 +2229,105 @@ void TestAntDataDisplayB::tablePinnedColumnsAndDetailHitTesting()
     QTRY_COMPARE(table.scrollX(), 0);
 }
 
+void TestAntDataDisplayB::tableVisibleCellWidgets()
+{
+    ThemeModeRestorerForDataDisplayBTest theme;
+    AntTable table;
+    table.setSize(Ant::Size::Middle);
+    int clicked = -1;
+    int created = 0;
+    AntTableColumn id{QStringLiteral("ID"), QStringLiteral("id"), QStringLiteral("id"), 100};
+    id.strong = true;
+    id.stretch = 1;
+    AntTableColumn action{QStringLiteral("Action"), QStringLiteral("label"), QStringLiteral("action"), 100};
+    action.stretch = 1;
+    action.cellWidgetFactory = [&](QWidget* parent, int index, const AntTableRow& row) {
+        ++created;
+        auto* button = new AntButton(row.data.value(action.dataIndex).toString(), parent);
+        connect(button, &AntButton::clicked, &table, [&, index]() { clicked = index; });
+        return button;
+    };
+    table.setColumns({id, action});
+    table.setPageSize(100);
+    table.setRowHeight(69);
+    table.setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    QVector<AntTableRow> rows(100);
+    for (int i = 0; i < rows.size(); ++i)
+    {
+        rows[i].data[id.dataIndex] = i;
+        rows[i].data[action.dataIndex] = QString::number(i);
+    }
+    rows[2].disabled = true;
+    table.setRows(rows);
+    QCOMPARE(created, 0);
+    table.resize(416, 254);
+    table.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&table));
+    QTRY_VERIFY(table.cellWidget(0, 1));
+    QCOMPARE(created, 3);
+    QCOMPARE(table.cellRect(0, 0), QRect(0, 47, 200, 69));
+    QVERIFY(!table.cellWidget(2, 1)->isEnabled());
+    QVERIFY(!table.cellWidget(3, 1));
+    QTest::mouseClick(table.cellWidget(1, 1), Qt::LeftButton);
+    QCOMPARE(clicked, 1);
+
+    auto* bar = table.findChild<QScrollBar*>();
+    for (auto* value : table.findChildren<QScrollBar*>())
+        if (value->orientation() == Qt::Vertical)
+            bar = value;
+    QVERIFY(bar && bar->isVisible());
+    bar->setValue(36);
+    QTRY_VERIFY(table.cellWidget(3, 1));
+    QCOMPARE(created, 4);
+    QCOMPARE(table.scrollY(), 36);
+    QVERIFY(!table.cellWidget(0, 1)->mask().isEmpty());
+    QCOMPARE(table.cellWidget(0, 1)->mask().boundingRect().top(), 36);
+
+    QTest::keyClick(&table, Qt::Key_End);
+    QTRY_VERIFY(table.cellWidget(99, 1));
+    QVERIFY(!table.cellWidget(0, 1));
+    QCOMPARE(bar->value(), bar->maximum());
+    QTest::keyClick(table.cellWidget(99, 1), Qt::Key_Space);
+    QCOMPARE(clicked, 99);
+    table.setSortOrder(id.key, Ant::TableSortOrder::Descending);
+    QTRY_VERIFY(table.cellWidget(0, 1));
+    QCOMPARE(qobject_cast<AntButton*>(table.cellWidget(0, 1))->text(), QStringLiteral("99"));
+    table.setData(0, action.dataIndex, QStringLiteral("edited"));
+    QTRY_VERIFY(table.cellWidget(0, 1));
+    QCOMPARE(qobject_cast<AntButton*>(table.cellWidget(0, 1))->text(), QStringLiteral("edited"));
+    antTheme->setThemeMode(theme.alternateMode());
+    QTRY_VERIFY(table.cellWidget(0, 1)->isVisible());
+    table.setLoading(true);
+    QVERIFY(!table.cellWidget(0, 1));
+    table.setLoading(false);
+    QTRY_VERIFY(table.cellWidget(0, 1));
+    action.hidden = true;
+    table.setColumns({id, action});
+    QVERIFY(!table.cellWidget(0, 1));
+    table.clearRows();
+    QVERIFY(!bar->isVisible());
+}
+
+void TestAntDataDisplayB::tableCellFactoryCanReplaceRows()
+{
+    AntTable table;
+    AntTableColumn column{QStringLiteral("Name"), QStringLiteral("name"), QStringLiteral("name")};
+    column.cellWidgetFactory = [&](QWidget* parent, int, const AntTableRow& row) {
+        if (row.data.isEmpty())
+            table.setRows({{{{column.dataIndex, QStringLiteral("replacement")}}}});
+        return new AntButton(row.data.value(column.dataIndex).toString(), parent);
+    };
+    table.setColumns({column});
+    table.addRow({});
+    table.show();
+    QTRY_VERIFY(table.cellWidget(0, 0));
+    QCOMPARE(qobject_cast<AntButton*>(table.cellWidget(0, 0))->text(), QStringLiteral("replacement"));
+}
+
 void TestAntDataDisplayB::treeKeyboardNavigationAndScroll()
 {
     AntTree tree;
+    tree.setCheckable(true);
     AntTreeNode root;
     root.key = root.title = QStringLiteral("root");
     for (int i = 0; i < 12; ++i)
@@ -2230,6 +2464,7 @@ void TestAntDataDisplayB::tableEmptyFilterAndDisabledKeyboard()
 void TestAntDataDisplayB::treeRecomputesChecksAfterInsertionAndRemoval()
 {
     AntTree tree;
+    tree.setCheckable(true);
     AntTreeNode root;
     root.key = QStringLiteral("root");
     AntTreeNode child;

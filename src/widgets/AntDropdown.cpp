@@ -7,6 +7,7 @@
 #include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHideEvent>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScreen>
@@ -17,11 +18,11 @@
 #include "../styles/AntDropdownStyle.h"
 #include "core/AntPopupMotion.h"
 #include "core/AntTheme.h"
-#include "styles/AntPalette.h"
+#include "styles/AntPopupShadow_p.h"
 
 namespace
 {
-constexpr int kDropdownPopupShadowMargin = 32;
+constexpr int kDropdownPopupShadowMargin = AntPopupShadow::Margin;
 constexpr int kDropdownPopupArrowReserve = 8;
 
 QRect availableScreenGeometryFor(const QWidget* widget)
@@ -63,28 +64,16 @@ protected:
             return;
         }
 
-        const auto& token = antTheme->tokens();
         QPainter painter(this);
         painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
         const Ant::Placement placement = m_owner->m_renderPlacement;
-        QRect body = rect().adjusted(kDropdownPopupShadowMargin,
-                                     m_owner->m_arrowVisible && placement != Ant::Placement::Top &&
-                                           placement != Ant::Placement::TopLeft &&
-                                           placement != Ant::Placement::TopRight
-                                         ? kDropdownPopupShadowMargin + kDropdownPopupArrowReserve
-                                         : kDropdownPopupShadowMargin,
-                                     -kDropdownPopupShadowMargin,
-                                     m_owner->m_arrowVisible && (placement == Ant::Placement::Top ||
-                                                                 placement == Ant::Placement::TopLeft ||
-                                                                 placement == Ant::Placement::TopRight)
-                                         ? -(kDropdownPopupShadowMargin + kDropdownPopupArrowReserve)
-                                         : -kDropdownPopupShadowMargin);
-
-        antTheme->drawEffectShadow(&painter, body, 12, token.borderRadiusLG, 0.55);
-        painter.setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(body, token.borderRadiusLG, token.borderRadiusLG);
+        const bool above = placement == Ant::Placement::Top || placement == Ant::Placement::TopLeft ||
+                           placement == Ant::Placement::TopRight;
+        const int reserve = m_owner->m_arrowVisible ? kDropdownPopupArrowReserve : 0;
+        const QRect bounds = rect().adjusted(0, above ? 0 : reserve, 0, above ? -reserve : 0);
+        const QRect body = AntPopupShadow::panelRect(bounds);
+        AntPopupShadow::drawSurface(painter, body);
 
         if (m_owner->m_arrowVisible)
         {
@@ -97,9 +86,7 @@ protected:
                                              ? body.left() + 24
                                              : body.center().x());
 
-            if (placement == Ant::Placement::Top ||
-                placement == Ant::Placement::TopLeft ||
-                placement == Ant::Placement::TopRight)
+            if (above)
             {
                 arrow << QPointF(centerX - 8, body.bottom())
                       << QPointF(centerX + 8, body.bottom())
@@ -112,8 +99,6 @@ protected:
                       << QPointF(centerX, kDropdownPopupShadowMargin);
             }
 
-            painter.setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-            painter.setBrush(token.colorBgElevated);
             painter.drawPolygon(arrow);
         }
     }
@@ -157,6 +142,8 @@ AntDropdown::AntDropdown(QWidget* parent)
     : QWidget(parent)
 {
     installAntStyle<AntDropdownStyle>(this);
+    // The controller has no visible surface and may overlap its sibling trigger.
+    setAttribute(Qt::WA_TransparentForMouseEvents);
     m_popup = new PopupFrame(this);
     auto* layout = new QVBoxLayout(m_popup);
     layout->setContentsMargins(kDropdownPopupShadowMargin + 4,
@@ -357,6 +344,7 @@ void AntDropdown::setOpenInternal(bool open, bool hoverDriven)
     m_hoverCloseTracking = open && hoverDriven && m_trigger == Ant::DropdownTrigger::Hover;
     m_openTimer->stop();
     m_closeTimer->stop();
+    m_menu->setKeyboardIndex(-1);
 
     if (m_open && m_target)
     {
@@ -453,18 +441,82 @@ void AntDropdown::addDivider()
     }
 }
 
+bool AntDropdown::handleMenuKey(QKeyEvent* event)
+{
+    const int key = event->key();
+    if (!m_target || !m_target->isEnabled() ||
+        (event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier | Qt::AltModifier)))
+        return false;
+
+    if (m_open && (key == Qt::Key_Tab || key == Qt::Key_Backtab))
+    {
+        if (event->type() == QEvent::KeyPress)
+            setOpen(false);
+        return false; // Keep native tab traversal on the trigger.
+    }
+
+    const bool arrow = key == Qt::Key_Down || key == Qt::Key_Up;
+    const bool edge = key == Qt::Key_Home || key == Qt::Key_End;
+    const bool activate = key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space;
+    // Closed buttons keep their own Enter/Space activation. Up/Down can
+    // open a trigger directly without synthesizing a pointer click.
+    if (!m_open && (!arrow || m_trigger == Ant::DropdownTrigger::ContextMenu))
+        return false;
+    if (!arrow && !edge && !activate && key != Qt::Key_Escape)
+        return false;
+    event->accept();
+    if (event->type() == QEvent::ShortcutOverride)
+        return true;
+    if (key == Qt::Key_Escape)
+    {
+        setOpen(false);
+        return true;
+    }
+    if (!m_open)
+    {
+        const QPointer<AntDropdown> guard(this);
+        setOpen(true);
+        if (!guard || !m_open)
+            return true;
+    }
+    // The popup deliberately never takes focus. Its keyboard cursor is
+    // independent of the selected key, exactly as for standalone AntMenu.
+    m_hoverCloseTracking = false;
+    m_hoverTicker->stop();
+    if (activate)
+    {
+        if (!event->isAutoRepeat())
+        {
+            const int index = m_menu->m_keyboardIndex;
+            if (index >= 0 && m_menu->itemRect(index).isValid())
+                m_menu->activateItem(index);
+            else
+                setOpen(false);
+        }
+        return true;
+    }
+    const int from = edge || m_menu->m_keyboardIndex < 0 ? -1 : m_menu->navigationStartRow();
+    const int direction = key == Qt::Key_Up || key == Qt::Key_End ? -1 : 1;
+    m_menu->setKeyboardIndex(m_menu->nextSelectableVisibleIndex(from, direction));
+    return true;
+}
+
 bool AntDropdown::eventFilter(QObject* watched, QEvent* event)
 {
+    if ((watched == m_target || (m_open && watched == m_menu)) &&
+        (event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride))
+        return handleMenuKey(static_cast<QKeyEvent*>(event));
+
     // Global click-outside handling (installed on qApp while popup is open).
     if (m_open && event->type() == QEvent::MouseButtonPress)
     {
         auto* me = static_cast<QMouseEvent*>(event);
         const QPoint gp = antEventGlobalPosition(me);
         const bool insidePopup = m_popup && m_popup->isVisible() &&
-                                 m_popup->geometry().contains(gp);
+                                 AntPopupShadow::panelRect(m_popup->geometry()).contains(gp);
         const bool insideTarget = m_target &&
                                   QRect(m_target->mapToGlobal(QPoint(0, 0)), m_target->size()).contains(gp);
-        if (!insidePopup && !insideTarget)
+        if (!insidePopup && (!insideTarget || watched == m_popup))
         {
             setOpen(false);
             // Do not swallow — let the underlying widget still receive it.
@@ -524,53 +576,30 @@ bool AntDropdown::eventFilter(QObject* watched, QEvent* event)
 
 QRect AntDropdown::popupGeometry(const QRect& targetRect, const QSize& popupSize, Ant::Placement placement) const
 {
-    // PopupFrame keeps a transparent shadow margin. A negative window gap
-    // gives the painted panel the AntD-like 4px visual distance from target.
+    const bool above = placement == Ant::Placement::Top || placement == Ant::Placement::TopLeft ||
+                       placement == Ant::Placement::TopRight;
     const int gap = 4 - kDropdownPopupShadowMargin;
-    switch (placement)
-    {
-    case Ant::Placement::Top:
-        return QRect(targetRect.center().x() - popupSize.width() / 2,
-                     targetRect.top() - popupSize.height() - gap,
-                     popupSize.width(),
-                     popupSize.height());
-    case Ant::Placement::TopLeft:
-        return QRect(targetRect.left(),
-                     targetRect.top() - popupSize.height() - gap,
-                     popupSize.width(),
-                     popupSize.height());
-    case Ant::Placement::TopRight:
-        return QRect(targetRect.right() - popupSize.width(),
-                     targetRect.top() - popupSize.height() - gap,
-                     popupSize.width(),
-                     popupSize.height());
-    case Ant::Placement::Bottom:
-        return QRect(targetRect.center().x() - popupSize.width() / 2,
-                     targetRect.bottom() + gap,
-                     popupSize.width(),
-                     popupSize.height());
-    case Ant::Placement::BottomRight:
-        return QRect(targetRect.right() - popupSize.width(),
-                     targetRect.bottom() + gap,
-                     popupSize.width(),
-                     popupSize.height());
-    case Ant::Placement::BottomLeft:
-    default:
-        return QRect(targetRect.left(),
-                     targetRect.bottom() + gap,
-                     popupSize.width(),
-                     popupSize.height());
-    }
+    const int y = above ? targetRect.top() - popupSize.height() - gap : targetRect.bottom() + 1 + gap;
+    int x = targetRect.left() - kDropdownPopupShadowMargin;
+    if (placement == Ant::Placement::TopRight || placement == Ant::Placement::BottomRight)
+        x = targetRect.right() + 1 - popupSize.width() + kDropdownPopupShadowMargin;
+    else if (placement == Ant::Placement::Top || placement == Ant::Placement::Bottom)
+        x = targetRect.left() + (targetRect.width() - popupSize.width()) / 2;
+    return QRect(QPoint(x, y), popupSize);
 }
 
 Ant::Placement AntDropdown::resolvedPlacement(const QRect& targetRect,
-                                                      const QSize& popupSize,
-                                                      const QRect& screenRect) const
+                                              const QSize& popupSize,
+                                              const QRect& screenRect) const
 {
+    const int panelHeight = popupSize.height() - 2 * kDropdownPopupShadowMargin;
+    const int above = targetRect.top() - screenRect.top();
+    const int below = screenRect.bottom() - targetRect.bottom();
+    const int required = panelHeight + 4 + 4; // Trigger gap and screen inset.
     const bool wantsTop = m_placement == Ant::Placement::Top ||
                           m_placement == Ant::Placement::TopLeft ||
                           m_placement == Ant::Placement::TopRight;
-    if (wantsTop && targetRect.top() - popupSize.height() + 4 < screenRect.top())
+    if (wantsTop && above < required && below > above)
     {
         if (m_placement == Ant::Placement::TopLeft)
             return Ant::Placement::BottomLeft;
@@ -580,7 +609,7 @@ Ant::Placement AntDropdown::resolvedPlacement(const QRect& targetRect,
     }
 
     const bool wantsBottom = !wantsTop;
-    if (wantsBottom && targetRect.bottom() + popupSize.height() - 4 > screenRect.bottom())
+    if (wantsBottom && below < required && above > below)
     {
         if (m_placement == Ant::Placement::BottomLeft)
             return Ant::Placement::TopLeft;
@@ -611,11 +640,15 @@ int AntDropdown::popupContentWidth() const
     ++m_contentWidthCacheMissCount;
     const QFontMetrics fm(f);
     int textWidth = 0;
-    for (const QString& label : m_itemLabels)
+    for (int i = 0; i < m_menu->itemCount(); ++i)
     {
-        textWidth = qMax(textWidth, fm.horizontalAdvance(label));
+        const auto item = m_menu->itemAt(i);
+        const bool icon = !item.iconName.isEmpty() || !item.iconText.isEmpty() || item.iconType != Ant::IconType::None;
+        const int extra = item.extra.isEmpty() ? 0 : qMax(48, fm.horizontalAdvance(item.extra) + token.padding);
+        textWidth = qMax(textWidth, fm.horizontalAdvance(item.label) + extra
+                         + (icon ? token.fontSize + token.marginXS : 0) + (item.subMenu ? 20 : 0));
     }
-    m_cachedContentWidth = qBound(96, textWidth + token.paddingSM * 2 + token.paddingXS, 260);
+    m_cachedContentWidth = qMin(260, textWidth + token.paddingSM * 2);
     m_contentWidthCacheLabels = m_itemLabels;
     m_contentWidthCacheFont = f;
     m_contentWidthCacheTokenFontSize = token.fontSize;
@@ -628,9 +661,9 @@ int AntDropdown::popupContentWidth() const
 
 QMargins AntDropdown::popupContentMargins() const
 {
-    const bool topPlacement = m_placement == Ant::Placement::Top ||
-                              m_placement == Ant::Placement::TopLeft ||
-                              m_placement == Ant::Placement::TopRight;
+    const bool topPlacement = m_renderPlacement == Ant::Placement::Top ||
+                              m_renderPlacement == Ant::Placement::TopLeft ||
+                              m_renderPlacement == Ant::Placement::TopRight;
     const int topMargin = m_arrowVisible && !topPlacement
                               ? kDropdownPopupShadowMargin + kDropdownPopupArrowReserve
                               : kDropdownPopupShadowMargin;
@@ -679,7 +712,8 @@ void AntDropdown::updatePopupGeometry(const QPoint& contextPos)
             ++m_marginApplyCount;
         }
     }
-    const int contentWidth = popupContentWidth();
+    const int triggerWidth = m_trigger == Ant::DropdownTrigger::ContextMenu ? 0 : m_target->width();
+    const int contentWidth = qMax(popupContentWidth(), triggerWidth - 8);
     if (m_menu->minimumWidth() != contentWidth || m_menu->maximumWidth() != contentWidth)
     {
         m_menu->setFixedWidth(contentWidth);
@@ -703,9 +737,13 @@ void AntDropdown::updatePopupGeometry(const QPoint& contextPos)
     const QRect screenRect = availableScreenGeometryFor(m_target);
     const Ant::Placement placement = resolvedPlacement(targetRect, popupSize, screenRect);
     m_renderPlacement = placement;
-    QRect geometry = popupGeometry(targetRect, popupSize, placement);
-    geometry.moveLeft(qBound(screenRect.left() + 4, geometry.left(), screenRect.right() - geometry.width() - 4));
-    geometry.moveTop(qBound(screenRect.top() + 4, geometry.top(), screenRect.bottom() - geometry.height() - 4));
+    // Flipping swaps the arrow gutter without changing the total height.
+    if (m_arrowVisible && margins != popupContentMargins())
+    {
+        m_popup->layout()->setContentsMargins(popupContentMargins());
+        ++m_marginApplyCount;
+    }
+    const QRect geometry = AntPopupShadow::fitToScreen(popupGeometry(targetRect, popupSize, placement), screenRect);
     if (m_popupGeometryCacheValid &&
         m_lastPopupGeometry == geometry &&
         m_lastGeometryPlacement == placement &&

@@ -2,7 +2,6 @@
 
 #include <QApplication>
 #include <QEnterEvent>
-#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -12,7 +11,6 @@
 #include <QPointer>
 #include <QScreen>
 #include <QShowEvent>
-#include <QTextOption>
 #include <QTimer>
 
 #include <algorithm>
@@ -21,6 +19,7 @@
 #include "core/AntPopupMotion.h"
 #include "core/AntTheme.h"
 #include "styles/AntNotificationStyle.h"
+#include "styles/AntTypographyStyle.h"
 #include "styles/AntPalette.h"
 
 namespace
@@ -75,20 +74,35 @@ AntPopupMotion::Placement notificationMotionPlacement(Ant::Placement placement)
 } // namespace
 
 AntNotification::AntNotification(QWidget* parent)
-    : QWidget(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
+    : AntNotification(DisplayMode::Popup, parent)
+{
+}
+
+AntNotification::AntNotification(DisplayMode mode, QWidget* parent)
+    : QWidget(parent, mode == DisplayMode::Embedded ? Qt::WindowFlags(Qt::Widget)
+                        : Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint),
+      m_displayMode(mode)
 {
     installAntStyle<AntNotificationStyle>(this);
-    setAttribute(Qt::WA_TranslucentBackground, true);
-    setAttribute(Qt::WA_ShowWithoutActivating, true);
-    setAttribute(Qt::WA_DeleteOnClose, true);
+    if (mode == DisplayMode::Embedded)
+    {
+        m_duration = m_remainingMs = 0;
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        setFocusPolicy(Qt::StrongFocus);
+        AntFeedbackOverlay::installPanelShadow(this);
+    }
+    else
+    {
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setAttribute(Qt::WA_ShowWithoutActivating, true);
+        setAttribute(Qt::WA_DeleteOnClose, true);
+    }
     setMouseTracking(true);
 
     m_closeTimer = new QTimer(this);
     m_closeTimer->setSingleShot(true);
     m_closeTimer->setTimerType(Qt::PreciseTimer);
-    connect(m_closeTimer, &QTimer::timeout, this, [this]() {
-        AntPopupMotion::close(this, notificationMotionPlacement(m_placement), NotificationMotionDistance);
-    });
+    connect(m_closeTimer, &QTimer::timeout, this, &AntNotification::dismiss);
 
     m_progressTimer = new QTimer(this);
     connect(m_progressTimer, &QTimer::timeout, this, [this]() {
@@ -261,7 +275,7 @@ void AntNotification::setTitle(const QString& title)
     m_title = title;
     invalidateNotificationLayout();
     applyNotificationSizeHint();
-    if (isVisible())
+    if (m_displayMode == DisplayMode::Popup && isVisible())
         relayoutNotifications(m_anchorWatch.anchor());
     requestNotificationUpdate(rect(), QStringLiteral("title"));
     Q_EMIT titleChanged(m_title);
@@ -278,7 +292,7 @@ void AntNotification::setDescription(const QString& description)
     m_description = description;
     invalidateNotificationLayout();
     applyNotificationSizeHint();
-    if (isVisible())
+    if (m_displayMode == DisplayMode::Popup && isVisible())
         relayoutNotifications(m_anchorWatch.anchor());
     requestNotificationUpdate(rect(), QStringLiteral("description"));
     Q_EMIT descriptionChanged(m_description);
@@ -320,7 +334,8 @@ void AntNotification::setPlacement(Ant::Placement placement)
         return;
     }
     m_placement = placement;
-    relayoutNotifications(m_anchorWatch.anchor());
+    if (m_displayMode == DisplayMode::Popup)
+        relayoutNotifications(m_anchorWatch.anchor());
     Q_EMIT placementChanged(m_placement);
 }
 
@@ -449,7 +464,7 @@ void AntNotification::setClosable(bool closable)
     m_closable = closable;
     invalidateNotificationLayout();
     applyNotificationSizeHint();
-    if (isVisible())
+    if (m_displayMode == DisplayMode::Popup && isVisible())
         relayoutNotifications(m_anchorWatch.anchor());
     requestNotificationUpdate(rect(), QStringLiteral("closable"));
     Q_EMIT closableChanged(m_closable);
@@ -467,7 +482,7 @@ void AntNotification::setIconVisible(bool visible)
     invalidateNotificationLayout();
     updateSpinnerState();
     applyNotificationSizeHint();
-    if (isVisible())
+    if (m_displayMode == DisplayMode::Popup && isVisible())
         relayoutNotifications(m_anchorWatch.anchor());
     requestNotificationUpdate(rect(), QStringLiteral("iconVisible"));
     Q_EMIT iconVisibleChanged(m_iconVisible);
@@ -483,6 +498,16 @@ QSize AntNotification::sizeHint() const
 QSize AntNotification::minimumSizeHint() const
 {
     return notificationLayout().minimumSizeHint;
+}
+
+bool AntNotification::hasHeightForWidth() const
+{
+    return m_displayMode == DisplayMode::Embedded;
+}
+
+int AntNotification::heightForWidth(int width) const
+{
+    return hasHeightForWidth() ? notificationLayout(width).sizeHint.height() : -1;
 }
 
 void AntNotification::paintEvent(QPaintEvent* event)
@@ -593,16 +618,14 @@ void AntNotification::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
     const bool overClose = m_closable && closeButtonRect().contains(antEventPosition(event));
-    const bool dismiss = m_closePressed && overClose;
+    const bool closeRequested = m_closePressed && overClose;
     const bool activate = m_cardPressed && !overClose && noticeRect().contains(antEventPosition(event));
     m_closePressed = false;
     m_cardPressed = false;
     event->accept();
-    if (dismiss && !AntPopupMotion::isClosing(this))
+    if (closeRequested && !AntPopupMotion::isClosing(this))
     {
-        m_closeTimer->stop();
-        m_progressTimer->stop();
-        AntPopupMotion::close(this, notificationMotionPlacement(m_placement), NotificationMotionDistance);
+        dismiss();
     }
     else if (activate)
     {
@@ -615,12 +638,20 @@ void AntNotification::keyPressEvent(QKeyEvent* event)
     if (m_closable && event->key() == Qt::Key_Escape && !AntPopupMotion::isClosing(this))
     {
         event->accept();
-        m_closeTimer->stop();
-        m_progressTimer->stop();
-        AntPopupMotion::close(this, notificationMotionPlacement(m_placement), NotificationMotionDistance);
+        dismiss();
         return;
     }
     QWidget::keyPressEvent(event);
+}
+
+void AntNotification::dismiss()
+{
+    m_closeTimer->stop();
+    m_progressTimer->stop();
+    if (m_displayMode == DisplayMode::Embedded)
+        hide();
+    else
+        AntPopupMotion::close(this, notificationMotionPlacement(m_placement), NotificationMotionDistance);
 }
 
 QList<AntNotification*>& AntNotification::activeNotifications()
@@ -783,12 +814,14 @@ QColor AntNotification::accentColor() const
     }
 }
 
-const AntNotification::NotificationLayout& AntNotification::notificationLayout() const
+const AntNotification::NotificationLayout& AntNotification::notificationLayout(int widthHint) const
 {
     const auto& token = antTheme->tokens();
     const QString fontKey = font().toString();
     const QColor accent = accentColor();
-    const int availableWidth = m_anchorWatch.anchor() ? m_anchorWatch.anchor()->width() : NoticeWidth + 2 * token.marginLG;
+    const bool embedded = m_displayMode == DisplayMode::Embedded;
+    const int availableWidth = embedded ? (widthHint > 0 ? widthHint : width())
+        : m_anchorWatch.anchor() ? m_anchorWatch.anchor()->width() : NoticeWidth + 2 * token.marginLG;
     const bool cacheMatches = m_layoutCache.valid
         && m_layoutCache.availableWidth == availableWidth
         && m_layoutCache.widgetSize == size()
@@ -830,7 +863,8 @@ const AntNotification::NotificationLayout& AntNotification::notificationLayout()
     layout.radius = token.borderRadiusLG;
     layout.accentColor = accent;
 
-    const int cardWidth = qBound(144, availableWidth - 2 * token.marginLG, NoticeWidth);
+    const int inset = embedded ? 0 : ShadowInset;
+    const int cardWidth = embedded ? availableWidth : qBound(144, availableWidth - 2 * token.marginLG, NoticeWidth);
     const int iconSize = token.controlHeightSM;
     const int iconWidth = m_iconVisible ? iconSize + token.marginSM : 0;
     const int contentWidth = qMax(1, cardWidth - 2 * token.paddingLG - iconWidth);
@@ -841,17 +875,16 @@ const AntNotification::NotificationLayout& AntNotification::notificationLayout()
             return 0;
         QFont f = font();
         f.setPixelSize(pixelSize);
-        QFontMetrics fm(f);
-        const QRect bounds = fm.boundingRect(QRect(0, 0, width, 1000), Qt::TextWordWrap | Qt::TextWrapAnywhere, text);
-        return qBound(1, qRound(qreal(bounds.height()) / fm.lineSpacing()), 100) * lineHeight;
+        const QSize size = AntTypographyStyle::layoutParagraph(text, f, QRectF(0, 0, width, 0), lineHeight);
+        return qBound(lineHeight, size.height(), 100 * lineHeight);
     };
     const int titleHeight = textHeight(m_title, titleWidth, token.fontSizeLG, token.controlHeightSM);
     const int descHeight = textHeight(m_description, descriptionWidth, token.fontSize, qRound(token.fontSize * token.lineHeight));
     const int gap = titleHeight && descHeight ? token.marginXS : 0;
     const int cardHeight = token.paddingMD * 2 + qMax(iconSize, titleHeight + gap + descHeight);
-    layout.sizeHint = QSize(cardWidth + ShadowInset * 2, cardHeight + ShadowInset * 2);
-    layout.minimumSizeHint = QSize(144 + ShadowInset * 2, token.paddingMD * 2 + iconSize + ShadowInset * 2);
-    layout.cardRect = QRectF(rect()).adjusted(ShadowInset, ShadowInset, -ShadowInset, -ShadowInset);
+    layout.sizeHint = QSize(cardWidth + inset * 2, cardHeight + inset * 2);
+    layout.minimumSizeHint = QSize(144 + inset * 2, token.paddingMD * 2 + iconSize + inset * 2);
+    layout.cardRect = QRectF(rect()).adjusted(inset, inset, -inset, -inset);
     const qreal left = layout.cardRect.left() + token.paddingLG;
     const qreal top = layout.cardRect.top() + token.paddingMD;
     const qreal closeSize = token.controlHeightLG * 0.55;
@@ -897,17 +930,7 @@ QPixmap AntNotification::cachedShadowPixmap() const
 
     ++m_shadowBuildCount;
     m_shadowPixmapCacheKey = key;
-    const QSize pixmapSize(qMax(1, qRound(width() * ratio)), qMax(1, qRound(height() * ratio)));
-    QPixmap pixmap(pixmapSize);
-    pixmap.setDevicePixelRatio(ratio);
-    pixmap.fill(Qt::transparent);
-
-    QPainter painter(&pixmap);
-    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-    AntFeedbackOverlay::drawShadow(painter, layout.cardRect, layout.radius, 0.90);
-    painter.end();
-
-    m_shadowPixmapCache = pixmap;
+    m_shadowPixmapCache = AntFeedbackOverlay::panelShadowPixmap(size(), ratio, layout.cardRect);
     syncNotificationPerfCounters();
     return m_shadowPixmapCache;
 }
@@ -920,6 +943,11 @@ void AntNotification::clearShadowCache() const
 
 void AntNotification::applyNotificationSizeHint()
 {
+    if (m_displayMode == DisplayMode::Embedded)
+    {
+        updateGeometry();
+        return;
+    }
     const QSize target = sizeHint();
     if (size() == target)
     {
