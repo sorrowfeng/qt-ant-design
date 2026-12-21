@@ -1,0 +1,17 @@
+/* Icons gallery page: Ant Design icon page layout on top of assets/site.css */
+.icon-card[hidden] { display: none !important; }
+.icons-toolbar .icons-search input { appearance: none; }
+.icons-toolbar .icons-search input::-webkit-search-cancel-button { opacity: .55; }
+.icons-status b { color: var(--qad-ink); font-weight: 600; }
+.icons-status .muted { color: var(--qad-muted); }
+.icons-pagination-note { margin: 0 0 12px; color: var(--qad-muted); font-size: 12px; }
+.icon-detail-actions .btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.icon-detail-actions .btn:focus-visible { outline: 2px solid var(--qad-brand); outline-offset: 1px; }
+body.icons-page { background: var(--qad-bg); }
+.icons-page .site-footer { margin-top: 0; }
+.icons-page .icon-detail-preview svg { display: block; }
+.icon-card:focus-visible { outline: 2px solid var(--qad-brand); outline-offset: -2px; }
+@media (max-width: 980px) {
+  .icons-layout { grid-template-columns: minmax(0, 1fr); }
+  .icon-detail { top: auto; }
+}

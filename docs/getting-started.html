@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-root="..">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -31,7 +31,7 @@
   <meta name="twitter:image" content="https://www.sorrowfeng.top/qt-ant-design/assets/og-card.png">
   <link rel="icon" type="image/png" href="../assets/qt-ant-design-icon.png">
   <link rel="icon" type="image/svg+xml" href="../assets/qt-ant-design-icon.svg">
-  
+
   <link rel="apple-touch-icon" href="../assets/qt-ant-design-icon.png">
   <style>
 
@@ -561,12 +561,13 @@ html[data-theme="dark"] .callout { border-color: #15325b; background: #111a2c; c
 html[data-theme="dark"] .page-hero { background: var(--bg); }
 html[data-theme="dark"] .side a.active { background: #111a2c; }
   </style>
+  <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
   <header class="site-header">
     <a class="brand" href="../index.html"><img src="../assets/qt-ant-design-icon.png" width="1024" height="1024" alt="qt-ant-design logo" decoding="async"><span>qt-ant-design</span></a>
-    <nav class="nav" aria-label="主导航"><a href="../index.html">首页</a><a href="../components/">组件</a><a class="active" aria-current="page" href="../docs/getting-started.html">指南</a><a href="../docs/design.html">设计</a><a href="../docs/compatibility.html">兼容性</a></nav>
+    <nav class="nav" aria-label="主导航"><button class="header-search" type="button" data-search-open aria-label="搜索组件、图标或文档"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4.2-4.2"></path></svg><span class="search-label">搜索文档…</span><kbd>⌘ K</kbd></button><a href="../index.html">首页</a><a href="../components/index.html">组件</a><a href="../icons/index.html">图标</a><a class="active" aria-current="page" href="../docs/getting-started.html">指南</a><a href="../docs/design.html">设计</a><a href="../docs/compatibility.html">兼容性</a></nav>
     <div class="header-actions">
       <div class="header-links">
         <a href="https://github.com/sorrowfeng/qt-ant-design" target="_blank" rel="noopener">GitHub<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>
@@ -579,6 +580,7 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
   <main id="main" tabindex="-1">
     <section class="page-hero">
       <div class="section">
+        <nav class="breadcrumb" aria-label="面包屑"><a href="../index.html">首页</a><span class="sep">/</span><a href="../docs/getting-started.html">文档</a><span class="sep">/</span><span>快速开始</span></nav>
         <span class="eyebrow">Guide</span>
         <h1>快速开始</h1>
         <p class="lead">使用 CMake 将 qt-ant-design 接入 Qt Widgets 项目，并完成主题、资源、字体和高 DPI 初始化。</p>
@@ -588,7 +590,7 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
       <aside class="side">
         <a href="#requirements">环境要求</a>
         <a href="#fast-path">构建示例</a>
-        <a href="#upgrading">升级到 v0.2.0</a>
+        <a href="#upgrading">升级到 v0.3.0</a>
         <a href="#subdir">子目录接入</a>
         <a href="#package">安装包接入</a>
         <a href="#startup">启动初始化</a>
@@ -603,11 +605,11 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
             <li>C++17 编译器，CMake 3.16+（使用 <code>CMakePresets.json</code> 需要 CMake 3.21+）。</li>
             <li>支持 Windows、macOS、Linux；Windows 下推荐在 <code>QApplication</code> 创建前启用高 DPI 感知，项目已提供统一启动入口。</li>
           </ul>
-          <div class="callout">当前发布版为 <a href="https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0"><strong>v0.2.0</strong></a>。请使用同一版本的头文件与库重新编译应用。<a href="#upgrading">查看升级注意事项</a></div>
+          <div class="callout">当前发布版为 <a href="https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.3.0"><strong>v0.3.0</strong></a>。请使用同一版本的头文件与库重新编译应用。<a href="#upgrading">查看升级注意事项</a></div>
         </section>
         <section id="fast-path">
           <h2>构建示例</h2>
-          <p>本指南的组件 API 对应 <a href="https://github.com/sorrowfeng/qt-ant-design/tree/v0.2.0">v0.2.0</a>。在项目根目录执行下列命令，将 Qt 路径替换为本机的安装目录。</p>
+          <p>本指南的组件 API 对应 <a href="https://github.com/sorrowfeng/qt-ant-design/tree/v0.3.0">v0.3.0</a>。在项目根目录执行下列命令，将 Qt 路径替换为本机的安装目录。</p>
           <div class="quick-steps">
             <div class="quick-step"><strong>1. 配置 Qt 套件</strong><p>把 <code>CMAKE_PREFIX_PATH</code> 指向当前 Qt5 或 Qt6 安装目录。</p></div>
             <div class="quick-step"><strong>2. 构建 example</strong><p>先验证示例窗口、图标、弹层和高 DPI 表现是否符合预期。</p></div>
@@ -618,15 +620,15 @@ cmake --build build --config Debug --target qt-ant-design-example</code></pre>
           <p>默认构建静态库；需要动态库时传 <code>-DBUILD_SHARED_LIBS=ON</code>。作为子项目被 <code>add_subdirectory()</code> 引入时，示例、测试与逐控件 smoke 默认关闭，只构建库。</p>
         </section>
         <section id="upgrading">
-          <h2>从 v0.1.3 升级到 v0.2.0</h2>
-          <p>请同步更新头文件和库，重新配置 CMake 并编译应用。新版共享库与 v0.1.3 的二进制接口不兼容。</p>
+          <h2>从 v0.2.0 升级到 v0.3.0</h2>
+          <p>请同步更新头文件和库，重新配置 CMake 并编译应用。v0.3.0 对若干组件默认值和布局指标做了对齐 Ant Design 6.7.4 的调整，共享库二进制接口与 v0.2.0 不兼容。</p>
           <ul>
-            <li>若保存了 <code>AntTheme::applyConfiguration</code> 的函数指针，请补上第五个参数 <code>Ant::ThemeDensity</code>。调用 <code>AntRibbonGroup::addAction</code> 时可传入 <code>QIcon{}</code> 明确指定空图标。</li>
-            <li><a href="../components/#antbutton">Button</a> 的焦点环绘制在按钮外侧。默认密度的三档高度为 24、32 和 40 个逻辑像素。</li>
-            <li><a href="../components/#antselect">Select</a> 和 <a href="../components/#anttreeselect">TreeSelect</a> 在选择框内搜索。多选标签按可用宽度换行，布局应留出足够高度。</li>
-            <li><a href="../components/#anttimepicker">TimePicker</a> 点击时间列先预览，确认后提交，Esc 取消。</li>
-            <li><a href="../components/#anttable">Table</a> 的行索引遵循筛选和排序后的顺序。跨页保存选择时，请指定唯一的 <code>rowKey</code>。</li>
+            <li><a href="../components/index.html#anttable">Table</a> 默认改为 Large 且无外边框；需要旧外观可调用 <code>setSize(Ant::Size::Middle)</code> 与 <code>setBordered(true)</code>。</li>
+            <li>部分可选视觉改为显式开启：<a href="../components/index.html#anttree">Tree</a> 复选框/图标、<a href="../components/index.html#antcarousel">Carousel</a> 自动播放与箭头、<a href="../components/index.html#antskeleton">Skeleton</a> 微光动画分别通过 <code>setCheckable(true)</code>、<code>setShowIcon(true)</code>、<code>setAutoPlay(true)</code>、<code>setShowArrows(true)</code>、<code>setActive(true)</code> 打开。</li>
+            <li><a href="../components/index.html#antform">Form</a> 默认项间距为 24 px（行内 16 px），<a href="../components/index.html#antflex">Flex</a> 与 <a href="../components/index.html#antmasonry">Masonry</a> 默认 gap 为 0，<a href="../components/index.html#antsplitter">Splitter</a> 改为 2 px 悬浮分割线并支持折叠按钮；<a href="../components/index.html#antprogress">Progress</a> 圆形/仪表盘默认线宽跟随直径。</li>
+            <li><a href="../components/index.html#antqrcode">QRCode</a> 默认在版本不变时提升纠错等级，并采用更准确的掩码评分；可调用 <code>setBoostLevel(false)</code> 保持请求等级。SVG 图标与评测矩阵的完整变更见更新日志。</li>
           </ul>
+          <p>更完整的迁移说明与新 API 列表见 <a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/CHANGELOG.md">CHANGELOG.md</a>。</p>
         </section>
         <section id="subdir">
           <h2>作为子目录接入</h2>
@@ -676,6 +678,12 @@ target_link_libraries(my-qt-app PRIVATE qt-ant-design::qt-ant-design)</code></pr
 cmake --build build --config Debug --target qt-ant-design-example
 ./build/example/qt-ant-design-example</code></pre>
           <div class="callout">示例程序使用 <code>AntWindow</code>、<code>AntNav</code> 和 <code>AntScrollArea</code> 组织全部 91 个组件页面，另有独立 <code>Showcase</code> 首页，标题栏提供置顶与 Light/Dark 一键切换，是检查主题、滚动、缩放比例和 Qt5/Qt6 视觉一致性的主入口。</div>
+
+          <p>独立官网预览 <code>qt-ant-design-website</code> 同样位于示例工程中，可复现 Ant Design 首页的 Components 与 Dashboard：</p>
+          <pre><code class="language-bash">cmake --build build --config Debug --target qt-ant-design-website
+./build/examples/website/qt-ant-design-website --page dashboard
+./build/examples/website/qt-ant-design-website --dark --capture dashboard.png</code></pre>
+          <p>支持 <code>--page components|dashboard</code>、<code>--dark</code> 与 <code>--capture file.png</code>；键盘 Ctrl/⌘ + 1/2 也可切换页面。源码位于 <a href="https://github.com/sorrowfeng/qt-ant-design/tree/v0.3.0/examples/website">examples/website</a>。</p>
         </section>
         <section id="next-steps">
           <h2>下一步</h2>
@@ -683,13 +691,17 @@ cmake --build build --config Debug --target qt-ant-design-example
             <article class="card"><h3>查找组件</h3><p>按分类或 API 名搜索 91 个组件，查看截图、基本用法、属性、方法和信号。</p><p><a href="../components/">进入组件总览</a></p></article>
             <article class="card"><h3>理解架构</h3><p>了解 token、QProxyStyle、主题切换、绘制模式和桌面扩展组件的边界。</p><p><a href="design.html">设计与架构</a></p></article>
             <article class="card"><h3>验证质量</h3><p>查看 Qt5 / Qt6、高 DPI、视觉审计、测试覆盖和版本发布策略。</p><p><a href="compatibility.html">兼容性与质量</a></p></article>
+            <article class="card"><h3>查询图标</h3><p>浏览内置的 848 个 Ant Design 官方图标，可按风格筛选、搜索名称并复制 SVG 或 C++ 用法。</p><p><a href="../icons/index.html">进入图标库</a></p></article>
             <article class="card"><h3>参与项目</h3><p>阅读开发规范、提交 issue 或拉取请求，一起完善组件库。</p><p><a href="https://github.com/sorrowfeng/qt-ant-design" target="_blank" rel="noopener">GitHub 仓库</a></p></article>
           </div>
         </section>
       </article>
     </section>
   </main>
-  <footer class="footer">qt-ant-design · <a href="https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0">v0.2.0</a> · Qt Widgets implementation of Ant Design · <a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></footer>
+  <footer class="site-footer">
+  <div class="site-footer-inner"><div><h2>相关资源</h2><ul><li><a href="../components/index.html">组件总览</a></li><li><a href="../icons/index.html">图标库</a></li><li><a href="../docs/design.html">设计语言</a></li><li><a href="../docs/getting-started.html">快速开始</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/tree/v0.3.0/examples/website">官网交互预览</a></li></ul></div><div><h2>文档</h2><ul><li><a href="../docs/getting-started.html#upgrading">升级指南</a></li><li><a href="../docs/design.html">设计与架构</a></li><li><a href="../docs/compatibility.html">兼容性与质量</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/visual-audit.md">视觉审计矩阵</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/versioning.md">版本管理与发布</a></li></ul></div><div><h2>社区</h2><ul><li><a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/releases">Releases</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/issues">Issues</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/discussions">Discussions</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/CHANGELOG.md">更新日志</a></li></ul></div><div><h2>更多</h2><ul><li><a href="https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.3.0">下载 v0.3.0</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/tree/v0.3.0">源码 v0.3.0</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/antd-6.7-review.md">Ant Design 6.7.4 对照评审</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/reliability-coverage.md">可靠性覆盖矩阵</a></li><li><a href="https://deepwiki.com/sorrowfeng/qt-ant-design">DeepWiki</a></li></ul></div></div>
+  <div class="site-footer-bottom"><span>© 2026 qt-ant-design · Qt Widgets implementation of Ant Design</span><span>原生 QPainter 与 QProxyStyle 构建 · <a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></span></div>
+</footer>
   <script>
     const escapeHtml = value => value
       .replace(/&/g, '&amp;')
@@ -791,5 +803,7 @@ cmake --build build --config Debug --target qt-ant-design-example
     }
   })();
 </script>
+<script src="../assets/search-index.js" defer></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>

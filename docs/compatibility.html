@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-root="..">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -516,12 +516,13 @@ html[data-theme="dark"] .callout { border-color: #15325b; background: #111a2c; c
 html[data-theme="dark"] .page-hero { background: var(--bg); }
 html[data-theme="dark"] .side a.active { background: #111a2c; }
   </style>
+  <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
   <header class="site-header">
     <a class="brand" href="../index.html"><img src="../assets/qt-ant-design-icon.png" width="1024" height="1024" alt="qt-ant-design logo" decoding="async"><span>qt-ant-design</span></a>
-    <nav class="nav" aria-label="主导航"><a href="../index.html">首页</a><a href="../components/">组件</a><a href="../docs/getting-started.html">指南</a><a href="../docs/design.html">设计</a><a class="active" aria-current="page" href="../docs/compatibility.html">兼容性</a></nav>
+    <nav class="nav" aria-label="主导航"><button class="header-search" type="button" data-search-open aria-label="搜索组件、图标或文档"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4.2-4.2"></path></svg><span class="search-label">搜索文档…</span><kbd>⌘ K</kbd></button><a href="../index.html">首页</a><a href="../components/index.html">组件</a><a href="../icons/index.html">图标</a><a href="../docs/getting-started.html">指南</a><a href="../docs/design.html">设计</a><a class="active" aria-current="page" href="../docs/compatibility.html">兼容性</a></nav>
     <div class="header-actions">
       <div class="header-links">
         <a href="https://github.com/sorrowfeng/qt-ant-design" target="_blank" rel="noopener">GitHub<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>
@@ -534,6 +535,7 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
   <main id="main" tabindex="-1">
     <section class="page-hero">
       <div class="section">
+        <nav class="breadcrumb" aria-label="面包屑"><a href="../index.html">首页</a><span class="sep">/</span><a href="../docs/getting-started.html">文档</a><span class="sep">/</span><span>兼容性与质量</span></nav>
         <span class="eyebrow">Compatibility</span>
         <h1>兼容性与质量</h1>
         <p class="lead">项目同时面向 Qt5 与 Qt6，重点处理控件默认样式、图标渲染、高 DPI、窗口系统和多分辨率显示差异。</p>
@@ -544,7 +546,7 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
         <a href="#snapshot">质量快照</a>
         <a href="#qt">Qt 版本</a>
         <a href="#dpi">高 DPI</a>
-        <a href="#quality">v0.2.0 实测</a>
+        <a href="#quality">v0.3.0 实测</a>
         <a href="#pages">Pages 发布</a>
       </aside>
       <article class="article">
@@ -554,12 +556,12 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
             <article class="card"><h3>Qt5 + Qt6</h3><p>CMake 自动识别 Qt5 / Qt6，最低支持 Qt 5.15.2 和 Qt 6.5.0。</p></article>
             <article class="card"><h3>High DPI</h3><p>按物理像素导出 100%、125%、150%、175% 和 200% 五档截图。</p></article>
             <article class="card"><h3>Icon Parity</h3><p>AntIcon 使用统一 SVG 资源和渲染路径，目标是在 Qt5 与 Qt6 下保持同一视觉结果。</p></article>
-            <article class="card"><h3>162 个 Windows 测试条目</h3><p>v0.2.0 配置 56 项系统测试与 106 项逐控件烟测。其余平台共 161 项。</p></article>
+            <article class="card"><h3>164 个 Windows 测试条目</h3><p>v0.3.0 配置 57 项系统测试与 107 项逐控件烟测；其他平台共 163 项。</p></article>
           </div>
         </section>
         <section id="qt">
           <h2>Qt 版本</h2>
-          <p>CMake 配置时使用 <code>find_package(QT NAMES Qt6 Qt5 ...)</code> 自动识别 Qt6 或 Qt5。v0.2.0 在 macOS 上验证了 Qt 5.15.2 和 Qt 6.11.2。</p>
+          <p>CMake 配置时使用 <code>find_package(QT NAMES Qt6 Qt5 ...)</code> 自动识别 Qt6 或 Qt5。v0.3.0 在 macOS 上验证了 Qt 5.15.2 和 Qt 6.11.2。</p>
           <ul>
             <li>Qt5 / Qt6 AntIcon 渲染保持同一 SVG 资源路径和视觉结果。</li>
             <li>输入框、树、列表、滚动区域、对话框和文件对话框覆盖专项视觉回归。</li>
@@ -572,11 +574,12 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
           <div class="callout">相同逻辑高度的按钮场景在五档缩放下分别导出 136、170、204、238、272 像素高的图像，覆盖控件本体与浮层。</div>
         </section>
         <section id="quality">
-          <h2>2026-12-18 v0.2.0 实测</h2>
-          <p>macOS 上的 Qt 6.11.2 通过 161 项测试，Qt 5.15.2 经 Rosetta 运行，通过 55 项系统测试。Qt 6 开启 ASan 和 UBSan 的 17 项定向检查均通过，未开启泄漏检测。</p>
+          <h2>2026-12-21 v0.3.0 实测</h2>
+          <p>macOS 上的 Qt 6.11.2 通过 <strong>163</strong> 项测试（含 107 项逐控件烟测），Qt 5.15.2 经 Rosetta 运行通过 <strong>56</strong> 项系统测试。Qt 6 开启 ASan 和 UBSan 的 <strong>19</strong> 项定向检查均通过，未开启泄漏检测。</p>
+          <p><strong>分组视觉复核</strong>　按 Ant Design 6.7.4 源码与 Chrome 渲染结果复核 72 项，覆盖通用/布局、数据录入、数据展示、导航与反馈。亮暗主题、禁用/悬停/焦点及代表性弹层均有实测记录，剩余差异见 <a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/visual-audit.md">视觉审计矩阵</a>。</p>
           <p><strong>跨版本渲染</strong>　28 个场景、两套主题、五档缩放，共 280 组 Qt 5 与 Qt 6 截图通过各场景的差异阈值。</p>
-          <p><strong>浏览器对照</strong>　以 Chrome 中的 Ant Design 6.7.4 为参照。基础控件 106 组高度一致，宽度最大差异 2.59 个逻辑像素。输入和选择框 160 组状态检查、六种录入控件的 396 处颜色采样均通过。字体、阴影和动画中间帧仍可能存在差异。</p>
-          <p><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.2.0/docs/antd-6.7-review.md">查看交互清单与万行数据基准</a> · <a href="https://github.com/sorrowfeng/qt-ant-design/actions/workflows/ci.yml?query=branch%3Amain">查看主分支的持续集成结果</a></p>
+          <p><strong>官网预览</strong>　<code>qt-ant-design-website</code> 的 Components 与 Dashboard 页面在 Qt 5 / Qt 6、Cocoa 与 1×、1.25×、2× 离屏下通过自动检查，并提供亮 / 暗主题截图。</p>
+          <p><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/antd-6.7-review.md">查看交互清单与万行数据基准</a> · <a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/visual-review-display.md">分组视觉复核记录</a> · <a href="https://github.com/sorrowfeng/qt-ant-design/actions/workflows/ci.yml?query=branch%3Amain">查看主分支的持续集成结果</a></p>
           <div class="feature-grid">
             <article class="card"><h3>组件可靠性</h3><p>公开组件覆盖 API、信号、生命周期、主题切换和渲染烟测。</p></article>
             <article class="card"><h3>视觉对齐</h3><p>组件截图和 Qt5/Qt6 atlas 对比用于发现渲染差异。</p></article>
@@ -591,7 +594,10 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
       </article>
     </section>
   </main>
-  <footer class="footer">qt-ant-design · <a href="https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0">v0.2.0</a> · Qt Widgets implementation of Ant Design · <a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></footer>
+  <footer class="site-footer">
+  <div class="site-footer-inner"><div><h2>相关资源</h2><ul><li><a href="../components/index.html">组件总览</a></li><li><a href="../icons/index.html">图标库</a></li><li><a href="../docs/design.html">设计语言</a></li><li><a href="../docs/getting-started.html">快速开始</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/tree/v0.3.0/examples/website">官网交互预览</a></li></ul></div><div><h2>文档</h2><ul><li><a href="../docs/getting-started.html#upgrading">升级指南</a></li><li><a href="../docs/design.html">设计与架构</a></li><li><a href="../docs/compatibility.html">兼容性与质量</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/visual-audit.md">视觉审计矩阵</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/versioning.md">版本管理与发布</a></li></ul></div><div><h2>社区</h2><ul><li><a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/releases">Releases</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/issues">Issues</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/discussions">Discussions</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/CHANGELOG.md">更新日志</a></li></ul></div><div><h2>更多</h2><ul><li><a href="https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.3.0">下载 v0.3.0</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/tree/v0.3.0">源码 v0.3.0</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/antd-6.7-review.md">Ant Design 6.7.4 对照评审</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/reliability-coverage.md">可靠性覆盖矩阵</a></li><li><a href="https://deepwiki.com/sorrowfeng/qt-ant-design">DeepWiki</a></li></ul></div></div>
+  <div class="site-footer-bottom"><span>© 2026 qt-ant-design · Qt Widgets implementation of Ant Design</span><span>原生 QPainter 与 QProxyStyle 构建 · <a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></span></div>
+</footer>
 <script>
   (function () {
     var root = document.documentElement;
@@ -646,5 +652,7 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
     }
   })();
 </script>
+<script src="../assets/search-index.js" defer></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>

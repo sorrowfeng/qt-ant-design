@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-root="..">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -517,12 +517,13 @@ html[data-theme="dark"] .callout { border-color: #15325b; background: #111a2c; c
 html[data-theme="dark"] .page-hero { background: var(--bg); }
 html[data-theme="dark"] .side a.active { background: #111a2c; }
   </style>
+  <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
   <header class="site-header">
     <a class="brand" href="../index.html"><img src="../assets/qt-ant-design-icon.png" width="1024" height="1024" alt="qt-ant-design logo" decoding="async"><span>qt-ant-design</span></a>
-    <nav class="nav" aria-label="主导航"><a href="../index.html">首页</a><a href="../components/">组件</a><a href="../docs/getting-started.html">指南</a><a class="active" aria-current="page" href="../docs/design.html">设计</a><a href="../docs/compatibility.html">兼容性</a></nav>
+    <nav class="nav" aria-label="主导航"><button class="header-search" type="button" data-search-open aria-label="搜索组件、图标或文档"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4.2-4.2"></path></svg><span class="search-label">搜索文档…</span><kbd>⌘ K</kbd></button><a href="../index.html">首页</a><a href="../components/index.html">组件</a><a href="../icons/index.html">图标</a><a href="../docs/getting-started.html">指南</a><a class="active" aria-current="page" href="../docs/design.html">设计</a><a href="../docs/compatibility.html">兼容性</a></nav>
     <div class="header-actions">
       <div class="header-links">
         <a href="https://github.com/sorrowfeng/qt-ant-design" target="_blank" rel="noopener">GitHub<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>
@@ -535,6 +536,7 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
   <main id="main" tabindex="-1">
     <section class="page-hero">
       <div class="section">
+        <nav class="breadcrumb" aria-label="面包屑"><a href="../index.html">首页</a><span class="sep">/</span><a href="../docs/getting-started.html">文档</a><span class="sep">/</span><span>设计与架构</span></nav>
         <span class="eyebrow">Design</span>
         <h1>设计与架构</h1>
         <p class="lead">站点和组件库都以 Ant Design 的信息架构为参考，同时保留 Qt Widgets 的原生事件、对象树和布局模型。</p>
@@ -552,10 +554,10 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
         <section id="snapshot">
           <h2>版本快照</h2>
           <div class="feature-grid">
-            <article class="card"><h3>v0.2.0</h3><p>当前发布版。本页记录该版本的适配与验证结果，详见<a href="getting-started.html#upgrading">升级说明</a>。</p></article>
+            <article class="card"><h3>v0.3.0</h3><p>当前发布版。完成 72 项 Ant Design 6.7.4 分组复核并新增官网交互预览，详见<a href="getting-started.html#upgrading">升级说明</a>。</p></article>
             <article class="card"><h3>91 个公开组件</h3><p>涵盖原有 70 个标准组件、BorderBeam、Listy 和 19 个桌面扩展。</p></article>
-            <article class="card"><h3>68 个 Style 类</h3><p>主要组件迁移到 QProxyStyle，API 状态和绘制职责分离；另有 19 个 Qt 风格别名头降低迁移成本。</p></article>
-            <article class="card"><h3>162 个 Windows 测试条目</h3><p>共 56 项系统测试和 106 项逐控件烟测。非 Windows 平台少一项原生窗口检查。</p></article>
+            <article class="card"><h3>69 个 Style 类</h3><p>主要组件迁移到 QProxyStyle，API 状态和绘制职责分离；另有 19 个 Qt 风格别名头降低迁移成本。</p></article>
+            <article class="card"><h3>164 个 Windows 测试条目</h3><p>共 57 项系统测试和 107 项逐控件烟测；其他平台为 56 + 107 = 163 项。</p></article>
           </div>
         </section>
         <section id="principles">
@@ -596,7 +598,10 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
       </article>
     </section>
   </main>
-  <footer class="footer">qt-ant-design · <a href="https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0">v0.2.0</a> · Qt Widgets implementation of Ant Design · <a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></footer>
+  <footer class="site-footer">
+  <div class="site-footer-inner"><div><h2>相关资源</h2><ul><li><a href="../components/index.html">组件总览</a></li><li><a href="../icons/index.html">图标库</a></li><li><a href="../docs/design.html">设计语言</a></li><li><a href="../docs/getting-started.html">快速开始</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/tree/v0.3.0/examples/website">官网交互预览</a></li></ul></div><div><h2>文档</h2><ul><li><a href="../docs/getting-started.html#upgrading">升级指南</a></li><li><a href="../docs/design.html">设计与架构</a></li><li><a href="../docs/compatibility.html">兼容性与质量</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/visual-audit.md">视觉审计矩阵</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/versioning.md">版本管理与发布</a></li></ul></div><div><h2>社区</h2><ul><li><a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/releases">Releases</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/issues">Issues</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/discussions">Discussions</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/CHANGELOG.md">更新日志</a></li></ul></div><div><h2>更多</h2><ul><li><a href="https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.3.0">下载 v0.3.0</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/tree/v0.3.0">源码 v0.3.0</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/antd-6.7-review.md">Ant Design 6.7.4 对照评审</a></li><li><a href="https://github.com/sorrowfeng/qt-ant-design/blob/v0.3.0/docs/reliability-coverage.md">可靠性覆盖矩阵</a></li><li><a href="https://deepwiki.com/sorrowfeng/qt-ant-design">DeepWiki</a></li></ul></div></div>
+  <div class="site-footer-bottom"><span>© 2026 qt-ant-design · Qt Widgets implementation of Ant Design</span><span>原生 QPainter 与 QProxyStyle 构建 · <a href="https://github.com/sorrowfeng/qt-ant-design">GitHub</a></span></div>
+</footer>
 <script>
   (function () {
     var root = document.documentElement;
@@ -651,5 +656,7 @@ html[data-theme="dark"] .side a.active { background: #111a2c; }
     }
   })();
 </script>
+<script src="../assets/search-index.js" defer></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>
