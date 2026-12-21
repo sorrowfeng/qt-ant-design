@@ -1,6 +1,7 @@
 #include "AntQRGenerator.h"
 
 #include <QByteArray>
+#include <QVarLengthArray>
 
 #include "AntTypes.h"
 
@@ -407,32 +408,47 @@ int AntQRGenerator::evaluatePenalty(const QVector<QVector<int>>& matrix)
     int dim = matrix.size();
     int penalty = 0;
 
-    // Condition 1: Adjacent modules in same color (row)
-    for (int r = 0; r < dim; ++r)
-    {
-        int run = 0;
-        int last = -1;
-        for (int c = 0; c < dim; ++c)
+    // Collect alternating light and dark runs, starting and ending with
+    // the quiet zone. Only actual modules count towards the run penalty.
+    const auto linePenalty = [&](bool column, int line) {
+        QVarLengthArray<int, 64> runs;
+        runs.append(0);
+        int score = 0;
+        for (int offset = 0; offset < dim; ++offset)
         {
-            int v = (matrix[r][c] == 1 || matrix[r][c] == 3) ? 1 : 0;
-            if (v == last) { ++run; }
-            else { if (run >= 5) penalty += 3 + (run - 5); run = 1; last = v; }
+            const int value = column ? matrix[offset][line] : matrix[line][offset];
+            const bool dark = value == 1 || value == 3;
+            if (dark != ((runs.size() - 1) % 2 != 0))
+                runs.append(0);
+            const int length = ++runs.last();
+            if (length >= 5)
+                score += length == 5 ? 3 : 1;
         }
-        if (run >= 5) penalty += 3 + (run - 5);
-    }
-    // Columns
-    for (int c = 0; c < dim; ++c)
-    {
-        int run = 0;
-        int last = -1;
-        for (int r = 0; r < dim; ++r)
+        if (runs.size() % 2 == 0)
+            runs.append(0);
+        runs.first() += dim;
+        runs.last() += dim;
+
+        // A finder-like sequence has a 1:1:3:1:1 ratio at any scale.
+        // Count each side with at least four light units, provided that
+        // the opposite side has a light separator of at least one unit.
+        for (int i = 1; i + 5 < runs.size(); i += 2)
         {
-            int v = (matrix[r][c] == 1 || matrix[r][c] == 3) ? 1 : 0;
-            if (v == last) { ++run; }
-            else { if (run >= 5) penalty += 3 + (run - 5); run = 1; last = v; }
+            const int unit = runs[i];
+            if (runs[i + 1] != unit || runs[i + 2] != 3 * unit ||
+                runs[i + 3] != unit || runs[i + 4] != unit)
+                continue;
+            const int before = runs[i - 1];
+            const int after = runs[i + 5];
+            if (before >= 4 * unit && after >= unit)
+                score += 40;
+            if (after >= 4 * unit && before >= unit)
+                score += 40;
         }
-        if (run >= 5) penalty += 3 + (run - 5);
-    }
+        return score;
+    };
+    for (int i = 0; i < dim; ++i)
+        penalty += linePenalty(false, i) + linePenalty(true, i);
 
     // Condition 2: 2x2 blocks of same color
     for (int r = 0; r < dim - 1; ++r)
@@ -445,44 +461,14 @@ int AntQRGenerator::evaluatePenalty(const QVector<QVector<int>>& matrix)
                     ((matrix[r+1][c+1] == 1 || matrix[r+1][c+1] == 3) ? 1 : 0))
                 penalty += 3;
 
-    // Condition 3: finder-like pattern with four light modules immediately
-    // before or after it: 00001011101 or 10111010000.
-    static const int patternA[11] = {0,0,0,0,1,0,1,1,1,0,1};
-    static const int patternB[11] = {1,0,1,1,1,0,1,0,0,0,0};
-    for (int r = 0; r < dim; ++r)
-        for (int c = 0; c <= dim - 11; ++c)
-        {
-            bool matchA = true;
-            bool matchB = true;
-            for (int k = 0; k < 11; ++k)
-            {
-                const int value = (matrix[r][c + k] == 1 || matrix[r][c + k] == 3) ? 1 : 0;
-                matchA = matchA && value == patternA[k];
-                matchB = matchB && value == patternB[k];
-            }
-            if (matchA || matchB) penalty += 40;
-        }
-    for (int c = 0; c < dim; ++c)
-        for (int r = 0; r <= dim - 11; ++r)
-        {
-            bool matchA = true;
-            bool matchB = true;
-            for (int k = 0; k < 11; ++k)
-            {
-                const int value = (matrix[r + k][c] == 1 || matrix[r + k][c] == 3) ? 1 : 0;
-                matchA = matchA && value == patternA[k];
-                matchB = matchB && value == patternB[k];
-            }
-            if (matchA || matchB) penalty += 40;
-        }
-
     // Condition 4: Dark module ratio
     int darkCount = 0;
     for (int r = 0; r < dim; ++r)
         for (int c = 0; c < dim; ++c)
             if (matrix[r][c] == 1 || matrix[r][c] == 3) ++darkCount;
     const int totalModules = dim * dim;
-    penalty += (qAbs(darkCount * 20 - totalModules * 10) / totalModules) * 10;
+    // The 45% and 55% boundaries are inclusive. The module count is odd.
+    penalty += ((qAbs(darkCount * 20 - totalModules * 10) - 1) / totalModules) * 10;
 
     return penalty;
 }

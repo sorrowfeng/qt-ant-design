@@ -18,6 +18,11 @@ public:
     QSize sizeFromContents(ContentsType type, const QStyleOption* option, const QSize& size, const QWidget* widget = nullptr) const override;
     bool drawWidget(QWidget* widget, QPaintEvent* event) override;
 
+    // Use identical line breaks and line boxes for measurement and rendering.
+    static QSize layoutParagraph(const QString& text, const QFont& font, const QRectF& rect,
+                                 int lineHeight, Qt::Alignment alignment = Qt::AlignLeft,
+                                 QPainter* painter = nullptr);
+
 private:
     void drawTypography(const QStyleOption* option, QPainter* painter, const QWidget* widget) const;
 };

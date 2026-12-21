@@ -4,12 +4,14 @@
 
 #include <QDir>
 #include <QFileDialog>
+#include <QPointer>
 #include <QStringList>
 
 #include "AntDialog.h"
 
 class AntButton;
 class AntInput;
+class AntModal;
 class AntSelect;
 class QFileSystemModel;
 class QModelIndex;
@@ -134,6 +136,7 @@ private:
     AcceptMode m_acceptMode = QFileDialog::AcceptOpen;
     FileMode m_fileMode = QFileDialog::ExistingFile;
     Options m_options = QFileDialog::DontUseNativeDialog;
+    QPointer<AntModal> m_overwritePrompt;
     QStringList m_nameFilters;
     QString m_selectedNameFilter;
     QStringList m_selectedFiles;

@@ -127,6 +127,7 @@ protected:
 
 private:
     friend class AntInputStyle;
+    friend class AntInputOTP;
     struct Metrics
     {
         int height = 32;
@@ -166,6 +167,7 @@ private:
     Ant::Status m_status = Ant::Status::Normal;
     Ant::Variant m_variant = Ant::Variant::Outlined;
     bool m_allowClear = false;
+    bool m_otpCell = false;
     bool m_passwordMode = false;
     bool m_passwordVisible = false;
     bool m_searchMode = false;
@@ -187,4 +189,60 @@ private:
     int m_buttonVisibilityChangeCount = 0;
     int m_scopedUpdateCount = 0;
     int m_visualStateApplyCount = 0;
+};
+
+// Input.OTP reuses the normal input frame, variants, status and focus ring.
+class QT_ANT_DESIGN_EXPORT AntInputOTP : public QWidget
+{
+    Q_OBJECT
+    Q_PROPERTY(int length READ length WRITE setLength NOTIFY lengthChanged)
+    Q_PROPERTY(QString text READ text WRITE setText NOTIFY textChanged USER true)
+    Q_PROPERTY(Ant::Size size READ size WRITE setSize NOTIFY sizeChanged)
+    Q_PROPERTY(Ant::Variant variant READ variant WRITE setVariant NOTIFY variantChanged)
+    Q_PROPERTY(Ant::Status status READ status WRITE setStatus NOTIFY statusChanged)
+    Q_PROPERTY(bool masked READ isMasked WRITE setMasked NOTIFY maskedChanged)
+
+public:
+    explicit AntInputOTP(QWidget* parent = nullptr);
+    ~AntInputOTP() override;
+
+    int length() const;
+    void setLength(int length);
+    QString text() const;
+    void setText(const QString& text);
+    void clear();
+    Ant::Size size() const;
+    void setSize(Ant::Size size);
+    Ant::Variant variant() const;
+    void setVariant(Ant::Variant variant);
+    Ant::Status status() const;
+    void setStatus(Ant::Status status);
+    bool isMasked() const;
+    void setMasked(bool masked);
+
+Q_SIGNALS:
+    void lengthChanged(int length);
+    void textChanged(const QString& text);
+    // User edits only. completed is emitted when all cells contain a character.
+    void textEdited(const QString& text);
+    void completed(const QString& text);
+    void sizeChanged(Ant::Size size);
+    void variantChanged(Ant::Variant variant);
+    void statusChanged(Ant::Status status);
+    void maskedChanged(bool masked);
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    void configureCells();
+    void focusCell(int index);
+    void editCell(int index, const QString& value);
+
+    QList<AntInput*> m_cells;
+    QString m_text;
+    Ant::Size m_size = Ant::Size::Middle;
+    Ant::Variant m_variant = Ant::Variant::Outlined;
+    Ant::Status m_status = Ant::Status::Normal;
+    bool m_masked = false;
 };

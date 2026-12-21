@@ -38,6 +38,15 @@ void TestAntTag::propertiesAndSignals()
     tag->setIconText("i");
     QCOMPARE(tag->iconText(), "i");
     QCOMPARE(iconSpy.count(), 1);
+    QSignalSpy nameSpy(tag, &AntTag::iconNameChanged);
+    tag->setIconName(QStringLiteral("ArrowUpOutlined"));
+    QCOMPARE(tag->iconName(), QStringLiteral("ArrowUpOutlined"));
+    QCOMPARE(nameSpy.count(), 1);
+    QSignalSpy strongSpy(tag, &AntTag::strongChanged);
+    tag->setStrong(true);
+    tag->setStrong(true);
+    QVERIFY(tag->isStrong());
+    QCOMPARE(strongSpy.count(), 1);
 
     QSignalSpy closableSpy(tag, &AntTag::closableChanged);
     tag->setClosable(true);
@@ -80,9 +89,13 @@ void TestAntTag::sizeHintInvalidatesForLayoutInputs()
     QVERIFY(longText.width() > initial.width());
     QCOMPARE(tag.sizeHint(), longText);
 
-    tag.setIconText(QStringLiteral("i"));
+    tag.setIconName(QStringLiteral("FacebookOutlined"));
     const QSize withIcon = tag.sizeHint();
     QVERIFY(withIcon.width() > longText.width());
+    tag.setIconName({});
+    QCOMPARE(tag.sizeHint(), longText);
+    tag.setIconText(QStringLiteral("i"));
+    QCOMPARE(tag.sizeHint(), withIcon);
 
     tag.setClosable(true);
     const QSize withClose = tag.sizeHint();

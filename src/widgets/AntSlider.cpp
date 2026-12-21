@@ -16,6 +16,7 @@
 
 #include "../styles/AntSliderStyle.h"
 #include "core/AntTheme.h"
+#include "styles/AntPopupShadow_p.h"
 
 namespace
 {
@@ -30,7 +31,8 @@ class SliderValueBubble : public QWidget
 {
 public:
     explicit SliderValueBubble(QWidget* parent)
-        : QWidget(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
+        : QWidget(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint |
+                          Qt::WindowTransparentForInput)
     {
         setObjectName(QStringLiteral("antSliderValueBubble"));
         setAttribute(Qt::WA_TranslucentBackground, true);
@@ -54,7 +56,8 @@ public:
         QFont f = font();
         f.setPixelSize(antTheme->tokens().fontSizeSM);
         const QFontMetrics fm(f);
-        return QSize(qMax(32, fm.horizontalAdvance(m_text) + 16), fm.height() + 16);
+        constexpr int extra = 2 * AntPopupShadow::Margin;
+        return QSize(qMax(32, fm.horizontalAdvance(m_text) + 16) + extra, fm.height() + 16 + extra);
     }
 
 protected:
@@ -63,13 +66,14 @@ protected:
         Q_UNUSED(event)
 
         const auto& token = antTheme->tokens();
-        const QRectF bubble = rect().adjusted(0.5, 0.5, -0.5, -6.5);
+        constexpr int margin = AntPopupShadow::Margin;
+        const QRectF bubble = rect().adjusted(margin, margin, -margin, -margin - 6);
         const qreal radius = token.borderRadiusSM;
         const qreal arrowHalfWidth = 5.0;
         const qreal arrowCenter = qBound(bubble.left() + radius + arrowHalfWidth,
                                          static_cast<qreal>(rect().center().x()),
                                          bubble.right() - radius - arrowHalfWidth);
-        const qreal arrowTipY = rect().bottom() - 1.0;
+        const qreal arrowTipY = rect().bottom() - margin - 1.0;
         QPainterPath path;
         path.moveTo(bubble.left() + radius, bubble.top());
         path.lineTo(bubble.right() - radius, bubble.top());
@@ -88,6 +92,7 @@ protected:
         QColor bg = antTheme->isDarkMode() ? QColor("#424242") : QColor("#262626");
         QPainter painter(this);
         painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+        AntPopupShadow::drawForPanel(painter, bubble);
         painter.setPen(Qt::NoPen);
         painter.setBrush(bg);
         painter.drawPath(path);
@@ -1058,24 +1063,26 @@ void AntSlider::updateValueBubble()
     bubble->adjustSize();
 
     const QPoint globalCenter = mapToGlobal(handleRectForValue(metrics(), display).center().toPoint());
+    constexpr int margin = AntPopupShadow::Margin;
+    const QSize visibleSize = bubble->size() - QSize(2 * margin, 2 * margin);
     QPoint topLeft;
     if (m_orientation == Qt::Vertical)
     {
-        topLeft = QPoint(globalCenter.x() + 12, globalCenter.y() - bubble->height() / 2);
+        topLeft = QPoint(globalCenter.x() + 12, globalCenter.y() - visibleSize.height() / 2);
     }
     else
     {
-        topLeft = QPoint(globalCenter.x() - bubble->width() / 2, globalCenter.y() - bubble->height() - 10);
+        topLeft = QPoint(globalCenter.x() - visibleSize.width() / 2, globalCenter.y() - visibleSize.height() - 10);
     }
 
     if (QScreen* screen = this->screen())
     {
         const QRect available = screen->availableGeometry();
-        topLeft.setX(qBound(available.left() + 4, topLeft.x(), available.right() - bubble->width() - 4));
-        topLeft.setY(qBound(available.top() + 4, topLeft.y(), available.bottom() - bubble->height() - 4));
+        topLeft.setX(qBound(available.left() + 4, topLeft.x(), available.right() - visibleSize.width() - 4));
+        topLeft.setY(qBound(available.top() + 4, topLeft.y(), available.bottom() - visibleSize.height() - 4));
     }
 
-    bubble->move(topLeft);
+    bubble->move(topLeft - QPoint(margin, margin));
     if (!bubble->isVisible())
     {
         bubble->show();

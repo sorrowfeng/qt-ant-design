@@ -26,12 +26,12 @@
 #include "core/AntStyleBase.h"
 #include "core/AntTheme.h"
 #include "core/AntThemeRefresh_p.h"
-#include "styles/AntPalette.h"
+#include "styles/AntPopupShadow_p.h"
 #include "widgets/AntIcon.h"
 
 namespace
 {
-constexpr int kListContextMenuShadowMargin = 18;
+constexpr int kListContextMenuShadowMargin = AntPopupShadow::Margin;
 constexpr int kListContextMenuPanelInset = 1;
 constexpr int kListContextMenuMinWidth = 148;
 constexpr int kListContextMenuMaxWidth = 320;
@@ -151,11 +151,9 @@ public:
     void popupAt(const QPoint& globalPos)
     {
         rebuildGeometry();
-        QRect geometry(globalPos, size());
+        const QPoint inset(AntPopupShadow::Margin, AntPopupShadow::Margin);
         const QRect screenRect = availableScreenGeometryForListPopup(globalPos, parentWidget());
-        geometry.moveLeft(qBound(screenRect.left() + 4, geometry.left(), screenRect.right() - geometry.width() - 4));
-        geometry.moveTop(qBound(screenRect.top() + 4, geometry.top(), screenRect.bottom() - geometry.height() - 4));
-        setGeometry(geometry);
+        setGeometry(AntPopupShadow::fitToScreen(QRect(globalPos - inset, size()), screenRect));
         installGlobalEventFilter();
         show();
         raise();
@@ -172,7 +170,7 @@ protected:
         if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)
         {
             auto* mouseEvent = static_cast<QMouseEvent*>(event);
-            if (!geometry().contains(antEventGlobalPosition(mouseEvent)))
+            if (!AntPopupShadow::panelRect(geometry()).contains(antEventGlobalPosition(mouseEvent)))
             {
                 close();
             }
@@ -200,23 +198,8 @@ protected:
     void paintEvent(QPaintEvent* event) override
     {
         Q_UNUSED(event)
-        const auto& token = antTheme->tokens();
         QPainter painter(this);
-        painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-
-        const QRect panel = rect().adjusted(kListContextMenuShadowMargin,
-                                            kListContextMenuShadowMargin,
-                                            -kListContextMenuShadowMargin,
-                                            -kListContextMenuShadowMargin);
-        antTheme->drawEffectShadow(&painter, panel, 12, token.borderRadiusLG, 0.72);
-        const QColor border = antTheme->isDarkMode()
-                                  ? AntPalette::alpha(token.colorTextLightSolid, 0.18)
-                                  : token.colorBorder;
-        painter.setPen(QPen(border, token.lineWidth));
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(QRectF(panel).adjusted(0.5, 0.5, -0.5, -0.5),
-                                token.borderRadiusLG,
-                                token.borderRadiusLG);
+        AntPopupShadow::drawSurface(painter, AntPopupShadow::panelRect(rect()));
     }
 
     void hideEvent(QHideEvent* event) override

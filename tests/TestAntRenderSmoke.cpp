@@ -275,6 +275,9 @@ QList<RenderCase> renderCases()
         {"AntInput", [](QWidget* p) { return new AntInput(p); }, [](QWidget* w) {
              qobject_cast<AntInput*>(w)->setText(QStringLiteral("Input"));
          }},
+        {"AntInputOTP", [](QWidget* p) { return new AntInputOTP(p); }, [](QWidget* w) {
+             qobject_cast<AntInputOTP*>(w)->setText(QStringLiteral("4320"));
+         }},
         {"AntInputDialog", [](QWidget* p) { return new AntInputDialog(p); }, [](QWidget* w) {
              auto* dialog = qobject_cast<AntInputDialog*>(w);
              dialog->setWindowTitle(QStringLiteral("Input"));

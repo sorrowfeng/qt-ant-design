@@ -13,6 +13,7 @@
 #include <QPainterPath>
 #include <QScreen>
 #include <QScopedValueRollback>
+#include <QStyleOption>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
@@ -26,11 +27,11 @@
 #include "core/AntTheme.h"
 #include "core/AntThemeRefresh_p.h"
 #include "styles/AntIconPainter.h"
-#include "styles/AntPalette.h"
+#include "styles/AntPopupShadow_p.h"
 
 namespace
 {
-constexpr int kSubMenuPopupShadowMargin = 32;
+constexpr int kSubMenuPopupShadowMargin = AntPopupShadow::Margin;
 constexpr int kSubMenuPopupInnerPadding = 4;
 
 QColor withAlpha(QColor color, int alpha)
@@ -41,11 +42,19 @@ QColor withAlpha(QColor color, int alpha)
 
 bool hasIcon(const AntMenuItem& item)
 {
-    return item.iconType != Ant::IconType::None || !item.iconText.isEmpty();
+    return !item.iconName.isEmpty() || item.iconType != Ant::IconType::None || !item.iconText.isEmpty();
 }
 
 void drawMenuIcon(QPainter& painter, const AntMenuItem& item, const QRectF& rect, const QColor& color)
 {
+    if (!item.iconName.isEmpty())
+    {
+        const auto dpr = painter.device()->devicePixelRatioF();
+        auto icon = AntIcon::renderPixmap(item.iconName, qRound(rect.width() * dpr), color);
+        icon.setDevicePixelRatio(dpr);
+        painter.drawPixmap(rect.topLeft(), icon);
+        return;
+    }
     if (item.iconType == Ant::IconType::None)
     {
         painter.drawText(rect.toRect(), Qt::AlignCenter, item.iconText.left(2));
@@ -132,6 +141,12 @@ public:
         });
     }
 
+    void syncColors()
+    {
+        m_menu->setMenuTheme(m_owner->menuTheme());
+        m_menu->setDarkItemColors(m_owner->darkItemColors());
+    }
+
     void rebuild(const QString& parentKey)
     {
         if (!m_owner || !m_menu)
@@ -140,10 +155,9 @@ public:
         }
 
         m_menu->setMode(Ant::MenuMode::Vertical);
-        m_menu->setMenuTheme(m_owner->menuTheme());
+        syncColors();
         m_menu->setSelectable(m_owner->isSelectable());
-        m_menu->clearItems();
-        m_menu->setSelectedKey(m_owner->selectedKey());
+        QVector<AntMenuItem> children;
 
         int maxTextWidth = 88;
         QFont textFont = m_menu->font();
@@ -156,16 +170,16 @@ public:
             {
                 continue;
             }
-            if (item.iconType != Ant::IconType::None)
-            {
-                m_menu->addItem(item.key, item.label, item.iconType, item.extra, item.disabled, item.danger);
-            }
-            else
-            {
-                m_menu->addItem(item.key, item.label, item.iconText, item.extra, item.disabled, item.danger);
-            }
+            auto child = item;
+            child.parentKey.clear();
+            child.level = 0;
+            // The owning menu dispatches the action after the popup closes.
+            child.action.clear();
+            children.append(child);
             maxTextWidth = qMax(maxTextWidth, fm.horizontalAdvance(item.label));
         }
+        m_menu->setItems(children);
+        m_menu->setSelectedKey(m_owner->selectedKey());
 
         const auto& token = antTheme->tokens();
         const int popupMenuWidth = qBound(128, maxTextWidth + token.paddingLG * 2 + 32, 260);
@@ -180,21 +194,8 @@ protected:
     void paintEvent(QPaintEvent* event) override
     {
         Q_UNUSED(event)
-        const auto& token = antTheme->tokens();
         QPainter painter(this);
-        painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-        const QRect panel = rect().adjusted(kSubMenuPopupShadowMargin,
-                                            kSubMenuPopupShadowMargin,
-                                            -kSubMenuPopupShadowMargin,
-                                            -kSubMenuPopupShadowMargin);
-        antTheme->drawEffectShadow(&painter, panel, 12, token.borderRadiusLG, 0.72);
-        const QColor border = antTheme->isDarkMode()
-                                  ? AntPalette::alpha(token.colorTextLightSolid, 0.18)
-                                  : token.colorBorder;
-        painter.setPen(QPen(border, token.lineWidth));
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(QRectF(panel).adjusted(0.5, 0.5, -0.5, -0.5),
-                                token.borderRadiusLG, token.borderRadiusLG);
+        AntPopupShadow::drawSurface(painter, AntPopupShadow::panelRect(rect()));
     }
 
     void enterEvent(AntEnterEvent* event) override
@@ -289,8 +290,19 @@ void AntMenu::setMenuTheme(Ant::MenuTheme theme)
         return;
     }
     m_menuTheme = theme;
+    if (m_subMenuPopup)
+        m_subMenuPopup->syncColors();
     update();
     Q_EMIT menuThemeChanged(m_menuTheme);
+}
+
+void AntMenu::setDarkItemColors(const DarkItemColors& colors)
+{
+    m_darkItemColors = colors;
+    if (m_subMenuPopup)
+        m_subMenuPopup->syncColors();
+    if (m_menuTheme == Ant::MenuTheme::Dark)
+        update();
 }
 
 bool AntMenu::isInlineCollapsed() const { return m_inlineCollapsed; }
@@ -400,6 +412,24 @@ void AntMenu::setOpenKeys(const QStringList& keys)
 
 int AntMenu::inlineIndent() const { return m_inlineIndent; }
 
+void AntMenu::setExpandIconVisible(bool visible)
+{
+    if (m_expandIconVisible == visible)
+        return;
+    m_expandIconVisible = visible;
+    update();
+    Q_EMIT expandIconVisibleChanged(visible);
+}
+
+void AntMenu::setBordered(bool bordered)
+{
+    if (m_bordered == bordered)
+        return;
+    m_bordered = bordered;
+    update();
+    Q_EMIT borderedChanged(bordered);
+}
+
 void AntMenu::setInlineIndent(int indent)
 {
     indent = std::max(8, indent);
@@ -424,7 +454,7 @@ bool AntMenu::eventFilter(QObject* watched, QEvent* event)
             const QPoint globalPos = antEventGlobalPosition(mouseEvent);
             const QRect menuRect(mapToGlobal(QPoint(0, 0)), size());
             const bool insideMenu = menuRect.contains(globalPos);
-            const bool insidePopup = m_subMenuPopup->geometry().contains(globalPos);
+            const bool insidePopup = AntPopupShadow::panelRect(m_subMenuPopup->geometry()).contains(globalPos);
             if (!insideMenu && !insidePopup)
             {
                 hideSubMenuPopup();
@@ -668,7 +698,7 @@ QSize AntMenu::sizeHint() const
     const auto& token = antTheme->tokens();
     if (m_mode == Ant::MenuMode::Horizontal)
     {
-        int width = token.paddingSM;
+        int width = 0;
         for (const auto& item : m_items)
         {
             if (item.parentKey.isEmpty() && !item.divider)
@@ -676,11 +706,11 @@ QSize AntMenu::sizeHint() const
                 width += horizontalItemWidth(item);
             }
         }
-        return QSize(std::max(width, 240), 48);
+        return QSize(std::max(width, 240), itemHeight());
     }
 
     const int width = m_inlineCollapsed ? 80 : (m_compact ? 120 : 240);
-    const int verticalPadding = m_compact ? token.paddingXXS : token.paddingXS;
+    const int verticalPadding = m_compact ? 0 : token.paddingXXS;
     const auto visible = visibleItems();
     int contentHeight = verticalPadding;
     if (!visible.isEmpty())
@@ -703,18 +733,9 @@ void AntMenu::paintEvent(QPaintEvent* event)
     QPainter painter(this);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
-    // Background
-    painter.fillRect(rect(), menuBackgroundColor());
-
-    // Right/bottom separator line (for vertical/inline or horizontal bar)
-    if (m_menuTheme != Ant::MenuTheme::Dark)
-    {
-        painter.setPen(QPen(token.colorSplit, token.lineWidth));
-        if (m_mode == Ant::MenuMode::Horizontal)
-        {
-            painter.drawLine(rect().bottomLeft(), rect().bottomRight());
-        }
-    }
+    QStyleOption option;
+    option.initFrom(this);
+    style()->drawPrimitive(QStyle::PE_Widget, &option, &painter, this);
 
     // Items
     const auto visible = visibleItems();
@@ -746,6 +767,8 @@ void AntMenu::mouseMoveEvent(QMouseEvent* event)
     {
         const int previous = m_hoveredIndex;
         m_hoveredIndex = index;
+        setCursor(index >= 0 && !m_items.at(index).disabled && !m_items.at(index).divider
+                      ? Qt::PointingHandCursor : Qt::ArrowCursor);
         updateItemStateRegion(previous, m_hoveredIndex);
     }
     if (isPopupMode() && index >= 0 && index < m_items.size() && m_items.at(index).subMenu && !m_items.at(index).disabled)
@@ -807,6 +830,25 @@ void AntMenu::leaveEvent(QEvent* event)
 void AntMenu::keyPressEvent(QKeyEvent* event)
 {
     const int key = event->key();
+    if (!isPopupMode() && (key == Qt::Key_Left || key == Qt::Key_Right))
+    {
+        const int current = m_keyboardIndex >= 0 ? m_keyboardIndex : indexForKey(m_selectedKey);
+        if (current >= 0)
+        {
+            const auto item = m_items.at(current);
+            if (key == Qt::Key_Left && !item.parentKey.isEmpty())
+            {
+                setKeyboardIndex(indexForKey(item.parentKey));
+                return;
+            }
+            if (item.subMenu && !item.disabled && isOpen(item.key) != (key == Qt::Key_Right))
+            {
+                setKeyboardIndex(current);
+                toggleOpen(item.key);
+                return;
+            }
+        }
+    }
     const bool forward = key == Qt::Key_Down || key == Qt::Key_Right;
     if (forward || key == Qt::Key_Up || key == Qt::Key_Left)
     {
@@ -864,8 +906,8 @@ QList<AntMenu::VisibleItem> AntMenu::visibleItems() const
     QList<VisibleItem> visible;
     if (m_mode == Ant::MenuMode::Horizontal)
     {
-        int x = token.paddingXS;
-        const int h = height() > 0 ? height() : 48;
+        int x = 0;
+        const int h = height() > 0 ? height() : itemHeight();
         for (int i = 0; i < m_items.size(); ++i)
         {
             const AntMenuItem& item = m_items.at(i);
@@ -886,7 +928,8 @@ QList<AntMenu::VisibleItem> AntMenu::visibleItems() const
         return visible;
     }
 
-    int y = m_compact ? token.paddingXXS : token.paddingXS;
+    int y = m_compact ? 0 : token.paddingXXS;
+    bool previousChild = false;
     const int w = width() > 0 ? width() : (m_inlineCollapsed ? 80 : (m_compact ? 120 : 240));
     for (int i = 0; i < m_items.size(); ++i)
     {
@@ -899,8 +942,15 @@ QList<AntMenu::VisibleItem> AntMenu::visibleItems() const
         const int baseHeight = item.divider ? (m_compact ? 8 : 12) : itemHeight();
         const qreal progress = childItem ? subMenuProgress(item.parentKey) : 1.0;
         const int h = qMax(1, qRound(baseHeight * progress));
+        if (!m_compact && !visible.isEmpty())
+        {
+            // Each sub-menu starts and ends a separate list with its own item margin.
+            const int gap = previousChild != childItem ? 2 * token.paddingXXS : token.paddingXXS;
+            y += qRound(gap * progress);
+        }
         visible.append({i, QRect(0, y, w, h)});
         y += h;
+        previousChild = childItem;
     }
     m_cachedVisibleItems = visible;
     m_visibleItemsCacheSize = cacheSize;
@@ -972,7 +1022,7 @@ int AntMenu::nextSelectableVisibleIndex(int from, int direction) const
     {
         index = (index + direction + items.count()) % items.count();
         const AntMenuItem& item = m_items.at(items.at(index).index);
-        if (!item.disabled && !item.divider && !item.subMenu)
+        if (!item.disabled && !item.divider && (!item.subMenu || !isPopupMode()))
         {
             return items.at(index).index;
         }
@@ -1323,7 +1373,7 @@ void AntMenu::animateSubMenu(const QString& key, bool open)
 
     const qreal start = subMenuProgress(key);
     const qreal end = open ? 1.0 : 0.0;
-    if (qAbs(start - end) < 0.001)
+    if (!isVisible() || qAbs(start - end) < 0.001)
     {
         m_subMenuProgress[key] = end;
         updateMenuGeometry();
@@ -1490,9 +1540,7 @@ QRect AntMenu::popupGeometryForItem(int itemIndex, const QSize& popupSize) const
     }
 
     const QRect screenRect = availableScreenGeometryFor(this);
-    geometry.moveLeft(qBound(screenRect.left() + 4, geometry.left(), screenRect.right() - geometry.width() - 4));
-    geometry.moveTop(qBound(screenRect.top() + 4, geometry.top(), screenRect.bottom() - geometry.height() - 4));
-    return geometry;
+    return AntPopupShadow::fitToScreen(geometry, screenRect);
 }
 
 void AntMenu::activateItem(int itemIndex)
@@ -1543,9 +1591,9 @@ int AntMenu::itemHeight() const
 {
     if (m_mode == Ant::MenuMode::Horizontal)
     {
-        return 48;
+        return qRound(antTheme->tokens().controlHeightLG * 1.15);
     }
-    return m_compact ? 32 : 40;
+    return m_compact ? antTheme->tokens().controlHeight : antTheme->tokens().controlHeightLG;
 }
 
 int AntMenu::horizontalItemWidth(const AntMenuItem& item) const
@@ -1554,9 +1602,8 @@ int AntMenu::horizontalItemWidth(const AntMenuItem& item) const
     QFont f = font();
     f.setPixelSize(token.fontSize);
     const int textWidth = QFontMetrics(f).horizontalAdvance(item.label);
-    const int iconWidth = hasIcon(item) ? 22 : 0;
-    const int arrowWidth = 0;
-    return std::max(72, textWidth + iconWidth + arrowWidth + token.paddingLG * 2);
+    const int iconWidth = hasIcon(item) ? token.fontSize + 10 : 0;
+    return textWidth + iconWidth + token.padding * 2;
 }
 
 QRect AntMenu::itemContentRect(const QRect& rect, const AntMenuItem& item) const
@@ -1564,21 +1611,11 @@ QRect AntMenu::itemContentRect(const QRect& rect, const AntMenuItem& item) const
     const auto& token = antTheme->tokens();
     if (m_mode == Ant::MenuMode::Horizontal)
     {
-        return rect.adjusted(token.paddingSM, 6, -token.paddingSM, -6);
+        return rect.adjusted(token.padding, 0, -token.padding, 0);
     }
-    const int left = m_inlineCollapsed ? token.paddingSM
-        : (m_compact ? token.paddingXXS : token.paddingSM) + item.level * m_inlineIndent;
-    const int verticalInset = m_compact ? 3 : 4;
-    return rect.adjusted(left, verticalInset, -token.paddingSM, -verticalInset);
-}
-
-QColor AntMenu::menuBackgroundColor() const
-{
-    if (m_menuTheme == Ant::MenuTheme::Dark)
-    {
-        return antTheme->tokens().colorBgMenuDark;
-    }
-    return antTheme->tokens().colorBgContainer;
+    if (m_compact)
+        return rect;
+    return rect.adjusted(token.paddingXXS, 0, -token.paddingXXS, 0);
 }
 
 QColor AntMenu::itemTextColor(const AntMenuItem& item, bool selected, bool hovered) const
@@ -1598,7 +1635,9 @@ QColor AntMenu::itemTextColor(const AntMenuItem& item, bool selected, bool hover
         {
             return hovered ? token.colorErrorHover : token.colorError;
         }
-        return hovered ? token.colorTextLightSolid : withAlpha(Qt::white, 166);
+        if (hovered)
+            return token.colorTextLightSolid;
+        return m_darkItemColors.text.isValid() ? m_darkItemColors.text : withAlpha(Qt::white, 166);
     }
 
     if (item.disabled)
@@ -1609,7 +1648,7 @@ QColor AntMenu::itemTextColor(const AntMenuItem& item, bool selected, bool hover
     {
         return selected ? token.colorError : (hovered ? token.colorErrorHover : token.colorError);
     }
-    if (selected || hovered)
+    if (selected || (hovered && m_mode == Ant::MenuMode::Horizontal))
     {
         return token.colorPrimary;
     }
@@ -1623,22 +1662,26 @@ QColor AntMenu::itemBackgroundColor(const AntMenuItem& item, bool selected, bool
     {
         return Qt::transparent;
     }
-    if (m_mode == Ant::MenuMode::Horizontal)
-    {
-        if (m_menuTheme == Ant::MenuTheme::Dark && selected)
-        {
-            return item.danger ? token.colorError : token.colorPrimary;
-        }
-        return Qt::transparent;
-    }
     if (m_menuTheme == Ant::MenuTheme::Dark)
     {
         if (selected)
         {
-            return item.danger ? token.colorError : token.colorPrimary;
+            if (item.danger)
+                return token.colorError;
+            return m_darkItemColors.selectedBackground.isValid()
+                ? m_darkItemColors.selectedBackground : token.colorPrimary;
         }
-        return (hovered || pressed) ? antTheme->tokens().colorBgMenuDarkItemHover : Qt::transparent;
+        if (hovered || pressed)
+        {
+            if (m_darkItemColors.hoverBackground.isValid())
+                return m_darkItemColors.hoverBackground;
+            if (m_mode != Ant::MenuMode::Horizontal)
+                return token.colorBgMenuDarkItemHover;
+        }
+        return Qt::transparent;
     }
+    if (m_mode == Ant::MenuMode::Horizontal)
+        return Qt::transparent;
     if (selected)
     {
         return item.danger ? token.colorErrorBg : token.colorPrimaryBg;
@@ -1654,7 +1697,8 @@ void AntMenu::drawItem(QPainter& painter, const AntMenuItem& item, const QRect& 
 {
     const auto& token = antTheme->tokens();
     const QRect content = itemContentRect(rect, item);
-    const QColor bg = itemBackgroundColor(item, selected, hovered, pressed);
+    const bool inlineMode = m_mode == Ant::MenuMode::Inline && !m_compact;
+    const QColor bg = itemBackgroundColor(item, selected && !(inlineMode && item.subMenu), hovered, pressed);
     painter.setPen(Qt::NoPen);
     painter.setBrush(bg);
 
@@ -1663,7 +1707,8 @@ void AntMenu::drawItem(QPainter& painter, const AntMenuItem& item, const QRect& 
     {
         bgRect.adjust(4, 7, -4, -7);
     }
-    painter.drawRoundedRect(bgRect, token.borderRadiusLG, token.borderRadiusLG);
+    const int radius = m_compact ? token.borderRadiusSM : token.borderRadiusLG;
+    painter.drawRoundedRect(bgRect, radius, radius);
 
     if ((selected || hovered) && m_mode == Ant::MenuMode::Horizontal)
     {
@@ -1671,7 +1716,8 @@ void AntMenu::drawItem(QPainter& painter, const AntMenuItem& item, const QRect& 
             ? token.colorTextLightSolid
             : (item.danger ? token.colorError : token.colorPrimary);
         painter.setBrush(activeColor);
-        painter.drawRoundedRect(QRectF(content.left() + token.paddingSM, rect.bottom() - 3, content.width() - token.paddingSM * 2, 3), 1.5, 1.5);
+        painter.fillRect(QRect(content.left(), rect.bottom() + 1 - 2 * token.lineWidth,
+                               content.width(), 2 * token.lineWidth), activeColor);
     }
 
     QFont textFont = painter.font();
@@ -1680,8 +1726,10 @@ void AntMenu::drawItem(QPainter& painter, const AntMenuItem& item, const QRect& 
     painter.setFont(textFont);
     painter.setPen(itemTextColor(item, selected, hovered));
 
-    int x = content.left() + token.paddingXS;
-    const int iconSize = 20;
+    const int indent = inlineMode
+        ? int(qMin<qint64>(content.width(), (qint64(qMax(0, item.level)) + 1) * m_inlineIndent))
+        : m_mode == Ant::MenuMode::Horizontal ? 0 : m_compact ? token.paddingSM : token.padding;
+    int x = content.left() + indent;
     if (hasIcon(item))
     {
         if (m_inlineCollapsed)
@@ -1690,9 +1738,10 @@ void AntMenu::drawItem(QPainter& painter, const AntMenuItem& item, const QRect& 
             drawMenuIcon(painter, item, centeredIcon, itemTextColor(item, selected, hovered));
             return;
         }
-        const QRectF iconRect(x + 2, content.center().y() - 8, 16, 16);
+        const int side = token.fontSize;
+        const QRectF iconRect(x, content.y() + (content.height() - side) / 2, side, side);
         drawMenuIcon(painter, item, iconRect, itemTextColor(item, selected, hovered));
-        x += iconSize + token.marginXS;
+        x += side + (m_compact ? token.marginXS : 10);
     }
     else if (m_inlineCollapsed)
     {
@@ -1700,9 +1749,9 @@ void AntMenu::drawItem(QPainter& painter, const AntMenuItem& item, const QRect& 
         return;
     }
 
-    const int rightReserve = (item.subMenu && m_mode != Ant::MenuMode::Horizontal ? 20 : 0)
+    const int rightReserve = (item.subMenu && m_expandIconVisible && m_mode != Ant::MenuMode::Horizontal ? 20 : 0)
         + (!item.extra.isEmpty() ? 48 : 0);
-    painter.drawText(QRect(x, content.top(), content.right() - x - rightReserve, content.height()),
+    painter.drawText(QRect(x, content.top(), content.right() + 1 - x - rightReserve, content.height()),
                      Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
                      item.label);
 
@@ -1714,7 +1763,7 @@ void AntMenu::drawItem(QPainter& painter, const AntMenuItem& item, const QRect& 
                          item.extra);
     }
 
-    if (item.subMenu && !m_inlineCollapsed && m_mode != Ant::MenuMode::Horizontal)
+    if (item.subMenu && m_expandIconVisible && !m_inlineCollapsed && m_mode != Ant::MenuMode::Horizontal)
     {
         const Ant::IconType arrowIcon = (m_mode == Ant::MenuMode::Inline && isOpen(item.key))
             ? Ant::IconType::Down

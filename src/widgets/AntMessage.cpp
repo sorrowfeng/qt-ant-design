@@ -615,17 +615,7 @@ QPixmap AntMessage::cachedShadowPixmap() const
 
     ++m_shadowBuildCount;
     m_shadowPixmapCacheKey = key;
-    const QSize pixmapSize(qMax(1, qRound(width() * ratio)), qMax(1, qRound(height() * ratio)));
-    QPixmap pixmap(pixmapSize);
-    pixmap.setDevicePixelRatio(ratio);
-    pixmap.fill(Qt::transparent);
-
-    QPainter painter(&pixmap);
-    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-    AntFeedbackOverlay::drawShadow(painter, layout.bubbleRect, layout.radius, 0.76);
-    painter.end();
-
-    m_shadowPixmapCache = pixmap;
+    m_shadowPixmapCache = AntFeedbackOverlay::panelShadowPixmap(size(), ratio, layout.bubbleRect);
     syncMessagePerfCounters();
     return m_shadowPixmapCache;
 }

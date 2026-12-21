@@ -7,6 +7,7 @@
 
 #include "../styles/AntSpaceStyle.h"
 #include "core/AntTheme.h"
+#include "private/AntFlowLayout.h"
 
 AntSpace::AntSpace(QWidget* parent)
     : QWidget(parent)
@@ -14,9 +15,7 @@ AntSpace::AntSpace(QWidget* parent)
     installAntStyle<AntSpaceStyle>(this);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    m_layout = new QHBoxLayout(this);
-    m_layout->setContentsMargins(0, 0, 0, 0);
-    m_layout->setSpacing(spacingValue());
+    m_layout = createLayoutForOrientation();
     syncPerfCounters();
 }
 
@@ -320,13 +319,13 @@ Qt::Alignment AntSpace::childAlignment() const
         : (m_orientation == Ant::Orientation::Horizontal ? Qt::AlignLeft | Qt::AlignVCenter : Qt::AlignLeft);
 }
 
-QBoxLayout* AntSpace::createLayoutForOrientation()
+QLayout* AntSpace::createLayoutForOrientation()
 {
-    QBoxLayout* layout = nullptr;
-    if (m_orientation == Ant::Orientation::Horizontal)
-    {
+    QLayout* layout = nullptr;
+    if (m_orientation == Ant::Orientation::Horizontal && m_wrap)
+        layout = new AntFlowLayout(this);
+    else if (m_orientation == Ant::Orientation::Horizontal)
         layout = new QHBoxLayout(this);
-    }
     else
     {
         layout = new QVBoxLayout(this);
@@ -334,9 +333,11 @@ QBoxLayout* AntSpace::createLayoutForOrientation()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(spacingValue());
     if (m_alignment)
-    {
         layout->setAlignment(m_alignment);
-    }
+    else if (m_orientation == Ant::Orientation::Vertical)
+        layout->setAlignment(Qt::AlignTop);
+    else if (!m_wrap)
+        layout->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     return layout;
 }
 
@@ -377,11 +378,13 @@ void AntSpace::appendWidgetToLayout(QWidget* widget, int itemIndex)
     {
         if (auto* sepCopy = createSeparatorCopy())
         {
-            m_layout->addWidget(sepCopy, 0, alignment);
+            m_layout->addWidget(sepCopy);
+            m_layout->setAlignment(sepCopy, alignment);
         }
     }
 
-    m_layout->addWidget(widget, 0, alignment);
+    m_layout->addWidget(widget);
+    m_layout->setAlignment(widget, alignment);
 }
 
 void AntSpace::invalidateSizeCache()
@@ -401,7 +404,10 @@ void AntSpace::rebuildLayout()
     }
 
     m_layout = createLayoutForOrientation();
-    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    const bool wrap = m_wrap && m_orientation == Ant::Orientation::Horizontal;
+    QSizePolicy policy(wrap ? QSizePolicy::Preferred : QSizePolicy::Fixed, QSizePolicy::Fixed);
+    policy.setHeightForWidth(wrap);
+    setSizePolicy(policy);
 
     for (int i = 0; i < m_items.size(); ++i)
     {

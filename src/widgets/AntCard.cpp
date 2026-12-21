@@ -1,4 +1,5 @@
 #include "AntCard.h"
+#include "AntFeedbackOverlay_p.h"
 #include "AntTypography.h"
 
 #include <QEvent>
@@ -155,9 +156,40 @@ void AntCard::setBordered(bool bordered)
     if (m_bordered == bordered)
         return;
     m_bordered = bordered;
+    rebuildChrome();
     invalidateCardPaintCache();
     requestCardUpdate(rect(), QStringLiteral("bordered"));
     Q_EMIT borderedChanged(m_bordered);
+}
+
+bool AntCard::isElevated() const { return m_elevated; }
+
+void AntCard::setElevated(bool elevated)
+{
+    if (m_elevated == elevated)
+        return;
+    m_elevated = elevated;
+    if (elevated)
+    {
+        AntFeedbackOverlay::installCardShadow(this);
+    }
+    else
+    {
+        setGraphicsEffect(nullptr);
+    }
+    Q_EMIT elevatedChanged(elevated);
+}
+
+int AntCard::bodyPadding() const { return m_bodyPadding; }
+
+void AntCard::setBodyPadding(int padding)
+{
+    padding = qBound(-1, padding, QWIDGETSIZE_MAX / 2);
+    if (m_bodyPadding == padding)
+        return;
+    m_bodyPadding = padding;
+    rebuildChrome();
+    Q_EMIT bodyPaddingChanged(padding);
 }
 
 Ant::Variant AntCard::variant() const
@@ -171,6 +203,7 @@ void AntCard::setVariant(Ant::Variant variant)
     if (m_bordered == bordered)
         return;
     m_bordered = bordered;
+    rebuildChrome();
     invalidateCardPaintCache();
     requestCardUpdate(rect(), QStringLiteral("variant"));
     Q_EMIT variantChanged(variant);
@@ -448,7 +481,9 @@ void AntCard::rebuildChrome()
     const int headerHeight = small ? cardHeaderHeightSM() : cardHeaderHeight();
     // 上游 headerPadding/bodyPadding：default 取 paddingLG，small 固定 12（compact 不收缩）。
     const int headerPadding = small ? 12 : token.paddingLG;
-    const int bodyPadding = small ? 12 : token.paddingLG;
+    const int bodyPadding = m_bodyPadding >= 0 ? m_bodyPadding : (small ? 12 : token.paddingLG);
+    const int border = m_bordered ? token.lineWidth : 0;
+    m_rootLayout->setContentsMargins(border, border, border, border);
 
     const bool headerVisible = !m_title.isEmpty() || !m_extra.isEmpty();
     const bool extraVisible = !m_extra.isEmpty();

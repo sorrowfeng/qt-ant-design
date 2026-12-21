@@ -85,18 +85,23 @@ void AntTagStyle::drawTag(const QStyleOption* option, QPainter* painter, const Q
         border.alpha() ? QPen(border, token.lineWidth) : QPen(Qt::NoPen),
         tag->backgroundColor(), token.borderRadiusSM, token.borderRadiusSM);
 
-    const QFont f = AntStyleBase::withPixelSize(tag->font(), token.fontSizeSM);
+    const QFont f = AntStyleBase::withPixelSize(tag->font(), token.fontSizeSM,
+                                              tag->isStrong() ? QFont::DemiBold : QFont::Normal);
     painter->setFont(f);
     painter->setPen(tag->textColor());
     const auto visual = [tag, option](const QRect& rect) {
         return QStyle::visualRect(tag->layoutDirection(), option->rect, rect);
     };
     int x = token.paddingXS;
-    if (!tag->iconText().isEmpty())
+    if (!tag->iconName().isEmpty() || !tag->iconText().isEmpty())
     {
         const QRect icon = visual(QRect(x, 0, token.fontSizeSM, option->rect.height()));
-        painter->drawText(icon, Qt::AlignCenter, tag->iconText().left(2));
-        x += token.fontSizeSM + token.paddingXS - token.lineWidth;
+        if (tag->iconName().isEmpty())
+            painter->drawText(icon, Qt::AlignCenter, tag->iconText().left(2));
+        else
+            AntIconSvgRenderer::drawIcon(*painter, tag->iconName(),
+                QRect(icon.x(), (icon.height() - icon.width()) / 2, icon.width(), icon.width()), tag->textColor());
+        x += token.fontSizeSM + token.paddingXXS + token.lineWidth;
     }
     const int closeWidth = tag->isClosable() ? tag->closeRect().width() + token.paddingXXS - token.lineWidth : 0;
     painter->drawText(visual(QRect(x, 0, option->rect.width() - x - closeWidth - token.paddingXS, option->rect.height())),

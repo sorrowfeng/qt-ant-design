@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
+#include <QPainterPath>
 #include <QResizeEvent>
 #include <utility>
 #include <QVBoxLayout>
@@ -16,41 +17,57 @@
 namespace
 {
 
-class BorderedCell : public QWidget
+// A single background shows through the one-pixel grid gaps. Painting
+// individual outlines would double the width of shared cell borders.
+class DescriptionsBody : public QWidget
 {
 public:
-    BorderedCell(QWidget* parent, const QColor& bg, const QColor& border)
-        : QWidget(parent), m_bg(bg), m_border(border) {}
-
-    void setColors(const QColor& bg, const QColor& border)
-    {
-        if (m_bg == bg && m_border == border)
-        {
-            return;
-        }
-        m_bg = bg;
-        m_border = border;
-        update();
-    }
+    explicit DescriptionsBody(AntDescriptions* owner)
+        : QWidget(owner), m_owner(owner) {}
 
 protected:
     void paintEvent(QPaintEvent*) override
     {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QPen(m_border, 1));
-        p.setBrush(m_bg);
-        p.drawRect(rect().adjusted(0, 0, -1, -1));
+        if (!m_owner->isBordered())
+            return;
+        const auto& token = antTheme->tokens();
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(token.colorSplit);
+        painter.drawRoundedRect(rect(), token.borderRadiusLG, token.borderRadiusLG);
     }
 
 private:
-    QColor m_bg;
-    QColor m_border;
+    AntDescriptions* m_owner;
 };
 
-BorderedCell* borderedCell(QWidget* widget)
+class BorderedCell : public QWidget
 {
-    return dynamic_cast<BorderedCell*>(widget);
+public:
+    BorderedCell(QWidget* parent, bool label)
+        : QWidget(parent), m_label(label) {}
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        const auto& token = antTheme->tokens();
+        const int radius = qMax(0, token.borderRadiusLG - 1);
+        QPainterPath clip;
+        clip.addRoundedRect(parentWidget()->rect().translated(-pos()).adjusted(1, 1, -1, -1), radius, radius);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setClipPath(clip);
+        painter.fillRect(rect(), m_label ? token.colorFillQuaternary : token.colorBgContainer);
+    }
+
+private:
+    bool m_label;
+};
+
+QString displayLabel(const QString& text, bool bordered, bool vertical)
+{
+    return bordered || vertical || text.isEmpty() ? text : text + QStringLiteral(" :");
 }
 
 } // namespace
@@ -114,7 +131,7 @@ AntDescriptions::AntDescriptions(QWidget* parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_root = new QVBoxLayout(this);
     m_root->setContentsMargins(0, 0, 0, 0);
-    m_root->setSpacing(16);
+    m_root->setSpacing(antTheme->tokens().paddingMD);
 
     m_header = new QWidget(this);
     auto* headerLayout = new QHBoxLayout(m_header);
@@ -126,7 +143,7 @@ AntDescriptions::AntDescriptions(QWidget* parent)
     headerLayout->addWidget(m_titleLabel, 1);
     headerLayout->addWidget(m_extraLabel);
 
-    m_body = new QWidget(this);
+    m_body = new DescriptionsBody(this);
     m_body->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_grid = new QGridLayout(m_body);
     m_grid->setContentsMargins(0, 0, 0, 0);
@@ -256,8 +273,8 @@ QSize AntDescriptions::sizeHint() const
     }
 
     const QSize bodyHint = m_body ? m_body->sizeHint() : QSize();
-    const QSize headerHint = (m_header && m_header->isVisible()) ? m_header->sizeHint() : QSize();
-    const int spacing = headerHint.isValid() && bodyHint.isValid() ? m_root->spacing() : 0;
+    const QSize headerHint = (m_header && !m_header->isHidden()) ? m_header->sizeHint() : QSize(0, 0);
+    const int spacing = !headerHint.isEmpty() && !bodyHint.isEmpty() ? m_root->spacing() : 0;
     m_cachedSizeHint = QSize(qMax(bodyHint.width(), headerHint.width()), bodyHint.height() + headerHint.height() + spacing);
     m_sizeHintCacheValid = true;
     ++m_sizeHintCacheBuildCount;
@@ -327,14 +344,26 @@ void AntDescriptions::rebuildGrid()
     {
         if (QWidget* widget = item->widget())
         {
+            widget->hide();
             widget->deleteLater();
         }
         delete item;
     }
 
+    const auto& token = antTheme->tokens();
+    // Plain table cells retain their one-pixel top and inline insets.
+    const int border = token.lineWidth;
+    m_grid->setContentsMargins(border, border, border, m_bordered ? border : 0);
+    m_grid->setHorizontalSpacing(m_bordered ? border : token.padding);
+    m_grid->setVerticalSpacing(m_bordered ? border : token.padding + border);
+    m_body->update();
     const int columns = qMax(1, m_columnCount);
+    for (int i = 0; i < m_grid->columnCount(); ++i)
+        m_grid->setColumnStretch(i, 0);
+
     int row = 0;
     int col = 0;
+    int usedColumns = 0;
 
     for (AntDescriptionsItem* item : std::as_const(m_items))
     {
@@ -346,32 +375,40 @@ void AntDescriptions::rebuildGrid()
             col = 0;
         }
 
+        usedColumns = qMax(usedColumns, col + span);
+        if (item == m_items.last())
+            span = usedColumns - col;
+        if (!m_bordered)
+            m_grid->setColumnStretch(col, 1);
+
+        QWidget* labelCell = buildLabelCell(item->label());
+        QWidget* contentCell = buildContentCell(item);
         if (m_vertical)
         {
-            QWidget* labelCell = buildLabelCell(item->label());
-            QWidget* contentCell = buildContentCell(item);
             m_grid->addWidget(labelCell, row * 2, col, 1, span);
             m_grid->addWidget(contentCell, row * 2 + 1, col, 1, span);
-            m_cellRecords.append({item,
-                                  labelCell,
-                                  labelCell->findChild<QLabel*>(QString(), Qt::FindDirectChildrenOnly),
-                                  contentCell,
-                                  item->contentWidget() ? nullptr
-                                                        : contentCell->findChild<QLabel*>(QString(), Qt::FindDirectChildrenOnly)});
+        }
+        else if (m_bordered)
+        {
+            m_grid->addWidget(labelCell, row, col * 2, 1, 1);
+            m_grid->addWidget(contentCell, row, col * 2 + 1, 1, span * 2 - 1);
         }
         else
         {
-            QWidget* labelCell = buildLabelCell(item->label());
-            QWidget* contentCell = buildContentCell(item);
-            m_grid->addWidget(labelCell, row, col * 2, 1, 1);
-            m_grid->addWidget(contentCell, row, col * 2 + 1, 1, span * 2 - 1);
-            m_cellRecords.append({item,
-                                  labelCell,
-                                  labelCell->findChild<QLabel*>(QString(), Qt::FindDirectChildrenOnly),
-                                  contentCell,
-                                  item->contentWidget() ? nullptr
-                                                        : contentCell->findChild<QLabel*>(QString(), Qt::FindDirectChildrenOnly)});
+            auto* pair = new QWidget(m_body);
+            auto* layout = new QHBoxLayout(pair);
+            layout->setContentsMargins(0, 0, 0, 0);
+            layout->setSpacing(0);
+            layout->addWidget(labelCell, 0);
+            layout->addWidget(contentCell, 1);
+            m_grid->addWidget(pair, row, col, 1, span);
         }
+        m_cellRecords.append({item,
+                              labelCell,
+                              labelCell->findChild<QLabel*>(QString(), Qt::FindDirectChildrenOnly),
+                              contentCell,
+                              item->contentWidget() ? nullptr
+                                                    : contentCell->findChild<QLabel*>(QString(), Qt::FindDirectChildrenOnly)});
 
         col += span;
         if (col >= columns)
@@ -401,6 +438,7 @@ void AntDescriptions::updateTheme(bool notifyGeometry)
     titleFont.setPixelSize(token.fontSizeLG);
     titleFont.setWeight(QFont::DemiBold);
     m_titleLabel->setFont(titleFont);
+    m_titleLabel->setMinimumHeight(token.controlHeightSM);
     m_extraLabel->setFont(font());
 
     QPalette p1 = m_titleLabel->palette();
@@ -408,41 +446,33 @@ void AntDescriptions::updateTheme(bool notifyGeometry)
     m_titleLabel->setPalette(p1);
 
     QPalette p2 = m_extraLabel->palette();
-    p2.setColor(QPalette::WindowText, token.colorTextSecondary);
+    p2.setColor(QPalette::WindowText, token.colorText);
     m_extraLabel->setPalette(p2);
 
     for (CellRecord& record : m_cellRecords)
     {
-        if (auto* cell = borderedCell(record.labelCell))
-        {
-            cell->setColors(token.colorFillQuaternary, token.colorSplit);
-        }
-        if (auto* cell = borderedCell(record.contentCell))
-        {
-            cell->setColors(token.colorBgContainer, token.colorSplit);
-        }
-
-        if (auto* layout = record.labelCell ? record.labelCell->layout() : nullptr)
-        {
-            layout->setContentsMargins(token.paddingLG, token.padding, token.paddingLG, token.padding);
-        }
-        if (auto* layout = record.contentCell ? record.contentCell->layout() : nullptr)
-        {
-            layout->setContentsMargins(token.paddingLG, token.padding, token.paddingLG, token.padding);
-        }
-
+        const int x = m_bordered ? token.paddingLG : 0;
+        const int y = m_bordered ? token.padding : 0;
+        const int gap = !m_bordered && !m_vertical && !record.item->label().isEmpty() ? token.marginXS : 0;
+        record.labelCell->layout()->setContentsMargins(x, y, x + gap, y);
+        record.contentCell->layout()->setContentsMargins(x, y, x, y);
+        record.labelCell->update();
+        record.contentCell->update();
+        const int minHeight = qRound(token.fontSize * token.lineHeight);
         QFont cellFont = font();
         cellFont.setPixelSize(token.fontSize);
         if (record.labelLabel)
         {
             record.labelLabel->setFont(cellFont);
+            record.labelLabel->setMinimumHeight(minHeight);
             QPalette p = record.labelLabel->palette();
-            p.setColor(QPalette::WindowText, token.colorTextSecondary);
+            p.setColor(QPalette::WindowText, m_bordered ? token.colorTextSecondary : token.colorTextTertiary);
             record.labelLabel->setPalette(p);
         }
         if (record.contentLabel)
         {
             record.contentLabel->setFont(cellFont);
+            record.contentLabel->setMinimumHeight(minHeight);
             QPalette p = record.contentLabel->palette();
             p.setColor(QPalette::WindowText, token.colorText);
             record.contentLabel->setPalette(p);
@@ -464,7 +494,9 @@ void AntDescriptions::updateItemLabel(AntDescriptionsItem* item)
     {
         if (record.item == item && record.labelLabel)
         {
-            record.labelLabel->setText(item->label());
+            record.labelLabel->setText(displayLabel(item->label(), m_bordered, m_vertical));
+            if (!m_bordered && !m_vertical)
+                record.labelCell->layout()->setContentsMargins(0, 0, item->label().isEmpty() ? 0 : antTheme->tokens().marginXS, 0);
             ++m_itemTextUpdateCount;
             invalidateSizeHintCache();
             updateGeometry();
@@ -526,19 +558,13 @@ QWidget* AntDescriptions::buildLabelCell(const QString& text)
 {
     const auto& token = antTheme->tokens();
     QWidget* cell = m_bordered
-        ? new BorderedCell(m_body, token.colorFillQuaternary, token.colorSplit)
+        ? new BorderedCell(m_body, true)
         : new QWidget(m_body);
     auto* layout = new QVBoxLayout(cell);
     layout->setContentsMargins(token.paddingLG, token.padding, token.paddingLG, token.padding);
     layout->setSpacing(0);
-    auto* label = new QLabel(text, cell);
-    label->setWordWrap(true);
-    QFont f = label->font();
-    f.setPixelSize(token.fontSize);
-    label->setFont(f);
-    QPalette p = label->palette();
-    p.setColor(QPalette::WindowText, token.colorTextSecondary);
-    label->setPalette(p);
+    auto* label = new QLabel(displayLabel(text, m_bordered, m_vertical), cell);
+    label->setWordWrap(m_bordered || m_vertical);
     layout->addWidget(label, 0, Qt::AlignVCenter);
     return cell;
 }
@@ -547,7 +573,7 @@ QWidget* AntDescriptions::buildContentCell(AntDescriptionsItem* item)
 {
     const auto& token = antTheme->tokens();
     QWidget* cell = m_bordered
-        ? new BorderedCell(m_body, token.colorBgContainer, token.colorSplit)
+        ? new BorderedCell(m_body, false)
         : new QWidget(m_body);
     auto* layout = new QVBoxLayout(cell);
     layout->setContentsMargins(token.paddingLG, token.padding, token.paddingLG, token.padding);
@@ -562,12 +588,6 @@ QWidget* AntDescriptions::buildContentCell(AntDescriptionsItem* item)
     {
         auto* label = new QLabel(item->content(), cell);
         label->setWordWrap(true);
-        QFont f = label->font();
-        f.setPixelSize(token.fontSize);
-        label->setFont(f);
-        QPalette p = label->palette();
-        p.setColor(QPalette::WindowText, token.colorText);
-        label->setPalette(p);
         layout->addWidget(label, 0, Qt::AlignVCenter);
     }
     return cell;

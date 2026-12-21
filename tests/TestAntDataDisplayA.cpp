@@ -13,6 +13,7 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QVBoxLayout>
 #include "core/AntTheme.h"
 #include "private/AntImageDecodeUtils.h"
 #include "widgets/AntAvatar.h"
@@ -21,6 +22,8 @@
 #include "widgets/AntTypography.h"
 #include "widgets/AntStatistic.h"
 #include "widgets/AntCalendar.h"
+#include "widgets/AntSpace.h"
+#include "widgets/AntSelect.h"
 #include "widgets/AntImage.h"
 #include "widgets/AntEmpty.h"
 
@@ -31,7 +34,10 @@ private slots:
     void inlineIconTagAndBadge();
     void propertiesAndSignals();
     void avatarCachesScaledImagePixmap();
+    void avatarBrushAndCardSpacing();
     void calendarCachesSelectionAndViewMetrics();
+    void compactCalendarHeaderChangesDate();
+    void emptyAndStatisticLineHeights();
     void cardCachesPaintAndSpinnerUpdates();
     void emptyCachesLayoutAndIllustrationPixmap();
     void imageCachesScaledPixmapAndPreviewOverlay();
@@ -43,6 +49,54 @@ private slots:
     void cardExtraLinkAndBody();
     void listRowsKeyboardAndScroll();
 };
+
+void TestAntDataDisplayA::avatarBrushAndCardSpacing()
+{
+    AntAvatar avatar;
+    avatar.setCustomSize(40);
+    avatar.resize(avatar.sizeHint());
+    QLinearGradient gradient(0, 0, 1, 0);
+    gradient.setCoordinateMode(QGradient::ObjectBoundingMode);
+    gradient.setColorAt(0, Qt::red);
+    gradient.setColorAt(1, Qt::blue);
+    QSignalSpy changed(&avatar, &AntAvatar::backgroundBrushChanged);
+    avatar.setBackgroundBrush(gradient);
+    avatar.setBackgroundBrush(gradient);
+    QCOMPARE(changed.count(), 1);
+    QVERIFY(!avatar.backgroundColor().isValid());
+    QImage image(40, 40, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    avatar.render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+    QVERIFY(image.pixelColor(8, 20).red() > image.pixelColor(32, 20).red());
+    QVERIFY(image.pixelColor(8, 20).blue() < image.pixelColor(32, 20).blue());
+    avatar.setBackgroundColor(Qt::green);
+    QCOMPARE(avatar.backgroundBrush().style(), Qt::SolidPattern);
+    QCOMPARE(avatar.backgroundColor(), QColor(Qt::green));
+
+    AntAvatarGroup group;
+    auto* first = new AntAvatar(&group);
+    first->setCustomSize(46);
+    group.addAvatar(first);
+    group.addAvatar(new AntAvatar(&group));
+    QCOMPARE(group.sizeHint(), QSize(92 - antTheme->tokens().marginXS, 46));
+    delete first;
+    QCOMPARE(group.avatars().size(), 1);
+    QCOMPARE(group.sizeHint(), group.avatars().first()->sizeHint());
+
+    AntCard card;
+    card.setVariant(Ant::Variant::Borderless);
+    card.setBodyPadding(6);
+    card.setElevated(true);
+    QVERIFY(card.graphicsEffect());
+    QCOMPARE(card.layout()->contentsMargins(), QMargins(0, 0, 0, 0));
+    QCOMPARE(card.bodyLayout()->contentsMargins(), QMargins(6, 6, 6, 6));
+    card.setCardSize(Ant::CardSize::Small);
+    QCOMPARE(card.bodyLayout()->contentsMargins(), QMargins(6, 6, 6, 6));
+    card.setBodyPadding(-1);
+    QCOMPARE(card.bodyLayout()->contentsMargins(), QMargins(12, 12, 12, 12));
+    card.setElevated(false);
+    QVERIFY(!card.graphicsEffect());
+}
 
 void TestAntDataDisplayA::propertiesAndSignals()
 {
@@ -351,6 +405,67 @@ void TestAntDataDisplayA::avatarCachesScaledImagePixmap()
     QVERIFY(avatar.property("antAvatarImagePixmapBuildCount").toInt() > buildsBeforeTheme);
 
     antTheme->setThemeMode(previousMode);
+}
+
+void TestAntDataDisplayA::compactCalendarHeaderChangesDate()
+{
+    AntCalendar calendar;
+    calendar.setSelectedDate(QDate(2024, 1, 31));
+    auto* year = calendar.findChild<AntSelect*>(QStringLiteral("ant-calendar-year"));
+    auto* month = calendar.findChild<AntSelect*>(QStringLiteral("ant-calendar-month"));
+    QVERIFY(year && month);
+    QCOMPARE(year->width(), 80);
+    QCOMPARE(month->width(), 70);
+    QCOMPARE(year->count(), 20);
+    QCOMPARE(year->currentText(), QStringLiteral("2024"));
+    QCOMPARE(month->currentText(), QStringLiteral("Jan"));
+    auto* modes = calendar.findChild<AntSpace*>();
+    QVERIFY(modes && modes->isCompact());
+    QCOMPARE(modes->itemCount(), 2);
+    calendar.resize(320, 321);
+    calendar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&calendar));
+    const auto* first = modes->itemAt(0);
+    const auto* second = modes->itemAt(1);
+    QCOMPARE(second->x(), first->geometry().right() + 1);
+    const auto checkSeam = [&] {
+        QImage image(modes->rect().size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(antTheme->tokens().colorBgContainer);
+        modes->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+        QCOMPARE(image.pixelColor(second->x(), modes->height() / 2), antTheme->tokens().colorPrimary);
+    };
+    checkSeam();
+    QSignalSpy dates(&calendar, &AntCalendar::selectedDateChanged);
+    month->setCurrentIndex(1);
+    Q_EMIT month->activated(1);
+    QCOMPARE(calendar.selectedDate(), QDate(2024, 2, 29));
+    const int nextYear = year->currentIndex() + 1;
+    year->setCurrentIndex(nextYear);
+    Q_EMIT year->activated(nextYear);
+    QCOMPARE(calendar.selectedDate(), QDate(2025, 2, 28));
+    QCOMPARE(dates.size(), 2);
+    calendar.setMinimumDate(QDate(2025, 2, 10));
+    calendar.setMaximumDate(QDate(2025, 4, 10));
+    QCOMPARE(year->count(), 1);
+    QCOMPARE(month->count(), 3);
+    QCOMPARE(month->currentText(), QStringLiteral("Feb"));
+    calendar.setCalendarMode(Ant::CalendarMode::Month);
+    QVERIFY(month->isHidden());
+    checkSeam();
+    calendar.setCalendarMode(Ant::CalendarMode::Day);
+    QVERIFY(!month->isHidden());
+}
+
+void TestAntDataDisplayA::emptyAndStatisticLineHeights()
+{
+    AntStatistic stat;
+    QCOMPARE(stat.sizeHint().height(), 38);
+    stat.setTitle(QStringLiteral("Revenue"));
+    QCOMPARE(stat.sizeHint().height(), 64);
+    AntEmpty empty;
+    QCOMPARE(empty.sizeHint().height(), 130);
+    empty.setSimple(true);
+    QCOMPARE(empty.sizeHint().height(), 134);
 }
 
 void TestAntDataDisplayA::calendarCachesSelectionAndViewMetrics()

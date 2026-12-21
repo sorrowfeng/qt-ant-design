@@ -11,7 +11,7 @@
 [![Release](https://img.shields.io/github/v/release/sorrowfeng/qt-ant-design)](https://github.com/sorrowfeng/qt-ant-design/releases)
 [![GitHub Stars](https://img.shields.io/github/stars/sorrowfeng/qt-ant-design?style=social)](https://github.com/sorrowfeng/qt-ant-design/stargazers)
 [![Last Commit](https://img.shields.io/github/last-commit/sorrowfeng/qt-ant-design)](https://github.com/sorrowfeng/qt-ant-design/commits/main)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/sorrowfeng/qt-ant-design)
+[![Ask DeepWiki](assets/deepwiki-badge.svg)](https://deepwiki.com/sorrowfeng/qt-ant-design)
 
 English | [简体中文](README.zh-CN.md)
 
@@ -41,12 +41,26 @@ The project focuses on:
 | --- | --- |
 | ![Qt showcase light](resources/images/showcase-light.png) | ![Qt showcase dark](resources/images/showcase-dark.png) |
 
+### Interactive homepage previews
+
+[qt-ant-design-website](examples/website) recreates the [Ant Design homepage](https://ant.design/) Components and Dashboard previews using Qt Widgets. The Input example also demonstrates `AntInputOTP`.
+
+```sh
+cmake -S . -B build -DQT_ANT_DESIGN_BUILD_EXAMPLES=ON
+cmake --build build --target qt-ant-design-website
+./build/examples/website/qt-ant-design-website --page dashboard
+```
+
+Omit `--page dashboard` for Components. Use the top switcher or Ctrl+1 / Ctrl+2 (Command on macOS) and the theme button. Add `--dark` for dark mode or `--capture page.png` for a reference-size PNG. With a multi-config generator, add `--config Debug` and look in the Debug subdirectory.
+
+The example runs offline. Account actions simulate sign-in, employee edits last for the current session and Download saves filtered, sorted rows to a CSV file. See the [visual comparison](docs/visual-audit.md#homepage-previews).
+
 ## Features
 
 - Built on Qt Widgets — lightweight, easy to embed, and consumable as either a static or shared library in existing projects
 - Built-in Design Token system with real-time light / dark theme switching
 - `91` public components, including `BorderBeam`, `Listy` and `19` Qt / desktop extensions. See the [Ant Design 6.7.4 review](docs/antd-6.7-review.md) for supported behavior and remaining gaps.
-- `68` style-driven components are rendered through a `QProxyStyle` architecture
+- `69` style-driven components are rendered through a `QProxyStyle` architecture
 - The example app currently demos `91 / 91` public components, plus a standalone Ant Design homepage-style `Showcase`
 - `AntIcon` bundles `848` official SVG resources from `@ant-design/icons-svg@4.5.0`
 - Comparable standard components are tracked as visual-audit `Pass`; Qt-only desktop extensions are tracked as `Local Pass`
@@ -62,7 +76,7 @@ The project focuses on:
 - Online component/API reference: [www.sorrowfeng.top/qt-ant-design/components](http://www.sorrowfeng.top/qt-ant-design/components/)
 - Local Chinese component/API reference: run `python tools/generate_component_api_overview.py`, then open `build/docs/component-api-overview-cn.html`
 - Official icon inventory: [docs/ant-design-icons.md](docs/ant-design-icons.md)
-- A top-level Windows configuration registers 56 system tests and 106 optional widget smoke tests (162 total). The 2026-12-18 macOS runs passed 161/161 on Qt 6.11.2 Debug, 55/55 system tests on Qt 5.15.2 Debug and 17/17 targeted Qt 6 tests with ASan and UBSan. See the [visual checks](docs/visual-audit.md#ant-design-674-checks-on-2026-12-18) for cross-version coverage.
+- A top-level Windows configuration registers 57 system tests and 107 optional widget smoke tests (164 total); other platforms register 56 system tests and total 163 with smoke tests enabled. On 2026-12-21 macOS Qt 6.11.2 Debug passed 163/163 (including 107 widget smoke entries) and Qt 5.15.2 Debug passed 56/56 without smoke entries; 19 targeted Qt 6 suites passed with library ASan and UBSan instrumentation. See the [visual checks](docs/visual-audit.md#component-review-on-2026-12-21) for the latest coverage and [the 2026-12-18 checks](docs/visual-audit.md#ant-design-674-checks-on-2026-12-18) for cross-version history.
 - CI defines Windows Qt 5.15.2 and 6.7.3 Debug static, Windows Qt 6.7.3 Release shared, Linux Qt 5.15.2 Debug static with ASan and UBSan, Linux Qt 5.15.2 Release shared and macOS Qt 6.7.3 Release shared builds. Non-sanitizer builds install their output. Windows hosted runners exclude three GUI suites that terminate in non-interactive sessions. Linux sanitizer runs DataEntryB, DataDisplayB and QtExtensions, plus a 2× transition check. Remote results depend on the actual workflow runs.
 
 ## Recent Code-Audit Remediation
@@ -412,7 +426,7 @@ Light and dark thumbnails are generated from the example pages; interactive cont
 - `AntGrid` (Row/Col): 24-column grid with span / offset / gutter
 - `AntFlex`: flex layout container with gap / wrap / vertical
 - `AntMasonry`: masonry layout (shortest-column-first)
-- `AntSplitter`: draggable splitter with theme-colored handle
+- `AntSplitter`: draggable 2px divider with a 6px hit area and optional keyboard-accessible collapse controls
 - `AntAnchor`: scroll anchor navigation with active link highlighting
 - `AntApp`: application feedback context with real `showMessage` / `showModal` / `showNotification` entry points, `last*` handles, shown signals, and explicit failure for an unavailable host
 - `AntConfigProvider`: stages theme mode / primary color / font size / border radius and publishes the four token families atomically through `apply()`

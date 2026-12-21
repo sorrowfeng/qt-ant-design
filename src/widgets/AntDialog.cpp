@@ -123,6 +123,15 @@ QWidget* AntDialog::contentWidget() const
     return m_contentWidget;
 }
 
+void AntDialog::setVisible(bool visible)
+{
+    // The initial theme snapshot can cache the empty content host's size.
+    // Invalidate its QWidgetItem before Qt chooses the window's first geometry.
+    if (visible && !isVisible() && m_contentWidget)
+        m_contentWidget->updateGeometry();
+    QDialog::setVisible(visible);
+}
+
 void AntDialog::setContentWidget(QWidget* widget)
 {
     if (!widget || widget == m_contentWidget)
@@ -430,6 +439,14 @@ void AntDialog::hideEvent(QHideEvent* event)
 
 void AntDialog::showEvent(QShowEvent* event)
 {
+    // Qt caps automatic top-level sizing at two thirds of the screen.
+    // Keep the form usable on small screens and leave explicit sizes alone.
+    if (!event->spontaneous() && !testAttribute(Qt::WA_Resized))
+    {
+        const QSize required = size().expandedTo(minimumSizeHint());
+        if (required != size())
+            resize(required);
+    }
     QDialog::showEvent(event);
     scheduleChildSync();
     applyNativeWindowFrame();

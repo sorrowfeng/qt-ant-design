@@ -52,6 +52,8 @@ public:
     void clearItems();
 
     QSize sizeHint() const override;
+    bool hasHeightForWidth() const override;
+    int heightForWidth(int width) const override;
     QSize minimumSizeHint() const override;
 
 Q_SIGNALS:

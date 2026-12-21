@@ -19,6 +19,9 @@
 
 namespace
 {
+// Ant Pagination hides the page adjacent to each jump at screenLG.
+constexpr int ScreenLG = 992;
+
 int clampToPublicInt(qint64 value)
 {
     return static_cast<int>(std::clamp(value,
@@ -49,6 +52,42 @@ AntPagination::AntPagination(QWidget* parent)
     });
     syncQuickJumperEdit();
     syncPaginationPerfCounters();
+}
+
+AntPagination::~AntPagination()
+{
+    if (m_viewport)
+        m_viewport->removeEventFilter(this);
+}
+
+void AntPagination::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    QWidget* host = isWindow() ? nullptr : window();
+    if (m_viewport != host)
+    {
+        if (m_viewport)
+            m_viewport->removeEventFilter(this);
+        m_viewport = host;
+        if (host)
+            host->installEventFilter(this);
+    }
+    syncQuickJumperEdit();
+}
+
+bool AntPagination::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_viewport && event->type() == QEvent::Resize)
+    {
+        const auto* resize = static_cast<QResizeEvent*>(event);
+        if ((resize->oldSize().width() <= ScreenLG) != (resize->size().width() <= ScreenLG))
+        {
+            m_hoveredIndex = -1;
+            updatePaginationGeometry();
+            update();
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 int AntPagination::current() const { return m_current; }
@@ -221,10 +260,10 @@ int AntPagination::pageCount() const
 QSize AntPagination::sizeHint() const
 {
     const auto items = pageItems();
-    int width = antTheme->tokens().paddingXS;
+    int width = 0;
     for (const auto& item : items)
     {
-        width = std::max(width, item.rect.right() + antTheme->tokens().paddingXS);
+        width = std::max(width, item.rect.right() + 1);
     }
     return QSize(width, itemSize());
 }
@@ -319,7 +358,8 @@ void AntPagination::changeEvent(QEvent* event)
 
 QVector<AntPagination::PageItem> AntPagination::pageItems() const
 {
-    if (m_pageItemsCacheValid && m_pageItemsCacheRevision == m_pageItemsRevision)
+    const bool narrow = !isWindow() && window()->width() <= ScreenLG;
+    if (m_pageItemsCacheValid && m_pageItemsCacheRevision == m_pageItemsRevision && m_cachedNarrowViewport == narrow)
     {
         ++m_pageItemsCacheHitCount;
         syncPaginationPerfCounters();
@@ -330,7 +370,7 @@ QVector<AntPagination::PageItem> AntPagination::pageItems() const
     QVector<PageItem> items;
     const int size = itemSize();
     const int spacing = itemSpacing();
-    int x = token.paddingXS;
+    int x = 0;
     auto append = [&](ItemKind kind, int page, const QString& text, bool enabled = true, bool active = false, int width = 0) {
         PageItem item;
         item.kind = kind;
@@ -366,34 +406,49 @@ QVector<AntPagination::PageItem> AntPagination::pageItems() const
     {
         const int count = pageCount();
         const int sibling = m_showLessItems ? 1 : 2;
-        auto appendPage = [&](int page) {
-            append(ItemKind::Page, page, QString::number(page), true, page == m_current);
+        QFont itemFont = font();
+        itemFont.setPixelSize(fontSize());
+        const QFontMetrics fm(itemFont);
+        const auto appendPage = [&](int page) {
+            const auto label = QString::number(page);
+            const int width = qMax(size, fm.horizontalAdvance(label) + token.paddingSM + 2 * token.lineWidth);
+            append(ItemKind::Page, page, label, true, page == m_current, width);
         };
 
-        appendPage(1);
-        const int left = static_cast<int>(std::max<qint64>(2, static_cast<qint64>(m_current) - sibling));
-        const int right = static_cast<int>(std::min<qint64>(static_cast<qint64>(count) - 1,
-                                                           static_cast<qint64>(m_current) + sibling));
-        if (left > 2)
+        // Keep the row stable at either end of the page range. Never increment
+        // an int beyond INT_MAX when the last page is also the range limit.
+        const int span = 2 * sibling;
+        const int jump = span + 1;
+        const bool abbreviated = count > span + 3;
+        const int before = m_current - 1;
+        const int after = count - m_current;
+        const bool jumpBack = abbreviated && before >= span && before != 2;
+        const bool jumpForward = abbreviated && after >= span && after != 2;
+        int first = 1;
+        int last = count;
+        if (abbreviated)
         {
-            append(ItemKind::JumpPrev,
-                   static_cast<int>(std::max<qint64>(1, static_cast<qint64>(m_current) - 5)),
-                   QString());
+            first = after <= sibling ? count - span : qMax(1, m_current - sibling);
+            last = before <= sibling ? 1 + span : m_current + qMin(sibling, after);
+            if (!m_showLessItems && jumpBack && last < count)
+                ++first;
+            if (!m_showLessItems && jumpForward && first > 1)
+                --last;
         }
-        for (int page = left; page <= right; ++page)
+        if (first > 1)
+            appendPage(1);
+        if (jumpBack)
+            append(ItemKind::JumpPrev, qMax(1, m_current - jump), QString());
+        for (qint64 page = first; page <= last; ++page)
         {
-            appendPage(page);
+            if (narrow && ((jumpBack && page == first) || (jumpForward && page == last)))
+                continue;
+            appendPage(static_cast<int>(page));
         }
-        if (right < count - 1)
-        {
-            append(ItemKind::JumpNext,
-                   static_cast<int>(std::min<qint64>(count, static_cast<qint64>(m_current) + 5)),
-                   QString());
-        }
-        if (count > 1)
-        {
+        if (jumpForward)
+            append(ItemKind::JumpNext, m_current + qMin(jump, after), QString());
+        if (last < count)
             appendPage(count);
-        }
     }
     append(ItemKind::Next,
            clampToPublicInt(static_cast<qint64>(m_current) + 1),
@@ -417,6 +472,7 @@ QVector<AntPagination::PageItem> AntPagination::pageItems() const
         append(ItemKind::QuickJumper, pageCount(), QString(), true, false, itemSize() + token.paddingLG);
         append(ItemKind::Text, 0, page, false, false, pageWidth);
     }
+    m_cachedNarrowViewport = narrow;
     m_cachedPageItems = items;
     m_pageItemsCacheRevision = m_pageItemsRevision;
     m_pageItemsCacheValid = true;
@@ -455,12 +511,13 @@ int AntPagination::itemSize() const
 
 int AntPagination::itemSpacing() const
 {
-    return m_size == Ant::Size::Small ? antTheme->tokens().paddingXXS : antTheme->tokens().marginXS;
+    const auto& token = antTheme->tokens();
+    return m_size == Ant::Size::Small ? token.paddingXXS : m_size == Ant::Size::Large ? token.marginSM : token.marginXS;
 }
 
 int AntPagination::fontSize() const
 {
-    return m_size == Ant::Size::Small ? antTheme->tokens().fontSizeSM : antTheme->tokens().fontSize;
+    return antTheme->tokens().fontSize;
 }
 
 QColor AntPagination::itemTextColor(const PageItem& item, bool hovered) const
@@ -470,10 +527,10 @@ QColor AntPagination::itemTextColor(const PageItem& item, bool hovered) const
     {
         return token.colorTextDisabled;
     }
-    if (item.active || hovered)
-    {
-        return token.colorPrimary;
-    }
+    if (item.active)
+        return hovered ? token.colorPrimaryHover : token.colorPrimary;
+    if (item.kind == ItemKind::JumpPrev || item.kind == ItemKind::JumpNext)
+        return hovered ? token.colorPrimary : token.colorTextDisabled;
     if (item.kind == ItemKind::Text)
     {
         return token.colorTextSecondary;
@@ -492,7 +549,9 @@ QColor AntPagination::itemBackgroundColor(const PageItem& item, bool hovered) co
     {
         return m_disabled ? token.colorBgContainerDisabled : token.colorBgContainer;
     }
-    return hovered ? token.colorFillQuaternary : token.colorBgContainer;
+    if (item.kind == ItemKind::JumpPrev || item.kind == ItemKind::JumpNext)
+        return Qt::transparent;
+    return hovered && item.enabled ? token.colorFillTertiary : token.colorBgContainer;
 }
 
 void AntPagination::activateItem(const PageItem& item)

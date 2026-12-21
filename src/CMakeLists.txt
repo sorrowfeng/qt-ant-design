@@ -18,6 +18,7 @@ set(QT_ANT_DESIGN_HEADERS
     core/QtAntDesignExport.h
     private/AntDockLayoutSerializer.h
     private/AntDockPerspectiveRestorer.h
+    private/AntFlowLayout.h
     private/AntImageDecodeUtils.h
     private/AntWindowsSystemLibrary.h
     styles/AntAlertStyle.h

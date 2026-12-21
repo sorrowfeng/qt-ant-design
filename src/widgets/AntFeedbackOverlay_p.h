@@ -3,19 +3,76 @@
 #include "core/AntTheme.h"
 #include "core/AntFocusRing_p.h"
 #include "styles/AntIconPainter.h"
+#include "styles/AntPopupShadow_p.h"
 
 #include <QAbstractButton>
 #include <QApplication>
 #include <QFocusEvent>
+#include <QGraphicsDropShadowEffect>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QPointer>
 #include <QWidget>
 
-#include <cmath>
+#include <functional>
+#include <utility>
 
 namespace AntFeedbackOverlay
 {
+// A regular card has a smaller shadow than floating feedback panels.
+inline void installCardShadow(QWidget* panel)
+{
+    auto* shadow = new QGraphicsDropShadowEffect(panel);
+    panel->setGraphicsEffect(shadow);
+    const auto refresh = [panel, shadow]() {
+        const auto& token = antTheme->tokens();
+        QColor color = token.colorShadow;
+        color.setAlphaF(color.alphaF() * 0.12);
+        const qreal dpr = panel->devicePixelRatioF();
+        shadow->setColor(color);
+        shadow->setBlurRadius(token.borderRadius * dpr);
+        shadow->setOffset(0, 2 * dpr);
+    };
+    QObject::connect(antTheme, &AntTheme::themeChanged, shadow, refresh);
+    refresh();
+}
+
+// Embedded panels have no transparent window margins. Expand only the paint
+// bounds so the layout and hit area keep their original dimensions.
+class PanelShadow final : public QGraphicsEffect
+{
+public:
+    explicit PanelShadow(QWidget* panel, std::function<QRectF()> surface)
+        : QGraphicsEffect(panel), m_surface(std::move(surface))
+    {
+        connect(antTheme, &AntTheme::themeChanged, this, &QGraphicsEffect::update);
+    }
+
+    QRectF boundingRectFor(const QRectF& source) const override
+    {
+        constexpr int margin = AntPopupShadow::Margin;
+        return source.adjusted(-margin, -margin, margin, margin);
+    }
+
+protected:
+    void draw(QPainter* painter) override
+    {
+        AntPopupShadow::drawForPanel(*painter, m_surface ? m_surface() : sourceBoundingRect());
+        // drawSource() can apply the child offset twice during QWidget::render().
+        QPoint offset;
+        const auto source = sourcePixmap(Qt::LogicalCoordinates, &offset, NoPad);
+        painter->drawPixmap(offset, source);
+    }
+
+private:
+    std::function<QRectF()> m_surface;
+};
+
+inline void installPanelShadow(QWidget* panel, std::function<QRectF()> surface = {})
+{
+    panel->setGraphicsEffect(new PanelShadow(panel, std::move(surface)));
+}
+
 inline void drawIcon(QPainter& painter, Ant::IconType type, const QRectF& rect, const QColor& color,
                      Ant::IconTheme theme = Ant::IconTheme::Outlined)
 {
@@ -27,35 +84,15 @@ inline void drawIcon(QPainter& painter, Ant::IconType type, const QRectF& rect, 
         AntIconPainter::drawIcon(painter, type, rect, color, theme, antTheme->tokens().colorBgElevated);
 }
 
-// The three CSS box-shadow layers, approximated as nested rounded contours.
-// Distribute each layer's opacity over its Gaussian profile. This preserves
-// the much lower alpha of the dark theme's white shadow token.
-inline void drawShadow(QPainter& painter, const QRectF& surface, qreal radius, qreal strength)
+inline QPixmap panelShadowPixmap(const QSize& size, qreal ratio, const QRectF& panel)
 {
-    painter.save();
-    painter.setPen(Qt::NoPen);
-    const auto layer = [&](int y, int blur, int spread, qreal opacity) {
-        QColor color = antTheme->tokens().colorShadow;
-        const qreal alpha = color.alpha() * opacity * strength;
-        int drawn = 0;
-        for (int d = blur * 2; d >= -blur * 2 && d + spread + y >= 0; --d)
-        {
-            const qreal cdf = 0.5 * std::erfc((d - 0.5) * std::sqrt(2.0) / blur);
-            const int amount = qRound(alpha * cdf) - drawn;
-            if (amount <= 0)
-                continue;
-            color.setAlpha(amount);
-            painter.setBrush(color);
-            const qreal distance = spread + d;
-            const qreal corner = qMax<qreal>(0, radius + distance);
-            painter.drawRoundedRect(surface.adjusted(-distance, y - distance, distance, y + distance), corner, corner);
-            drawn += amount;
-        }
-    };
-    layer(9, 28, 8, 0.05);
-    layer(6, 16, 0, 0.08);
-    layer(3, 6, -4, 0.12);
-    painter.restore();
+    QPixmap pixmap((size * ratio).expandedTo(QSize(1, 1)));
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    AntPopupShadow::drawForPanel(painter, panel, QRectF(QPointF(), QSizeF(pixmap.size()) / ratio));
+    painter.end();
+    return pixmap;
 }
 
 class CloseButton final : public QAbstractButton

@@ -5,7 +5,8 @@
 #include <QPainterPath>
 #include <QStyleOption>
 
-#include "styles/AntPalette.h"
+#include "styles/AntPopupShadow_p.h"
+#include "styles/AntIconSvgRenderer.h"
 #include "widgets/AntIcon.h"
 #include "widgets/AntPopover.h"
 
@@ -44,25 +45,6 @@ QPainterPath popoverSurfacePath(const QRect& bubble, const QPolygonF& arrow, int
     return path;
 }
 
-void drawPopoverShadow(QPainter* painter, const QPainterPath& surface)
-{
-    if (!painter)
-    {
-        return;
-    }
-
-    const QColor shadowBase = antTheme->tokens().colorShadow;
-    painter->setPen(Qt::NoPen);
-    for (int i = 12; i >= 1; --i)
-    {
-        const qreal progress = static_cast<qreal>(i) / 12.0;
-        QColor shadow = shadowBase;
-        shadow.setAlphaF(0.018 * (1.0 - progress) + 0.004);
-        painter->setBrush(shadow);
-        painter->drawPath(surface.translated(0, i * 0.55));
-    }
-}
-
 void drawTitleIcon(QPainter& painter, const QRectF& rect, Ant::IconType iconType)
 {
     if (iconType == Ant::IconType::None)
@@ -70,6 +52,9 @@ void drawTitleIcon(QPainter& painter, const QRectF& rect, Ant::IconType iconType
         return;
     }
 
+    const QString name = AntIcon::iconNameForType(iconType) + QStringLiteral("Filled");
+    if (AntIconSvgRenderer::drawIcon(painter, name, rect, titleIconColor(iconType)))
+        return;
     const AntIcon::IconPaths paths = AntIcon::builtinPaths(iconType, Ant::IconTheme::Filled);
     painter.save();
     painter.setPen(Qt::NoPen);
@@ -151,15 +136,10 @@ void AntPopoverStyle::drawPopover(const QStyleOption* option, QPainter* painter,
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
 
     // Shadow and bubble
-    drawPopoverShadow(painter, surface);
+    if (popover->isWindow())
+        AntPopupShadow::drawForPanel(*painter, bubble, popover->rect());
     painter->setPen(Qt::NoPen);
     painter->setBrush(token.colorBgElevated);
-    painter->drawPath(surface);
-
-    QColor edge = token.colorShadow;
-    edge.setAlphaF(0.08);
-    painter->setPen(QPen(edge, token.lineWidth));
-    painter->setBrush(Qt::NoBrush);
     painter->drawPath(surface);
 
     // Header
@@ -170,14 +150,17 @@ void AntPopoverStyle::drawPopover(const QStyleOption* option, QPainter* painter,
         QRect titleRect = header;
         if (hasTitleIcon)
         {
-            const QRectF iconRect(header.left(), header.top() + qMax(0, (header.height() - 18) / 2), 18, 18);
+            const int size = token.fontSize;
+            const QRectF iconRect(header.left(), header.top() + qMax(0, (header.height() - size) / 2), size, size);
             drawTitleIcon(*painter, iconRect, popover->titleIconType());
-            titleRect.adjust(26, 0, 0, 0);
+            titleRect.adjust(size + token.marginXS, 0, 0, 0);
         }
-        const QFont titleFont = AntStyleBase::withPixelSize(painter->font(), token.fontSize, QFont::DemiBold);
+        const bool simpleConfirmation = hasTitleIcon && popover->actionWidget() && popover->content().isEmpty();
+        const QFont titleFont = AntStyleBase::withPixelSize(painter->font(), token.fontSize,
+                                                           simpleConfirmation ? QFont::Normal : QFont::DemiBold);
         painter->setFont(titleFont);
         painter->setPen(token.colorText);
-        painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, popover->title());
+        painter->drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap, popover->title());
     }
 
     // Body

@@ -26,6 +26,7 @@ class QT_ANT_DESIGN_EXPORT AntButton : public QPushButton
     Q_PROPERTY(bool ghost READ isGhost WRITE setGhost NOTIFY ghostChanged)
     Q_PROPERTY(bool block READ isBlock WRITE setBlock NOTIFY blockChanged)
     Q_PROPERTY(Ant::IconType buttonIconType READ buttonIconType WRITE setButtonIconType NOTIFY buttonIconTypeChanged)
+    Q_PROPERTY(QString buttonIconName READ buttonIconName WRITE setButtonIconName NOTIFY buttonIconNameChanged)
     Q_PROPERTY(QColor buttonIconColor READ buttonIconColor WRITE setButtonIconColor NOTIFY buttonIconColorChanged)
     Q_PROPERTY(Ant::IconPlacement iconPlacement READ iconPlacement WRITE setIconPlacement NOTIFY iconPlacementChanged)
 
@@ -56,6 +57,9 @@ public:
 
     Ant::IconType buttonIconType() const;
     void setButtonIconType(Ant::IconType iconType);
+    QString buttonIconName() const { return m_buttonIconName; }
+    void setButtonIconName(const QString& name);
+    bool hasButtonIcon() const { return m_buttonIconType != Ant::IconType::None || !m_buttonIconName.isEmpty(); }
     QColor buttonIconColor() const;
     void setButtonIconColor(const QColor& color);
     // 图标在文本之后绘制（对应上游 iconPlacement="end"）。
@@ -78,6 +82,7 @@ Q_SIGNALS:
     void ghostChanged(bool ghost);
     void blockChanged(bool block);
     void buttonIconTypeChanged(Ant::IconType iconType);
+    void buttonIconNameChanged(const QString& name);
     void buttonIconColorChanged(const QColor& color);
     void iconPlacementChanged(Ant::IconPlacement placement);
 
@@ -136,6 +141,7 @@ private:
     QPointer<AntFocusRing> m_focusRing;
     AntSpinner m_spinner;
     Ant::IconType m_buttonIconType = Ant::IconType::None;
+    QString m_buttonIconName;
     QColor m_buttonIconColor;
     Ant::IconPlacement m_iconPlacement = Ant::IconPlacement::Start;
     int m_spinnerRegionUpdateCount = 0;

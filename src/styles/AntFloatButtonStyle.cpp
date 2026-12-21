@@ -5,6 +5,8 @@
 #include <QStyleOption>
 
 #include "styles/AntIconPainter.h"
+#include "styles/AntPopupShadow_p.h"
+#include "widgets/AntIcon.h"
 #include "widgets/AntFloatButton.h"
 
 namespace
@@ -29,8 +31,6 @@ QColor floatButtonBgColor(const AntFloatButton* fb, bool hovered, bool pressed)
         if (hovered) return token.colorPrimaryHover;
         return token.colorPrimary;
     }
-    if (pressed) return token.colorFillTertiary;
-    if (hovered) return token.colorBgElevated;
     return token.colorBgContainer;
 }
 
@@ -42,11 +42,61 @@ QColor floatButtonIconColor(const AntFloatButton* fb)
     return token.colorText;
 }
 
+// A float button shares the popup elevation, but its shadow follows the
+// circle. Never apply a destination-alpha fade to the parent's backing store.
+void drawFloatShadow(QPainter& painter, const AntFloatButton* fb, const QRectF& button)
+{
+    const QColor ink = antTheme->tokens().colorShadow;
+    const bool circle = fb->floatButtonShape() == Ant::FloatButtonShape::Circle;
+    const qreal dpr = fb->devicePixelRatioF();
+    const auto key = QStringLiteral("antFloatShadow:%1:%2:%3:%4:%5")
+        .arg(fb->width()).arg(fb->height()).arg(dpr).arg(circle).arg(ink.rgba());
+    QPixmap shadow;
+    if (!QPixmapCache::find(key, &shadow))
+    {
+        shadow = QPixmap(fb->size() * dpr);
+        shadow.setDevicePixelRatio(dpr);
+        shadow.fill(Qt::transparent);
+        QPainter mask(&shadow);
+        if (circle)
+        {
+            const qreal radius = button.width() / 2.0;
+            for (const auto& layer : AntPopupShadow::Layers)
+            {
+                const qreal extent = radius + layer.spread + layer.blur * 2;
+                QRadialGradient gradient(button.center() + QPointF(0, layer.offset), extent);
+                for (int i = 0; i <= 32; ++i)
+                {
+                    const qreal t = i / 32.0;
+                    const qreal distance = extent * t - radius - layer.spread;
+                    QColor color = ink;
+                    color.setAlphaF(ink.alphaF() * layer.opacity * 0.5 *
+                                    std::erfc(distance * std::sqrt(2.0) / layer.blur));
+                    gradient.setColorAt(t, color);
+                }
+                mask.fillRect(fb->rect(), gradient);
+            }
+        }
+        else
+            AntPopupShadow::drawForPanel(mask, button, fb->rect());
+        mask.end();
+        QPixmapCache::insert(key, shadow);
+    }
+    painter.drawPixmap(0, 0, shadow);
+}
+
 void drawFloatButtonIcon(QPainter* painter, const QRectF& buttonRect, const QString& icon, const QColor& color)
 {
     const QRectF iconRect(buttonRect.center().x() - 9, buttonRect.center().y() - 9, 18, 18);
     if (AntIconPainter::drawIconForKey(*painter, icon, iconRect, color))
     {
+        return;
+    }
+
+    const auto pixmap = AntIcon::renderPixmap(icon, qRound(18 * painter->device()->devicePixelRatioF()), color);
+    if (!pixmap.isNull())
+    {
+        painter->drawPixmap(iconRect, pixmap, pixmap.rect());
         return;
     }
 
@@ -162,24 +212,23 @@ void AntFloatButtonStyle::drawMainButton(const QStyleOption* option, QPainter* p
     const bool pressed = fb->isPressedState() || pressProgress > 0.35;
 
     // Shadow
-    antTheme->drawEffectShadow(painter,
-                               button.toAlignedRect(),
-                               8,
-                               floatButtonRadius(fb, button),
-                               pressed ? 0.50 : (hovered ? 0.90 : 0.72));
+    drawFloatShadow(*painter, fb, button);
+    const bool primary = fb->floatButtonType() == Ant::FloatButtonType::Primary;
+    const QColor accent = pressed ? token.colorPrimaryActive : token.colorPrimaryHover;
+    const QColor border = primary ? Qt::transparent : (hovered || pressed ? accent : token.colorBorder);
 
     // Background
     QColor bg = floatButtonBgColor(fb, hovered, pressed);
     if (fb->floatButtonShape() == Ant::FloatButtonShape::Circle)
     {
-        painter->setPen(QPen(token.colorBorderSecondary, token.lineWidth));
+        painter->setPen(QPen(border, token.lineWidth));
         painter->setBrush(bg);
-        painter->drawEllipse(r.adjusted(0.5, 0.5, -0.5, -0.5));
+        painter->drawEllipse(primary ? r : r.adjusted(0.5, 0.5, -0.5, -0.5));
     }
     else
     {
         AntStyleBase::drawCrispRoundedRect(painter, r.toRect(),
-            QPen(token.colorBorderSecondary, token.lineWidth), bg, radius, radius);
+            QPen(border, token.lineWidth), bg, radius, radius);
     }
 
     // Badge
@@ -189,7 +238,7 @@ void AntFloatButtonStyle::drawMainButton(const QStyleOption* option, QPainter* p
     }
 
     // Icon
-    QColor iconColor = floatButtonIconColor(fb);
+    QColor iconColor = !primary && (hovered || pressed) ? accent : floatButtonIconColor(fb);
     painter->setPen(iconColor);
 
     QString icon = fb->icon();
@@ -197,6 +246,8 @@ void AntFloatButtonStyle::drawMainButton(const QStyleOption* option, QPainter* p
     {
         icon = QStringLiteral("up");
     }
+    if (icon.isEmpty() && fb->content().isEmpty())
+        icon = QStringLiteral("FileTextOutlined");
     if (fb->isOpen() && !fb->closeIcon().isEmpty())
     {
         icon = fb->closeIcon();

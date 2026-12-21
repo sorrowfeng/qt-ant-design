@@ -63,32 +63,28 @@ void AntMenuStyle::drawMenu(const QStyleOption* option, QPainter* painter, const
     const Ant::MenuTheme menuTheme = menu->menuTheme();
 
     // Background
-    const QColor bgColor = (menuTheme == Ant::MenuTheme::Dark) ? token.colorBgMenuDark : token.colorBgContainer;
+    // A compact menu sits inside the popup's padded surface.
+    QColor bgColor = menu->isCompact() ? token.colorBgElevated : token.colorBgContainer;
+    if (menuTheme == Ant::MenuTheme::Dark)
+    {
+        const QColor custom = menu->darkItemColors().background;
+        if (custom.isValid())
+            bgColor = custom;
+        else if (!menu->isCompact() || !antTheme->isDarkMode())
+            bgColor = token.colorBgMenuDark;
+    }
     painter->fillRect(option->rect, bgColor);
 
     // Border line
-    if (mode != Ant::MenuMode::Horizontal)
+    if (menu->isBordered() && !menu->isCompact() && menuTheme != Ant::MenuTheme::Dark)
     {
-        if (menuTheme != Ant::MenuTheme::Dark)
-        {
-            painter->setPen(QPen(token.colorSplit, token.lineWidth));
-            painter->drawLine(option->rect.topRight(), option->rect.bottomRight());
-        }
+        QRect border = option->rect;
+        if (mode == Ant::MenuMode::Horizontal)
+            border.setTop(border.bottom() + 1 - token.lineWidth);
+        else
+            border.setLeft(border.right() + 1 - token.lineWidth);
+        painter->fillRect(border, token.colorSplit);
     }
-    else
-    {
-        if (menuTheme != Ant::MenuTheme::Dark)
-        {
-            painter->setPen(QPen(token.colorSplit, token.lineWidth));
-            painter->drawLine(option->rect.bottomLeft(), option->rect.bottomRight());
-        }
-    }
-
-    // Note: AntMenu's item data (m_items) is private with no public accessor.
-    // Individual menu items cannot be painted from the style class without
-    // adding a public items API. The background and border are drawn here;
-    // item rendering is handled by the widget's internal paintEvent which
-    // still runs for item-level drawing via child widgets or overlays.
 
     painter->restore();
 }

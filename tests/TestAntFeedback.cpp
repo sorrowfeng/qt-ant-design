@@ -16,6 +16,7 @@
 #include "core/AntAnchorWatch.h"
 #include "core/AntLocale.h"
 #include "core/AntTheme.h"
+#include "styles/AntPopupShadow_p.h"
 #include "widgets/AntAlert.h"
 #include "widgets/AntButton.h"
 #include "widgets/AntDrawer.h"
@@ -59,6 +60,8 @@ class TestAntFeedback : public QObject
 {
     Q_OBJECT
 private slots:
+    void feedbackMetricsAndDarkIcon();
+    void tourFollowsAndFlips();
     void alert();
     void alertCachesLayoutAndScopesCloseHover();
     void overlayFocusBlurAndDismissal();
@@ -66,6 +69,9 @@ private slots:
     void drawerReversesDuringMotion();
     void messageHoverResumesRemainingTime();
     void notificationDismissalAndGeometry();
+    void feedbackShadowsFollowPicker();
+    void popoverShadowFadesAtTrigger();
+    void embeddedFeedbackPanels();
     void tooltipDelaysAndTargetChanges();
     void drawer();
     void drawerCachesGeometryAndScopesAnimationUpdates();
@@ -98,6 +104,65 @@ private slots:
     void tourCachesTargetAndTooltipGeometry();
     void localeBuiltInTextsFollowLanguage();
 };
+
+void TestAntFeedback::feedbackMetricsAndDarkIcon()
+{
+    ThemeModeRestorerForFeedbackTest restore;
+    antTheme->setThemeMode(Ant::ThemeMode::Dark);
+    AntAlert alert(QStringLiteral("New message"));
+    alert.setAlertType(Ant::AlertType::Info);
+    alert.setShowIcon(true);
+    alert.resize(570, 40);
+    QCOMPARE(alert.sizeHint().height(), 40);
+    alert.setDescription(QStringLiteral("You can close this window."));
+    QCOMPARE(alert.sizeHint().height(), 97);
+    alert.resize(alert.sizeHint());
+    QImage image(alert.size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    alert.render(&image);
+    // The SVG must leave its transparent corners over the info background.
+    QCOMPARE(image.pixelColor(25, 21), QColor(QStringLiteral("#111a2c")));
+    QCOMPARE(image.pixelColor(28, 32), antTheme->tokens().colorInfo);
+
+    AntSpin spin;
+    QCOMPARE(spin.sizeHint(), QSize(20, 20));
+    spin.setSize(Ant::Size::Small);
+    QCOMPARE(spin.sizeHint(), QSize(14, 14));
+    spin.setSize(Ant::Size::Large);
+    QCOMPARE(spin.sizeHint(), QSize(32, 32));
+    AntProgress line;
+    QCOMPARE(line.sizeHint().height(), 14);
+    line.setShowInfo(false);
+    QCOMPARE(line.sizeHint().height(), 8);
+}
+
+void TestAntFeedback::tourFollowsAndFlips()
+{
+    QWidget host;
+    host.resize(640, 420);
+    QWidget target(&host);
+    target.setGeometry(265, 90, 110, 32);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    AntTour tour(&host);
+    tour.addStep({&target, QStringLiteral("Settings"), QStringLiteral("Choose your preferences."), Qt::AlignTop});
+    tour.addStep({&target, QStringLiteral("Confirm"), {}, Qt::AlignRight});
+    QSignalSpy finished(&tour, &AntTour::finished);
+    tour.start();
+    auto* tooltip = host.findChild<QWidget*>(QStringLiteral("AntTourTooltip"));
+    QVERIFY(tooltip);
+    // The preferred top side has insufficient space, so the card flips.
+    QTRY_COMPARE(tooltip->y(), 132);
+    target.move(265, 250);
+    QTRY_COMPARE(tooltip->geometry().bottom() + 1, 240);
+    tour.next();
+    QTRY_COMPARE(tooltip->x(), 385);
+    target.move(505, 250);
+    QTRY_COMPARE(tooltip->geometry().right() + 1, 495);
+    QTest::keyClick(tooltip->window(), Qt::Key_Escape);
+    QCOMPARE(finished.count(), 1);
+    QVERIFY(!tour.property("antTourOverlayVisible").toBool());
+}
 
 void TestAntFeedback::alert()
 {
@@ -1298,28 +1363,29 @@ void TestAntFeedback::dashboardGapPlacement()
         return image;
     };
     const auto bottom = render();
-    const auto gap = bottom.pixel(60, 112);
-    const auto stroke = bottom.pixel(60, 8);
+    // Sample the center of the default 6% circular stroke.
+    const auto gap = bottom.pixel(60, 116);
+    const auto stroke = bottom.pixel(60, 4);
     QVERIFY(gap != stroke);
     gauge.setGapPlacement(Ant::EdgePlacement::Top);
-    QCOMPARE(render().pixel(60, 8), gap);
+    QCOMPARE(render().pixel(60, 4), gap);
     gauge.setGapPlacement(Ant::EdgePlacement::Start);
-    QCOMPARE(render().pixel(8, 60), gap);
+    QCOMPARE(render().pixel(4, 60), gap);
     gauge.setLayoutDirection(Qt::RightToLeft);
-    QCOMPARE(render().pixel(112, 60), gap);
+    QCOMPARE(render().pixel(116, 60), gap);
     gauge.setGapPlacement(Ant::EdgePlacement::End);
     gauge.setGapPlacement(Ant::EdgePlacement::End);
-    QCOMPARE(render().pixel(8, 60), gap);
+    QCOMPARE(render().pixel(4, 60), gap);
     QCOMPARE(placement.count(), 3);
     gauge.setGapDegree(360);
     QCOMPARE(gauge.gapDegree(), 295);
     gauge.setGapDegree(-1);
     QCOMPARE(gauge.gapDegree(), 0);
-    QCOMPARE(render().pixel(8, 60), stroke);
+    QCOMPARE(render().pixel(4, 60), stroke);
     QCOMPARE(degree.count(), 2);
     gauge.setProgressType(Ant::ProgressType::Circle);
     gauge.setGapDegree(90);
-    QCOMPARE(render().pixel(8, 60), stroke);
+    QCOMPARE(render().pixel(4, 60), stroke);
 }
 
 void TestAntFeedback::progressExtremeIntegerRangeIsStable()
@@ -1494,17 +1560,19 @@ void TestAntFeedback::resultCachesLayoutIconAndExtraGeometry()
 void TestAntFeedback::skeleton()
 {
     auto* w = new AntSkeleton;
-    QCOMPARE(w->isActive(), true);
+    QCOMPARE(w->isActive(), false);
     QCOMPARE(w->isLoading(), true);
     QCOMPARE(w->isRound(), false);
     QCOMPARE(w->avatarVisible(), false);
     QCOMPARE(w->titleVisible(), true);
     QCOMPARE(w->paragraphVisible(), true);
     QCOMPARE(w->paragraphRows(), 3);
+    QCOMPARE(w->titleWidthRatio(), 0.38);
+    QCOMPARE(w->sizeHint().height(), 120);
 
     QSignalSpy activeSpy(w, &AntSkeleton::activeChanged);
-    w->setActive(false);
-    QCOMPARE(w->isActive(), false);
+    w->setActive(true);
+    QCOMPARE(w->isActive(), true);
     QCOMPARE(activeSpy.count(), 1);
 
     QSignalSpy loadSpy(w, &AntSkeleton::loadingChanged);
@@ -1521,6 +1589,8 @@ void TestAntFeedback::skeleton()
     w->setAvatarVisible(true);
     QCOMPARE(w->avatarVisible(), true);
     QCOMPARE(avatarSpy.count(), 1);
+    QCOMPARE(w->paragraphRows(), 2);
+    QCOMPARE(w->titleWidthRatio(), 0.50);
 
     QSignalSpy titleSpy(w, &AntSkeleton::titleVisibleChanged);
     w->setTitleVisible(false);
@@ -1538,6 +1608,7 @@ void TestAntFeedback::skeleton()
     QCOMPARE(rowsSpy.count(), 1);
 
     auto* moving = new AntSkeleton;
+    moving->setActive(true);
     moving->resize(320, 80);
     moving->show();
     QVERIFY(QTest::qWaitForWindowExposed(moving));
@@ -1555,6 +1626,7 @@ void TestAntFeedback::skeleton()
 void TestAntFeedback::skeletonCachesLayoutAndScopesShimmer()
 {
     AntSkeleton skeleton;
+    skeleton.setActive(true);
     skeleton.resize(320, 96);
     skeleton.setAvatarVisible(true);
     skeleton.setParagraphRows(4);
@@ -1902,6 +1974,134 @@ void TestAntFeedback::localeBuiltInTextsFollowLanguage()
     QCOMPARE(modal.cancelText(), QStringLiteral("取消"));
 
     antLocale->setLanguage(original);
+}
+
+void TestAntFeedback::feedbackShadowsFollowPicker()
+{
+    ThemeModeRestorerForFeedbackTest restoreTheme;
+    AntMessage message;
+    message.setText(QStringLiteral("Saved"));
+    message.resize(message.sizeHint());
+    AntNotification notice;
+    notice.setTitle(QStringLiteral("Saved"));
+    notice.resize(notice.sizeHint());
+    QWidget host(nullptr, Qt::FramelessWindowHint);
+    host.setAttribute(Qt::WA_TranslucentBackground);
+    host.resize(480, 220);
+    AntModal modal(AntModal::DisplayMode::Embedded, &host);
+    modal.setGeometry(40, 40, 400, 140);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+    const auto checkShadow = [](QWidget& widget, const QRectF& panel) {
+        const qreal ratio = widget.devicePixelRatioF();
+        QImage actual(widget.size() * ratio, QImage::Format_ARGB32_Premultiplied);
+        actual.setDevicePixelRatio(ratio);
+        actual.fill(Qt::transparent);
+        QImage expected = actual;
+        QPainter painter(&expected);
+        AntPopupShadow::drawForPanel(painter, panel);
+        painter.end();
+        widget.render(&actual, QPoint(), QRegion(), QWidget::DrawChildren);
+        const int x = actual.width() / 2;
+        for (int distance : {2, 6, 10})
+        {
+            const int y = qRound((panel.bottom() + distance) * ratio);
+            QCOMPARE(qAlpha(actual.pixel(x, y)), qAlpha(expected.pixel(x, y)));
+        }
+        QVERIFY(qAlpha(actual.pixel(x, actual.height() - 1)) <= 2);
+    };
+    for (auto mode : {Ant::ThemeMode::Default, Ant::ThemeMode::Dark})
+    {
+        antTheme->setThemeMode(mode);
+        checkShadow(message, message.rect().adjusted(20, 8, -20, -24));
+        checkShadow(notice, notice.rect().adjusted(18, 18, -18, -18));
+        checkShadow(host, modal.geometry());
+    }
+}
+
+void TestAntFeedback::popoverShadowFadesAtTrigger()
+{
+    ThemeModeRestorerForFeedbackTest restoreTheme;
+    antTheme->setThemeMode(Ant::ThemeMode::Default);
+    QWidget host;
+    host.resize(450, 320);
+    QWidget target(&host);
+    target.setGeometry(150, 150, 140, 32);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    AntPopover popover;
+    popover.setTarget(&target);
+    popover.setTrigger(Ant::PopoverTrigger::Click);
+    popover.setTitle(QStringLiteral("Confirm"));
+    popover.setPlacement(Ant::Placement::Top);
+    popover.setArrowVisible(false);
+    popover.setOpen(true);
+    QTRY_VERIFY(popover.isVisible());
+    QCOMPARE(popover.renderPlacement(), Ant::Placement::Top);
+    QImage image(popover.size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    popover.render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+    const int x = image.width() / 2;
+    const int bottom = image.height() - 1;
+    QVERIFY(qAlpha(image.pixel(x, bottom)) <= 3);
+    // The non-arrow gap is 4 px. Only the edge facing the trigger has a
+    // shorter gutter. Its fade must still use the shared DatePicker shadow.
+    QImage reference(image.size(), image.format());
+    reference.fill(Qt::transparent);
+    QPainter painter(&reference);
+    const int margin = AntPopupShadow::Margin;
+    const QRect panel = image.rect().adjusted(margin, margin, -margin, -4);
+    AntPopupShadow::drawForPanel(painter, panel, image.rect());
+    painter.end();
+    QCOMPARE(image.pixel(x, bottom - 3), reference.pixel(x, bottom - 3));
+    QVERIFY(qAlpha(image.pixel(x, bottom - 3)) > 10);
+    QCOMPARE(qAlpha(image.pixel(x, bottom - 4)), 255);
+}
+
+void TestAntFeedback::embeddedFeedbackPanels()
+{
+    QWidget host;
+    host.resize(500, 400);
+    AntNotification notice(AntNotification::DisplayMode::Embedded, &host);
+    notice.setGeometry(16, 16, 450, 116);
+    notice.setTitle(QStringLiteral("Saved"));
+    notice.setDescription(QStringLiteral("The document was saved. You can now return to the list of documents."));
+    QCOMPARE(notice.duration(), 0);
+    QVERIFY(notice.hasHeightForWidth());
+    QVERIFY(notice.heightForWidth(180) > notice.heightForWidth(450));
+    QVERIFY(!notice.isWindow());
+    AntModal modal(AntModal::DisplayMode::Embedded, &host);
+    modal.setGeometry(16, 160, 320, 160);
+    modal.setTitle(QStringLiteral("Saved"));
+    modal.setContent(QStringLiteral("Continue?"));
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QCOMPARE(notice.width(), 450);
+    QCOMPARE(modal.geometry(), QRect(16, 160, 320, 160));
+    QVERIFY(modal.isOpen());
+    QVERIFY(modal.isVisible());
+    QVERIFY(notice.isVisible());
+    QSignalSpy canceled(&modal, &AntModal::canceled);
+    QTest::keyClick(&modal, Qt::Key_Escape);
+    QCOMPARE(canceled.size(), 1);
+    QVERIFY(!modal.isOpen());
+    QVERIFY(!modal.isVisible());
+    modal.setOpen(true);
+    QVERIFY(modal.isVisible());
+    QCOMPARE(modal.parentWidget(), &host);
+    QSignalSpy closed(&notice, &AntNotification::closed);
+    QTest::mouseClick(&notice, Qt::LeftButton, Qt::NoModifier, QPoint(notice.width() - 35, 31));
+    QCOMPARE(closed.size(), 1);
+    QVERIFY(!notice.isVisible());
+    notice.show();
+    QVERIFY(notice.isVisible());
+    // The preceding click may leave the native pointer over the reopened notice.
+    notice.setPauseOnHover(false);
+    notice.setDuration(20);
+    QTRY_VERIFY(!notice.isVisible());
+    QCOMPARE(closed.size(), 2);
+    QVERIFY(modal.isVisible());
 }
 
 QTEST_MAIN(TestAntFeedback)

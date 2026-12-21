@@ -7,7 +7,7 @@
 当前仓库输出：
 
 - 静态库或动态库 `qt-ant-design`（由 `BUILD_SHARED_LIBS` 控制）
-- 示例程序 `qt-ant-design-example`
+- 示例程序 `qt-ant-design-example` 和独立官网预览 `qt-ant-design-website`
 - 可安装头文件、CMake targets 和 Windows 下的运行依赖
 
 ## 参考仓库
@@ -24,7 +24,7 @@
 
 ## 项目状态
 
-- 状态与测试清单复核于 `2026-12-18`
+- 状态与测试清单复核于 `2026-12-21`
 - 当前版本：`0.2.0`（根目录 `VERSION` 为唯一版本源；CMake 生成并安装 `core/QtAntDesignVersion.h`；发布记录见 `CHANGELOG.md`，流程见 `docs/versioning.md`）
 - 状态总览：`docs/project-status.md`
 - Ant Design 上游移植待办：`docs/porting-todo.md`，最新行为差距与验证范围见 `docs/antd-6.7-review.md`（antd 6.7.4）
@@ -34,15 +34,15 @@
 - Ant Design 标准组件覆盖率：`70 / 70`（100%）
 - 子组件/变体完整度：`15 / 15`（100%）
 - Qt / 桌面扩展组件：`19`（AntWindow、AntDialog、AntInputDialog、AntRibbon、AntWidget、AntStatusBar、AntScrollBar、AntMenuBar、AntToolBar、AntToolButton、AntScrollArea、AntStackedWidget、AntFileDialog、AntPlainTextEdit、AntDockManager、AntDockWidget、AntLog、AntNav、AntNavItem）
-- 已迁移至 `QProxyStyle` 的组件数：`68` 个 `Ant*Style` 类
-- 不依赖独立 Style 类的组件：`AntAffix`、`AntAnchor`、`AntApp`、`AntCarousel`、`AntCollapse`、`AntColorPicker`、`AntConfigProvider`、`AntDockWidget`、`AntFlex`、`AntGrid`、`AntImage`、`AntListy`、`AntLog`、`AntMasonry`、`AntMentions`、`AntNav`、`AntNavItem`、`AntRibbon`、`AntScrollArea`、`AntSplitter`、`AntTour`、`AntTransfer`、`AntWidget`
+- 已迁移至 `QProxyStyle` 的组件数：`69` 个 `Ant*Style` 类（含 AntSplitter.cpp 内部的 AntSplitterStyle）
+- 不依赖独立 Style 类的组件：`AntAffix`、`AntAnchor`、`AntApp`、`AntCarousel`、`AntCollapse`、`AntColorPicker`、`AntConfigProvider`、`AntDockWidget`、`AntFlex`、`AntGrid`、`AntImage`、`AntListy`、`AntLog`、`AntMasonry`、`AntMentions`、`AntNav`、`AntNavItem`、`AntRibbon`、`AntScrollArea`、`AntTour`、`AntTransfer`、`AntWidget`
 - 示例程序覆盖：`91 / 91` 个公开组件，另有独立 `Showcase` 页面；`AntDockManager` 合并在 DockWidget 示例页展示，其余公开组件均已提供独立示例页
 - Qt 风格别名：名字与常用 Qt 控件无法直观对应的组件提供轻量头文件别名（如 `AntLabel.h` → `AntTypography`）；仅大小写差异时以 Qt 命名为准（如 `AntCheckBox`、`AntToolTip`），不保留旧拼写兼容 alias。
 - 示例程序架构：`ExampleWindow` 继承 `AntWindow`，使用 `AntWidget` 构建布局，`AntNav` / `AntNavItem` 实现侧边栏导航，`AntCard` 作为各示例区块容器，`AntTypography` 替代 `QLabel` 实现主题感知文本，示例页面零样式操作（无 QPalette/setAutoFillBackground/setFont/setStyleSheet）
-- 视觉审计状态：可对比的 Ant Design 标准组件均记录为 `Pass`，Qt-only 扩展记录为 `Local Pass`，详情见 `docs/visual-audit.md`
+- 视觉审计状态：2026-12-21 按 Ant Design 6.7.4 分组复核 72 项，Qt 桌面扩展单独做本地验证。已测状态和剩余差异见 `docs/visual-audit.md`
 - README 组件截图画廊：`resources/images/components/` 提交 `180` 张 Light/Dark PNG，覆盖 `90` 个视觉组件条目；`AntDockManager` 通过 DockWidget 示例页展示，弹层/反馈类控件截图使用代表性的打开或激活状态
 - Icon 状态：内置 `848` 个官方 `@ant-design/icons-svg@4.5.0` SVG 资源，清单见 `docs/ant-design-icons.md`
-- Windows 顶层配置包含 56 项深度和系统测试，开启逐控件烟测后增加 106 项，共 162 项。2026-12-18 在 macOS 上运行 Qt 6.11.2 Debug 全量 161/161、Qt 5.15.2 Debug 深度和系统测试 55/55、Qt 6 ASan 和 UBSan 定向测试 17/17，均通过。详见 `docs/antd-6.7-review.md`。
+- Windows 顶层配置包含 57 项深度和系统测试，开启逐控件烟测后增加 107 项，共 164 项（其他平台为 56 项，加烟测共 163 项）。2026-12-21 在 macOS 上复跑 Qt 6.11.2 Debug 全量 163/163、Qt 5.15.2 Debug 56/56、Qt 6 ASan 和 UBSan 定向测试 19/19，均通过（离屏平台，Sanitizer 运行关闭泄漏检测）。详见 `docs/visual-audit.md`。
 - 逐控件可靠性覆盖矩阵：`docs/reliability-coverage.md`，列出 91 个公开组件的专项行为/API、生命周期、Meta 属性、主题切换和渲染烟测覆盖情况
 
 ## P0-P2 代码审计整改（2026-07-16）
@@ -267,7 +267,7 @@
 | `AntMasonry` | `masonry` | 自绘 | 是 | 瀑布流、最短列优先 |
 | `AntBorderBeam` | `border-beam` | `QProxyStyle` | 是 | 边框光束装饰：多光束、自定义颜色/长度/线宽/圆角、hover 触发、内容托管 |
 | `AntSpace` | `space` | `QProxyStyle` | 是 | 水平/垂直间距容器 |
-| `AntSplitter` | `splitter` | 自绘 | 是 | 可拖拽分割面板，暗色示例面板使用主题 tint |
+| `AntSplitter` | `splitter` | `QProxyStyle` | 是 | 2px 分割线、20px 握柄、6px 拖动区，支持单侧或双侧折叠按钮 |
 
 ### Qt / 桌面扩展组件
 
@@ -403,6 +403,8 @@ bool AntXxxStyle::drawWidget(QWidget* widget, QPaintEvent* event)
 
 ## 示例程序
 
+`examples/website/` 的 `qt-ant-design-website` 复用控件库组合 Components / Dashboard，通过 `--page components|dashboard`、`--dark`、`--capture file.png` 生成对照图。账户操作和员工列表使用本地演示数据。回归入口为 `TestAntWebsite`。新增的 `AntInputOTP` 作为 Input 子组件随 `AntInput.h` 安装，在原示例 Input 页展示并加入逐控件烟测。
+
 当前 `examples/ExampleWindow.cpp` 已覆盖 `91 / 91` 个公开组件，另有 `Showcase` 页面用于首页展示控件对标。`AntDockManager` 合并在 DockWidget 示例页展示，左侧导航与右侧页面一一对应。
 
 示例程序架构：
@@ -454,10 +456,10 @@ cmake --install build --config Debug
 项目使用 QTest 与 CTest 脚本进行自动化测试，覆盖所有 91 个公开组件的属性、getter/setter、信号验证、生命周期压力场景和安装消费方验证。
 
 - **测试框架**：Qt Test（QTest + QSignalSpy，跟随自动检测到的 Qt 主版本）
-- **测试数量** Windows 顶层配置注册 56 项深度和系统测试，包含 5 档缩放和 1 个初始化条目。启用 `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON` 时追加 106 个 `WidgetSmoke.<Type>` 条目，共 162 项。非 Windows 不注册 `TestAntExampleGuiSubsystem`，相同配置下少 1 项。
+- **测试数量** Windows 顶层配置注册 57 项深度和系统测试，包含 5 档缩放和 1 个初始化条目。启用 `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON` 时追加 107 个 `WidgetSmoke.<Type>` 条目，共 164 项。非 Windows 不注册 `TestAntExampleGuiSubsystem`，相同配置下少 1 项。
 - **覆盖组件**：91 个公开组件全部覆盖，内部 helper 随宿主组件测试；逐控件覆盖矩阵见 `docs/reliability-coverage.md`
 - **运行方式**：`ctest -C Debug --output-on-failure`
-- **验证结果**：`2026-05-30` 深度/系统基线 `37 / 37` CTest 目标通过；`2026-06-01` Qt5/Qt6 视觉一致性、视觉 atlas、度量审计、Windows High DPI、无 QSS 门禁和 example 页面遍历定向验证通过；`2026-06-24` 逐控件 `widget-smoke` CTest `104 / 104` 通过；`2026-07-16` P0 历史全量 `153 / 153` 通过，P1/P2 完成时的 Qt6 Debug 全量 `155 / 155` 在 `379.87s` 内通过，Qt5 最终定向 `5 / 5` 通过，MSVC ASan 关键目标 `9 / 9` 通过，shared Release 安装 consumer `1 / 1` 通过。该次 Windows 验证未覆盖 UBSan；新 CI 矩阵是否通过以对应 GitHub Actions 运行结果为准。
+- **验证结果**：`2026-05-30` 深度/系统基线 `37 / 37` CTest 目标通过；`2026-06-01` Qt5/Qt6 视觉一致性、视觉 atlas、度量审计、Windows High DPI、无 QSS 门禁和 example 页面遍历定向验证通过；`2026-06-24` 逐控件 `widget-smoke` CTest `104 / 104` 通过；`2026-07-16` P0 历史全量 `153 / 153` 通过，P1/P2 完成时的 Qt6 Debug 全量 `155 / 155` 在 `379.87s` 内通过，Qt5 最终定向 `5 / 5` 通过，MSVC ASan 关键目标 `9 / 9` 通过，shared Release 安装 consumer `1 / 1` 通过。该次 Windows 验证未覆盖 UBSan；新 CI 矩阵是否通过以对应 GitHub Actions 运行结果为准。`2026-12-21` 最新复核（离屏平台，`ASAN_OPTIONS=detect_leaks=0`）：Qt 6.11.2 Debug 全量 `163 / 163`、Qt 5.15.2 Debug 全量 `56 / 56`、Qt 6 ASan+UBSan 定向 `19 / 19`；`TestAntWebsite` 在 Cocoa 及 1.25×/2× 离屏下两版均通过。
 - **原生输入专项**：`TestAntQtExtensions` 的 Win32 `SendInput` 桌面输入路径默认关闭；需要真实桌面输入验证时显式设置 `QT_ANT_DESIGN_ENABLE_NATIVE_INPUT_TESTS=1`
 
 ### 测试文件结构

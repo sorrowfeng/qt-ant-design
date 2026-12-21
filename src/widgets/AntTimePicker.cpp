@@ -22,7 +22,7 @@
 
 namespace
 {
-constexpr int kTimePickerPopupShadowMargin = 32;
+constexpr int kTimePickerPopupShadowMargin = AntPopupShadow::Margin;
 constexpr int kTimePickerPopupTopMargin = 12;
 constexpr int kTimePickerPopupTriggerGap = 4;
 constexpr int kTimePickerPopupPanelWidth = 168;
@@ -53,16 +53,11 @@ protected:
             return;
         }
 
-        const auto& token = antTheme->tokens();
         QPainter painter(this);
         painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
         const QRectF panel = panelRect();
-        AntPopupShadow::draw(painter, rect().adjusted(0,
-            kTimePickerPopupTopMargin - kTimePickerPopupShadowMargin, 0, 0), kTimePickerPopupShadowMargin);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(panel, token.borderRadiusLG, token.borderRadiusLG);
+        AntPopupShadow::drawSurface(painter, panel);
 
         drawColumns(painter, panel);
         drawFooter(painter, panel);

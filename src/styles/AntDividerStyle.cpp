@@ -66,7 +66,7 @@ void AntDividerStyle::drawDivider(const QStyleOption* option, QPainter* painter,
 
     const auto& cache = divider->paintCache(option->rect);
     painter->save();
-    painter->setRenderHints(QPainter::Antialiasing);
+    painter->setRenderHint(QPainter::Antialiasing, false);
 
     if (cache.horizontal)
     {

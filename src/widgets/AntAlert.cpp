@@ -253,14 +253,17 @@ AntAlert::Metrics AntAlert::metrics() const
 {
     const auto& token = antTheme->tokens();
     Metrics m;
-    m.minHeight = m_description.isEmpty() ? token.controlHeightLG : 72;
+    const int line = m_banner ? 0 : token.lineWidth;
     m.radius = m_banner ? 0 : token.borderRadiusLG;
-    m.paddingX = m_banner ? token.paddingLG : token.padding;
-    m.paddingY = m_description.isEmpty() ? token.paddingXS : token.paddingSM;
-    m.iconSize = m_description.isEmpty() ? 16 : 18;
-    m.titleFontSize = token.fontSize;
+    m.paddingX = (m_description.isEmpty() ? token.paddingSM : token.paddingLG) + line;
+    m.paddingY = (m_description.isEmpty() ? token.paddingXS : token.paddingMD) + line;
+    m.iconSize = m_description.isEmpty() ? token.fontSize : token.fontSizeXL + token.sizeUnit;
+    m.titleFontSize = m_description.isEmpty() ? token.fontSize : token.fontSizeLG;
     m.descFontSize = token.fontSize;
-    m.closeSize = 20;
+    m.closeSize = token.fontSizeSM;
+    m.minHeight = m.paddingY * 2 + qRound(m.titleFontSize * token.lineHeight);
+    if (!m_description.isEmpty())
+        m.minHeight += token.marginXS + qRound(m.descFontSize * token.lineHeight);
     return m;
 }
 
@@ -277,7 +280,7 @@ QColor AntAlert::backgroundColor() const
         return token.colorErrorBg;
     case Ant::AlertType::Info:
     default:
-        return token.colorPrimaryBg;
+        return token.colorInfoBg;
     }
 }
 
@@ -286,14 +289,14 @@ QColor AntAlert::borderColor() const
     switch (m_alertType)
     {
     case Ant::AlertType::Success:
-        return AntPalette::tint(antTheme->tokens().colorSuccess, 0.62);
+        return antTheme->tokens().colorSuccessBorder;
     case Ant::AlertType::Warning:
-        return AntPalette::tint(antTheme->tokens().colorWarning, 0.62);
+        return antTheme->tokens().colorWarningBorder;
     case Ant::AlertType::Error:
-        return AntPalette::tint(antTheme->tokens().colorError, 0.62);
+        return antTheme->tokens().colorErrorBorder;
     case Ant::AlertType::Info:
     default:
-        return AntPalette::tint(antTheme->tokens().colorPrimary, 0.62);
+        return antTheme->tokens().colorInfoBorder;
     }
 }
 
@@ -309,7 +312,7 @@ QColor AntAlert::iconColor() const
         return antTheme->tokens().colorError;
     case Ant::AlertType::Info:
     default:
-        return antTheme->tokens().colorPrimary;
+        return antTheme->tokens().colorInfo;
     }
 }
 
@@ -320,7 +323,7 @@ QColor AntAlert::titleColor() const
 
 QColor AntAlert::descriptionColor() const
 {
-    return antTheme->tokens().colorTextSecondary;
+    return antTheme->tokens().colorText;
 }
 
 QRect AntAlert::closeRect() const
@@ -370,7 +373,10 @@ const AntAlert::AlertLayout& AntAlert::alertLayout() const
     layout.closable = m_closable;
     layout.banner = m_banner;
     layout.actionSize = actionSize;
+    const auto& token = antTheme->tokens();
     layout.metrics = metrics();
+    const int iconGap = m_description.isEmpty() ? token.marginXS : token.marginSM;
+    const int titleHeight = qRound(layout.metrics.titleFontSize * token.lineHeight);
     layout.bodyRect = rect();
     layout.contentRect = rect().adjusted(layout.metrics.paddingX,
                                          layout.metrics.paddingY,
@@ -384,7 +390,7 @@ const AntAlert::AlertLayout& AntAlert::alertLayout() const
     int hintLeft = layout.metrics.paddingX;
     if (layout.showIconEffective)
     {
-        hintLeft += layout.metrics.iconSize + 12;
+        hintLeft += layout.metrics.iconSize + iconGap;
     }
     int hintRight = layout.metrics.paddingX;
     if (m_closable)
@@ -396,23 +402,18 @@ const AntAlert::AlertLayout& AntAlert::alertLayout() const
         hintRight += actionSize.width() + layout.metrics.actionSpacing;
     }
 
-    QFont titleFont = font();
-    titleFont.setPixelSize(layout.metrics.titleFontSize);
-    titleFont.setWeight(layout.hasDescription ? QFont::DemiBold : QFont::Normal);
-    QFontMetrics titleFm(titleFont);
-
     QFont descFont = font();
     descFont.setPixelSize(layout.metrics.descFontSize);
     QFontMetrics descFm(descFont);
 
     const int textWidthForHint = qMax(120, widthForHint - hintLeft - hintRight);
-    int contentHeight = qMax(layout.metrics.minHeight - layout.metrics.paddingY * 2, titleFm.height());
+    int contentHeight = qMax(titleHeight, actionSize.height());
     if (layout.hasDescription)
     {
         const QRect descBounds = descFm.boundingRect(QRect(0, 0, textWidthForHint, 1000),
                                                      Qt::TextWordWrap,
                                                      m_description);
-        contentHeight = titleFm.height() + 6 + descBounds.height();
+        contentHeight = qMax(contentHeight, titleHeight + token.marginXS + descBounds.height());
     }
     layout.sizeHint = QSize(widthForHint, qMax(layout.metrics.minHeight, contentHeight + layout.metrics.paddingY * 2));
 
@@ -422,17 +423,18 @@ const AntAlert::AlertLayout& AntAlert::alertLayout() const
     {
         layout.iconRect = QRect(layout.textLeft,
                                 layout.contentRect.top() + (layout.hasDescription
-                                    ? 2
+                                    ? 0
                                     : (layout.contentRect.height() - layout.metrics.iconSize) / 2),
                                 layout.metrics.iconSize,
                                 layout.metrics.iconSize);
-        layout.textLeft = layout.iconRect.right() + 12;
+        layout.textLeft = layout.iconRect.right() + 1 + iconGap;
     }
 
     if (m_closable)
     {
         layout.closeRect = QRect(width() - layout.metrics.paddingX - layout.metrics.closeSize,
-                                 layout.contentRect.top(),
+                                 layout.contentRect.top() + (layout.hasDescription ? 0
+                                     : (layout.contentRect.height() - layout.metrics.closeSize) / 2),
                                  layout.metrics.closeSize,
                                  layout.metrics.closeSize);
         layout.textRight = qMin(layout.textRight, layout.closeRect.left() - 8);
@@ -451,13 +453,13 @@ const AntAlert::AlertLayout& AntAlert::alertLayout() const
     layout.titleRect = QRect(layout.textLeft,
                              layout.contentRect.top(),
                              textWidth,
-                             layout.hasDescription ? titleFont.pixelSize() + 6 : layout.contentRect.height());
+                             layout.hasDescription ? titleHeight : layout.contentRect.height());
     if (layout.hasDescription)
     {
         layout.descriptionRect = QRect(layout.textLeft,
-                                       layout.titleRect.bottom() + 6,
+                                       layout.titleRect.bottom() + 1 + token.marginXS,
                                        textWidth,
-                                       layout.contentRect.bottom() - layout.titleRect.bottom() - 6);
+                                       layout.contentRect.bottom() - layout.titleRect.bottom() - token.marginXS);
     }
 
     m_layoutCache = layout;
@@ -488,17 +490,9 @@ QPixmap AntAlert::cachedIconPixmap(Ant::IconType iconType, const QColor& color, 
     }
 
     ++m_iconPixmapBuildCount;
-    AntIcon icon(iconType);
-    icon.setIconTheme(Ant::IconTheme::Filled);
-    icon.setColor(color);
-    icon.setIconSize(iconSize);
-    icon.resize(iconSize, iconSize);
-
-    const QSize pixmapSize(qMax(1, qRound(iconSize * ratio)), qMax(1, qRound(iconSize * ratio)));
-    QPixmap pixmap(pixmapSize);
+    QPixmap pixmap = AntIcon::renderPixmap(AntIcon::iconNameForType(iconType),
+                                            qMax(1, qRound(iconSize * ratio)), color, {}, Ant::IconTheme::Filled);
     pixmap.setDevicePixelRatio(ratio);
-    pixmap.fill(Qt::transparent);
-    icon.render(&pixmap);
     m_iconPixmapCache.insert(key, pixmap);
     syncAlertPerfCounters();
     return pixmap;

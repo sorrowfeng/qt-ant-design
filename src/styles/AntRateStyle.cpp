@@ -1,4 +1,5 @@
 #include "AntRateStyle.h"
+#include "styles/AntIconSvgRenderer.h"
 
 #include <QEvent>
 #include <QPainter>
@@ -98,8 +99,8 @@ void AntRateStyle::drawRate(const QStyleOption* option, QPainter* painter, const
     const auto& token = antTheme->tokens();
     const auto& cache = rate->layoutCache();
     const int count = cache.starRects.size();
-    const double effectiveValue = rate->hoverValue() >= 0.0 ? rate->hoverValue() : rate->value();
     const bool enabled = rate->isEnabled() && !rate->isDisabled();
+    const double effectiveValue = enabled && rate->hoverValue() >= 0.0 ? rate->hoverValue() : rate->value();
     const bool focused = option->state.testFlag(QStyle::State_HasFocus);
     const int hoverIndex = hoveredStarIndex(rate);
 
@@ -126,21 +127,17 @@ void AntRateStyle::drawRate(const QStyleOption* option, QPainter* painter, const
         }
 
         // Draw background star (unselected)
-        QColor bgColor = token.colorFillTertiary;
-        if (!enabled)
-        {
-            bgColor = AntPalette::disabledColor(bgColor, token.colorBgContainer);
-        }
-        drawStar(painter, path, bgColor);
+        const QColor bgColor = token.colorFillSecondary;
+        const auto draw = [&](const QColor& color) {
+            if (!AntIconSvgRenderer::drawIcon(*painter, QStringLiteral("StarFilled"), rect, color))
+                drawStar(painter, path, color);
+        };
+        draw(bgColor);
 
         // Draw foreground star (selected portion)
         if (starFill > 0.0)
         {
-            QColor fgColor = token.colorRateStar;
-            if (!enabled)
-            {
-                fgColor = AntPalette::disabledColor(fgColor, token.colorBgContainer);
-            }
+            const QColor fgColor = token.colorRateStar;
 
             painter->save();
             if (starFill < 1.0)
@@ -148,7 +145,7 @@ void AntRateStyle::drawRate(const QStyleOption* option, QPainter* painter, const
                 QRectF clipRect(rect.left(), rect.top(), rect.width() * starFill, rect.height());
                 painter->setClipRect(clipRect);
             }
-            drawStar(painter, path, fgColor);
+            draw(fgColor);
             painter->restore();
         }
 
@@ -162,9 +159,7 @@ void AntRateStyle::drawRate(const QStyleOption* option, QPainter* painter, const
     if (focused && enabled)
     {
         const QColor focusColor = AntPalette::alpha(token.colorPrimary, 0.22);
-        const qreal startX = option->rect.left() + (option->rect.width() - cache.totalWidth) / 2.0;
-        QRectF focusRect(startX, option->rect.top() + (option->rect.height() - cache.starSize) / 2.0 - 2,
-                         cache.totalWidth, cache.starSize + 4);
+        const QRectF focusRect = cache.starRects.first().united(cache.starRects.last());
         AntStyleBase::drawCrispRoundedRect(painter, focusRect.toRect(),
             QPen(focusColor, token.controlOutlineWidth, Qt::DashLine), Qt::NoBrush,
             token.borderRadiusXS, token.borderRadiusXS);

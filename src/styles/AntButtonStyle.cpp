@@ -6,6 +6,8 @@
 
 #include "widgets/AntButton.h"
 #include "widgets/AntIcon.h"
+#include "AntIconSvgRenderer.h"
+#include "widgets/AntSpace.h"
 #include "styles/AntPalette.h"
 
 namespace
@@ -101,7 +103,7 @@ QSize AntButtonStyle::sizeFromContents(ContentsType type, const QStyleOption* op
         const QFont f = AntStyleBase::withPixelSize(button->font(), m.fontSize);
         const auto& token = antTheme->tokens();
         int width = QFontMetrics(f).horizontalAdvance(button->displayText()) + (m.paddingX + token.lineWidth) * 2;
-        if (button->isLoading() || button->buttonIconType() != Ant::IconType::None)
+        if (button->isLoading() || button->hasButtonIcon())
         {
             width = button->text().isEmpty() ? m.height : width + m.iconSize + token.marginXS;
         }
@@ -185,9 +187,45 @@ void AntButtonStyle::drawButton(const QStyleOption* option, QPainter* painter, c
     painter->save();
     painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 
-    AntStyleBase::drawCrispRoundedRect(painter, outer.toRect(),
-        colors.border.alpha() == 0 ? Qt::NoPen : QPen(colors.border, token.lineWidth, colors.borderStyle),
-        colors.background, radius, radius);
+    // In Space.Compact adjacent buttons share a single seam. Extend the rounded
+    // surface behind the neighbour and clip it at the button boundary.
+    QRect surface = outer.toRect();
+    QColor seam = colors.border;
+    const auto* space = qobject_cast<const AntSpace*>(button->parentWidget());
+    if (space && space->isCompact())
+    {
+        const QRect bounds = button->geometry();
+        for (int i = 0; i < space->itemCount(); ++i)
+        {
+            const auto* other = space->itemAt(i);
+            if (!other || other == button || other->isHidden()) continue;
+            const QRect next = other->geometry();
+            const bool sameRow = next.bottom() >= bounds.top() && next.top() <= bounds.bottom();
+            const bool sameColumn = next.right() >= bounds.left() && next.left() <= bounds.right();
+            const bool left = sameRow && next.right() + 1 == bounds.left();
+            const bool above = sameColumn && next.bottom() + 1 == bounds.top();
+            if (left) surface.setLeft(option->rect.left() - radius);
+            if (above) surface.setTop(option->rect.top() - radius);
+            if (sameRow && next.left() == bounds.right() + 1) surface.setRight(option->rect.right() + radius);
+            if (sameColumn && next.top() == bounds.bottom() + 1) surface.setBottom(option->rect.bottom() + radius);
+            // A selected outline must retain its trailing edge when the
+            // adjacent, unselected button owns the shared border pixel.
+            const auto* adjacent = qobject_cast<const AntButton*>(other);
+            if ((left || above) && adjacent && adjacent->isGhost() && adjacent->isEnabled()
+                && adjacent->buttonType() == Ant::ButtonType::Primary && seam == token.colorBorder)
+                seam = adjacent->isDanger() ? token.colorError : token.colorPrimary;
+        }
+    }
+    const QPen border = colors.border.alpha() == 0 ? QPen(Qt::NoPen)
+        : QPen(colors.border, token.lineWidth, colors.borderStyle);
+    painter->save();
+    painter->setClipRect(option->rect, Qt::IntersectClip);
+    AntStyleBase::drawCrispRoundedRect(painter, surface, border, colors.background, radius, radius);
+    if (surface.left() < option->rect.left())
+        painter->fillRect(QRect(option->rect.topLeft(), QSize(token.lineWidth, option->rect.height())), seam);
+    if (surface.top() < option->rect.top())
+        painter->fillRect(QRect(option->rect.topLeft(), QSize(option->rect.width(), token.lineWidth)), seam);
+    painter->restore();
 
     if (focused && enabled && button->isWindow())
     {
@@ -202,6 +240,13 @@ void AntButtonStyle::drawButton(const QStyleOption* option, QPainter* painter, c
     {
         const QRectF spinnerRect = button->iconRect(m, outer, &textRect);
         AntStyleBase::drawSpinner(painter, spinnerRect, colors.text, button->spinnerAngle());
+    }
+    else if (!button->buttonIconName().isEmpty())
+    {
+        const QRectF target = button->iconRect(m, outer, &textRect);
+        const QColor color = !enabled ? token.colorTextDisabled
+            : button->buttonIconColor().isValid() ? button->buttonIconColor() : colors.text;
+        AntIconSvgRenderer::drawIcon(*painter, button->buttonIconName(), target, color);
     }
     else if (button->buttonIconType() != Ant::IconType::None)
     {

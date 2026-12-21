@@ -3,6 +3,7 @@
 #include "core/QtAntDesignExport.h"
 
 #include <QAction>
+#include <QColor>
 #include <QList>
 #include <QHash>
 #include <QPointer>
@@ -36,6 +37,7 @@ struct AntMenuItem
     bool divider = false;
     bool subMenu = false;
     QPointer<QAction> action;
+    QString iconName;
 };
 
 class QT_ANT_DESIGN_EXPORT AntMenu : public QWidget
@@ -48,6 +50,8 @@ class QT_ANT_DESIGN_EXPORT AntMenu : public QWidget
     Q_PROPERTY(QString selectedKey READ selectedKey WRITE setSelectedKey NOTIFY selectedKeyChanged)
     Q_PROPERTY(QStringList openKeys READ openKeys WRITE setOpenKeys NOTIFY openKeysChanged)
     Q_PROPERTY(int inlineIndent READ inlineIndent WRITE setInlineIndent NOTIFY inlineIndentChanged)
+    Q_PROPERTY(bool expandIconVisible READ isExpandIconVisible WRITE setExpandIconVisible NOTIFY expandIconVisibleChanged)
+    Q_PROPERTY(bool bordered READ isBordered WRITE setBordered NOTIFY borderedChanged)
 
 public:
     explicit AntMenu(QWidget* parent = nullptr);
@@ -58,6 +62,18 @@ public:
 
     Ant::MenuTheme menuTheme() const;
     void setMenuTheme(Ant::MenuTheme theme);
+
+    // Scoped to the dark menu theme. Invalid colors inherit the normal menu
+    // tokens. A transparent background lets a custom sider show through.
+    struct DarkItemColors
+    {
+        QColor background;
+        QColor text;
+        QColor hoverBackground;
+        QColor selectedBackground;
+    };
+    const DarkItemColors& darkItemColors() const { return m_darkItemColors; }
+    void setDarkItemColors(const DarkItemColors& colors);
 
     bool isInlineCollapsed() const;
     void setInlineCollapsed(bool collapsed);
@@ -76,6 +92,10 @@ public:
 
     int inlineIndent() const;
     void setInlineIndent(int indent);
+    bool isExpandIconVisible() const { return m_expandIconVisible; }
+    void setExpandIconVisible(bool visible);
+    bool isBordered() const { return m_bordered; }
+    void setBordered(bool bordered);
 
     void setItems(const QVector<AntMenuItem>& items);
     void addItem(const QString& key,
@@ -128,6 +148,8 @@ Q_SIGNALS:
     void selectedKeyChanged(const QString& key);
     void openKeysChanged(const QStringList& keys);
     void inlineIndentChanged(int indent);
+    void expandIconVisibleChanged(bool visible);
+    void borderedChanged(bool bordered);
     void actionItemsChanged();
     void itemClicked(const QString& key);
     void itemSelected(const QString& key);
@@ -145,6 +167,7 @@ protected:
     void changeEvent(QEvent* event) override;
 
 private:
+    friend class AntDropdown;
     class SubMenuPopup;
 
     struct VisibleItem
@@ -191,7 +214,6 @@ private:
     int itemHeight() const;
     int horizontalItemWidth(const AntMenuItem& item) const;
     QRect itemContentRect(const QRect& rect, const AntMenuItem& item) const;
-    QColor menuBackgroundColor() const;
     QColor itemTextColor(const AntMenuItem& item, bool selected, bool hovered) const;
     QColor itemBackgroundColor(const AntMenuItem& item, bool selected, bool hovered, bool pressed) const;
     void drawItem(QPainter& painter, const AntMenuItem& item, const QRect& rect, bool selected, bool hovered, bool pressed) const;
@@ -202,9 +224,12 @@ private:
     bool m_replacingItems = false;
     Ant::MenuMode m_mode = Ant::MenuMode::Vertical;
     Ant::MenuTheme m_menuTheme = Ant::MenuTheme::Light;
+    DarkItemColors m_darkItemColors;
     bool m_inlineCollapsed = false;
     bool m_selectable = true;
     bool m_compact = false;
+    bool m_expandIconVisible = true;
+    bool m_bordered = true;
     QString m_selectedKey;
     QStringList m_openKeys;
     QHash<QString, qreal> m_subMenuProgress;

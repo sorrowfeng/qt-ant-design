@@ -4,6 +4,7 @@
 
 #include <QPointer>
 #include <QWidget>
+#include <functional>
 
 class QPaintEvent;
 class QTimer;
@@ -48,6 +49,9 @@ public:
 
     void setValueWidget(QWidget* widget);
     QString formattedValue() const;
+    // Formats the grouped, precision-adjusted value in plain (non-timer) mode.
+    using Formatter = std::function<QString(const QString&)>;
+    void setFormatter(Formatter formatter);
 
     // The timer API takes an absolute Unix timestamp in milliseconds. The
     // existing setValue()/setCountdownMode() pair continues to use seconds.
@@ -83,6 +87,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
+    friend class AntStatisticStyle;
     struct Metrics
     {
         int padding = 16;
@@ -114,5 +119,6 @@ private:
     qint64 m_timerValueMs = 0;
     QString m_countdownFormat = QStringLiteral("HH:mm:ss");
     QString m_formattedValue;
+    Formatter m_formatter;
     QTimer* m_countdownTimer = nullptr;
 };

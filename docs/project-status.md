@@ -1,8 +1,8 @@
 # Project Status
 
-Updated on `2026-12-18`
+Updated on `2026-12-21`
 
-See the [Ant Design 6.7.4 review](antd-6.7-review.md) for the latest API changes, targeted verification and remaining work.
+See the [72-component comparison and changes to defaults](visual-audit.md#component-review-on-2026-12-21) and the [Ant Design 6.7.4 review](antd-6.7-review.md) for verification scope and remaining work.
 
 The December update covers visual and keyboard behavior, table and tree accessibility, picker and popup interactions, theme changes, physical-pixel comparisons and large data sets. Earlier reviews and platform-specific results are retained below.
 
@@ -14,10 +14,10 @@ The December update covers visual and keyboard behavior, table and tree accessib
 | Public Qt component count | `91` public components |
 | Widget headers | The 114 `Ant*.h` files in `src/widgets` include 91 public component headers, 19 Qt-style aliases, the installed `AntWindowFrame` helper and three private headers (`AntSelectPopup.h`, `AntFeedbackOverlay_p.h` and `AntFeedbackBackdrop_p.h`). |
 | Qt / desktop extensions | `19` components |
-| Style architecture | `68` `Ant*Style` classes, plus custom-paint/helper components where a style class is not useful |
+| Style architecture | `69` `Ant*Style` classes (68 separate style headers and the private Splitter style), plus custom-paint/helper components where a style class is not useful |
 | Example coverage | `91 / 91` public components, plus the standalone `Showcase` page; `AntDockManager` is demonstrated on the DockWidget page |
 | Dedicated examples intentionally absent | None |
-| Tests | The Windows configuration registers 56 system and 106 widget smoke tests. On macOS, Qt 6.11.2 Debug passed 161/161 and Qt 5.15.2 Debug passed 55/55 with widget smoke tests disabled. Qt 6 passed 17/17 targeted ASan and UBSan checks. |
+| Tests | The Windows configuration registers 57 system and 107 widget smoke tests (164 total); other platforms register 56 system tests and total 163 with smoke tests enabled. On macOS, Qt 6.11.2 Debug passed 163/163 and Qt 5.15.2 Debug passed 56/56 with widget smoke tests disabled; 19 targeted Qt 6 suites passed with library ASan and UBSan instrumentation. |
 | Build contract | Qt 6.5.0+ or Qt 5.15.2+ is enforced for source and installed-package consumers; manual CMake supports 3.16+, while `CMakePresets.json` requires 3.21+ |
 | CI definition | Windows Qt5 Debug static plus Qt6 Debug static/Release shared and install smoke/consumer, Linux Qt5 Debug static ASan+UBSan plus Qt5 Release shared, and macOS Qt6 Release shared are configured; this snapshot does not claim the newly expanded remote matrix has run successfully |
 | Official icon resources | `848` SVG files from `@ant-design/icons-svg@4.5.0` |
@@ -25,6 +25,10 @@ The December update covers visual and keyboard behavior, table and tree accessib
 | Component/API reference | Online site generated into the `gh_page` branch; local HTML can be generated under `build/docs/` from public widget headers |
 | Reliability coverage | Per-component matrix in `docs/reliability-coverage.md`; every public component has behavior/API, lifecycle, meta, theme, and render coverage |
 | Performance optimization | [10,000-item measurements](antd-6.7-review.md#万条数据基准) for Table, Tree, Listy and Select and the [historical optimization record](archive/performance-optimization-2026-05.md) |
+
+## Homepage previews
+
+`qt-ant-design-website` runs the [Components and Dashboard previews](visual-audit.md#homepage-previews) with the same library as the component explorer. Both examples build when `QT_ANT_DESIGN_BUILD_EXAMPLES` is enabled. `AntInputOTP` is a child component declared in `AntInput.h`, so the public header count is unchanged.
 
 ## Current Build and CI Contract
 
@@ -344,7 +348,7 @@ ctest --test-dir build -C Debug --output-on-failure
 
 The July 2026 run reported `155 / 155` passed in `379.87s`, including `51` deep/system entries, `104` per-widget smoke entries, visual/High-DPI checks, installed consumer execution, example close stress, real example page traversal, System32 loader policy, CI policy, and the real parent-project integration test. `TestAntBuildSystem` accounted for `247.04s` while configuring and building the generated parent project.
 
-A full Windows build registers 56 deep/system CTest entries and 106 optional `widget-smoke` entries for 162 total. Other platforms omit the Windows-only `TestAntExampleGuiSubsystem`.
+A full Windows build registers 57 deep/system CTest entries and 107 optional `widget-smoke` entries for 164 total. Other platforms omit the Windows-only `TestAntExampleGuiSubsystem`.
 
 Additional P1/P2 validation: the final Qt5 targeted matrix passed `5 / 5` in `11.97s`; the Release shared install consumer passed `1 / 1` in `7.77s`; nine key tests linked to the MSVC ASan-instrumented library passed `9 / 9` in `31.09s`; and a fresh ASan `add_subdirectory()` parent successfully built and ran `AntParentConsumer`. Local UBSan and the configured remote CI matrix were not run.
 
@@ -370,7 +374,7 @@ cmake --build build\structure-check --config Debug --target TestAntWidgetSmoke_A
 ctest --test-dir build\structure-check -C Debug -L widget-smoke --output-on-failure --timeout 60
 ```
 
-Historical result: the example built and smoke-launched, `TestAntWidgetSmoke_All` built, and `104 / 104` per-widget smoke CTest entries passed on `2026-06-24`. At that revision, `ctest -N` reported `151` total configured entries. Later additions raised the Windows inventory to `162`; use the `QT_ANT_DESIGN_*` option names shown in the current build contract for new commands.
+Historical result: the example built and smoke-launched, `TestAntWidgetSmoke_All` built, and `104 / 104` per-widget smoke CTest entries passed on `2026-06-24`. At that revision, `ctest -N` reported `151` total configured entries. Later additions raised the Windows inventory to `164`; use the `QT_ANT_DESIGN_*` option names shown in the current build contract for new commands.
 
 Historical build-system / install targeted validation (recorded before the current AUD-009/AUD-010 expansion):
 

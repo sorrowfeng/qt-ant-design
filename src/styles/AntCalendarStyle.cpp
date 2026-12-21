@@ -66,9 +66,9 @@ void AntCalendarStyle::drawFrame(const QStyleOption* option, QPainter* painter) 
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
 
-    AntStyleBase::drawCrispRoundedRect(painter, option->rect,
-        QPen(token.colorBorderSecondary, token.lineWidth),
-        token.colorBgElevated, token.borderRadiusLG, token.borderRadiusLG);
+    painter->fillRect(option->rect, token.colorBgContainer);
+    const int headerHeight = token.controlHeightSM + 2 * token.paddingSM;
+    painter->fillRect(QRect(0, headerHeight, option->rect.width(), token.lineWidth), token.colorSplit);
 
     painter->restore();
 }

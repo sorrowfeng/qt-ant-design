@@ -41,8 +41,13 @@ class QT_ANT_DESIGN_EXPORT AntModal : public QWidget
     Q_PROPERTY(bool showCancel READ showCancel WRITE setShowCancel NOTIFY showCancelChanged)
 
 public:
+    enum class DisplayMode { Overlay, Embedded };
+    Q_ENUM(DisplayMode)
+
     explicit AntModal(QWidget* parent = nullptr);
+    explicit AntModal(DisplayMode mode, QWidget* parent = nullptr);
     ~AntModal() override;
+    DisplayMode displayMode() const { return m_displayMode; }
 
     // Command-style static API
     static AntModal* info(const QString& title, const QString& content, QWidget* parent = nullptr);
@@ -159,6 +164,7 @@ private:
     void closeByCancel();
     QColor commandIconColor() const;
 
+    const DisplayMode m_displayMode;
     QString m_title;
     QString m_content;
     bool m_open = false;

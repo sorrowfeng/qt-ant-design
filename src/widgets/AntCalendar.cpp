@@ -15,6 +15,8 @@
 
 #include "../styles/AntCalendarStyle.h"
 #include "AntButton.h"
+#include "AntSpace.h"
+#include "AntSelect.h"
 #include "core/AntTheme.h"
 
 // ---- CalendarModel ----
@@ -44,6 +46,13 @@ public:
         return {};
     }
 
+    Qt::ItemFlags flags(const QModelIndex& index) const override
+    {
+        if (index.data(IsDisabledRole).toBool())
+            return Qt::NoItemFlags;
+        return QAbstractTableModel::flags(index);
+    }
+
     struct Item
     {
         QString text;
@@ -69,11 +78,11 @@ public:
         for (int i = 0; i < 42; ++i)
         {
             Item item;
-            item.text = QString::number(cur.day());
+            item.text = cur.toString(QStringLiteral("dd"));
             item.date = cur;
             item.isToday = (cur == today);
             item.isAdjacent = (cur.month() != month);
-            item.isDisabled = cur < minDate || cur > maxDate;
+            item.isDisabled = (minDate.isValid() && cur < minDate) || (maxDate.isValid() && cur > maxDate);
             m_items.append(item);
             cur = cur.addDays(1);
         }
@@ -82,7 +91,7 @@ public:
         endResetModel();
     }
 
-    void buildMonthMode(int year, const QDate& selected, const QDate& today)
+    void buildMonthMode(int year, const QDate& today, const QDate& minDate, const QDate& maxDate)
     {
         beginResetModel();
         m_rowCount = 3; m_colCount = 4;
@@ -97,13 +106,14 @@ public:
             item.date = d;
             item.isToday = (today.year() == year && today.month() == m);
             item.isAdjacent = false;
-            item.isDisabled = false;
+            item.isDisabled = (minDate.isValid() && QDate(year, m, d.daysInMonth()) < minDate)
+                              || (maxDate.isValid() && QDate(year, m, 1) > maxDate);
             m_items.append(item);
         }
         endResetModel();
     }
 
-    void buildYearMode(int decadeStart, const QDate& selected, const QDate& today)
+    void buildYearMode(int decadeStart, const QDate& today, const QDate& minDate, const QDate& maxDate)
     {
         beginResetModel();
         m_rowCount = 3; m_colCount = 4;
@@ -118,7 +128,7 @@ public:
             item.date = d;
             item.isToday = (today.year() == y);
             item.isAdjacent = false;
-            item.isDisabled = false;
+            item.isDisabled = (minDate.isValid() && y < minDate.year()) || (maxDate.isValid() && y > maxDate.year());
             m_items.append(item);
         }
         endResetModel();
@@ -160,9 +170,10 @@ public:
         bool isSelected = option.state.testFlag(QStyle::State_Selected);
 
         QRectF r = option.rect.adjusted(2, 2, -2, -2);
-        const qreal dateBoxSize = qMin<qreal>(24.0, qMin(r.width(), r.height()));
-        QRectF dateBox(r.center().x() - dateBoxSize / 2, r.center().y() - dateBoxSize / 2,
-                       dateBoxSize, dateBoxSize);
+        const qreal dateBoxSize = qMin<qreal>(token.controlHeightSM, qMin(r.width(), r.height()));
+        const qreal boxWidth = index.model()->columnCount() == 7 ? dateBoxSize : qMin<qreal>(r.width(), 60);
+        QRectF dateBox(r.center().x() - boxWidth / 2, r.center().y() - dateBoxSize / 2,
+                       boxWidth, dateBoxSize);
 
         // Background fill for selected/today
         if (isSelected)
@@ -171,24 +182,26 @@ public:
             painter->setBrush(token.colorPrimary);
             painter->drawRoundedRect(dateBox, token.borderRadiusSM, token.borderRadiusSM);
         }
-        else if (option.state.testFlag(QStyle::State_MouseOver))
+        else if (!isDisabled && option.state.testFlag(QStyle::State_MouseOver))
         {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(token.colorFillQuaternary);
+            painter->setBrush(token.colorFillTertiary);
             painter->drawRoundedRect(dateBox, token.borderRadiusSM, token.borderRadiusSM);
         }
 
         // Today ring
         if (isToday && !isSelected)
         {
-            painter->setPen(QPen(token.colorPrimary, token.lineWidth + 1));
+            painter->setPen(QPen(token.colorPrimary, token.lineWidth));
+            const qreal inset = token.lineWidth / 2.0;
+            dateBox.adjust(inset, inset, -inset, -inset);
             painter->setBrush(Qt::NoBrush);
             painter->drawRoundedRect(dateBox, token.borderRadiusSM, token.borderRadiusSM);
         }
 
         // Text
         QFont f = painter->font();
-        f.setPixelSize(token.fontSizeSM);
+        f.setPixelSize(token.fontSize);
         painter->setFont(f);
 
         QColor textColor = token.colorText;
@@ -218,37 +231,42 @@ AntCalendar::AntCalendar(QWidget* parent)
     m_decadeStart = (m_navYear / 12) * 12;
 
     auto* mainLayout = new QVBoxLayout(this);
-    mainLayout->setContentsMargins(8, 8, 8, 8);
-    mainLayout->setSpacing(8);
+    mainLayout->setContentsMargins(0, 0, 0, 8);
+    mainLayout->setSpacing(0);
 
     // Header
     m_header = new QWidget(this);
     auto* headerLayout = new QHBoxLayout(m_header);
-    headerLayout->setContentsMargins(0, 0, 0, 0);
+    headerLayout->setContentsMargins(8, 12, 8, 12);
     headerLayout->setSpacing(8);
 
-    m_yearBtn = new AntButton(m_header);
-    m_yearBtn->setButtonSize(Ant::Size::Small);
-    m_yearBtn->setFixedWidth(80);
-
-    m_monthBtn = new AntButton(m_header);
-    m_monthBtn->setButtonSize(Ant::Size::Small);
-    m_monthBtn->setFixedWidth(72);
+    m_yearSelect = new AntSelect(m_header);
+    m_yearSelect->setSize(Ant::Size::Small);
+    m_yearSelect->setFixedWidth(80);
+    m_yearSelect->setObjectName(QStringLiteral("ant-calendar-year"));
+    m_monthSelect = new AntSelect(m_header);
+    m_monthSelect->setSize(Ant::Size::Small);
+    m_monthSelect->setFixedWidth(70);
+    m_monthSelect->setObjectName(QStringLiteral("ant-calendar-month"));
 
     m_monthModeBtn = new AntButton(QStringLiteral("Month"), m_header);
     m_monthModeBtn->setButtonSize(Ant::Size::Small);
     m_monthModeBtn->setFixedWidth(58);
-
     m_yearModeBtn = new AntButton(QStringLiteral("Year"), m_header);
     m_yearModeBtn->setButtonSize(Ant::Size::Small);
-    m_yearModeBtn->setFixedWidth(48);
+    m_yearModeBtn->setFixedWidth(43);
 
     headerLayout->addStretch();
-    headerLayout->addWidget(m_yearBtn);
-    headerLayout->addWidget(m_monthBtn);
-    headerLayout->addWidget(m_monthModeBtn);
-    headerLayout->addWidget(m_yearModeBtn);
+    headerLayout->addWidget(m_yearSelect);
+    headerLayout->addWidget(m_monthSelect);
+    auto* modes = new AntSpace(m_header);
+    modes->setCompact(true);
+    modes->addItem(m_monthModeBtn);
+    modes->addItem(m_yearModeBtn);
+    headerLayout->addWidget(modes);
     mainLayout->addWidget(m_header);
+
+    mainLayout->addSpacing(9);
 
     // Weekday labels
     m_weekdayRow = new QWidget(this);
@@ -261,12 +279,12 @@ AntCalendar::AntCalendar(QWidget* parent)
     {
         auto* label = new QLabel(name, m_weekdayRow);
         label->setAlignment(Qt::AlignCenter);
-        label->setFixedHeight(24);
+        label->setFixedHeight(18);
         QFont f = label->font();
-        f.setPixelSize(antTheme->tokens().fontSizeSM);
+        f.setPixelSize(antTheme->tokens().fontSize);
         label->setFont(f);
         QPalette lp = label->palette();
-        lp.setColor(QPalette::WindowText, antTheme->tokens().colorTextSecondary);
+        lp.setColor(QPalette::WindowText, antTheme->tokens().colorText);
         label->setPalette(lp);
         weekdayLayout->addWidget(label);
     }
@@ -292,7 +310,7 @@ AntCalendar::AntCalendar(QWidget* parent)
     applyThemePalette();
     mainLayout->addWidget(m_view, 1);
 
-    setMinimumSize(312, 340);
+    setMinimumSize(286, 321);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     connect(antTheme, &AntTheme::themeChanged, this, [this]() {
@@ -304,7 +322,10 @@ AntCalendar::AntCalendar(QWidget* parent)
                 if (auto* label = qobject_cast<QLabel*>(child))
                 {
                     QPalette lp = label->palette();
-                    lp.setColor(QPalette::WindowText, token.colorTextSecondary);
+                    lp.setColor(QPalette::WindowText, token.colorText);
+                    QFont f = label->font();
+                    f.setPixelSize(token.fontSize);
+                    label->setFont(f);
                     label->setPalette(lp);
                 }
             }
@@ -313,17 +334,19 @@ AntCalendar::AntCalendar(QWidget* parent)
         requestCalendarUpdate(rect(), QStringLiteral("theme"));
     });
 
-    connect(qobject_cast<QPushButton*>(m_yearBtn), &QPushButton::clicked, this, [this]() {
-        setCalendarMode(Ant::CalendarMode::Year);
+    connect(m_yearSelect, &AntSelect::activated, this, [this](int index) {
+        const int year = m_yearSelect->itemData(index).toInt();
+        setSelectedDate(m_selectedDate.addYears(year - m_selectedDate.year()));
     });
-    connect(qobject_cast<QPushButton*>(m_monthBtn), &QPushButton::clicked, this, [this]() {
-        setCalendarMode(Ant::CalendarMode::Month);
+    connect(m_monthSelect, &AntSelect::activated, this, [this](int index) {
+        const int month = m_monthSelect->itemData(index).toInt();
+        setSelectedDate(m_selectedDate.addMonths(month - m_selectedDate.month()));
     });
-    connect(qobject_cast<QPushButton*>(m_monthModeBtn), &QPushButton::clicked, this, [this]() {
+    connect(m_monthModeBtn, &QPushButton::clicked, this, [this]() {
         setCalendarMode(Ant::CalendarMode::Day);
     });
-    connect(qobject_cast<QPushButton*>(m_yearModeBtn), &QPushButton::clicked, this, [this]() {
-        setCalendarMode(Ant::CalendarMode::Year);
+    connect(m_yearModeBtn, &QPushButton::clicked, this, [this]() {
+        setCalendarMode(Ant::CalendarMode::Month);
     });
 
     // View click handler
@@ -372,7 +395,10 @@ void AntCalendar::setSelectedDate(QDate date)
     }
     else
     {
-        requestCalendarUpdate(m_view ? m_view->viewport()->rect() : rect(), QStringLiteral("selection"), true);
+        m_navYear = date.year();
+        m_navMonth = date.month();
+        m_decadeStart = (m_navYear / 12) * 12;
+        rebuildModel();
     }
     Q_EMIT selectedDateChanged(m_selectedDate);
 }
@@ -415,7 +441,7 @@ void AntCalendar::setCalendarMode(Ant::CalendarMode mode)
     Q_EMIT calendarModeChanged(m_mode);
 }
 
-QSize AntCalendar::sizeHint() const { return QSize(312, 340); }
+QSize AntCalendar::sizeHint() const { return QSize(312, 321); }
 
 void AntCalendar::applyThemePalette()
 {
@@ -426,11 +452,12 @@ void AntCalendar::applyThemePalette()
 
     const auto& token = antTheme->tokens();
     QPalette palette = m_view->palette();
-    palette.setColor(QPalette::Base, token.colorBgElevated);
-    palette.setColor(QPalette::Window, token.colorBgElevated);
+    palette.setColor(QPalette::Base, token.colorBgContainer);
+    palette.setColor(QPalette::Window, token.colorBgContainer);
     palette.setColor(QPalette::Text, token.colorText);
     palette.setColor(QPalette::WindowText, token.colorText);
-    palette.setColor(QPalette::Highlight, token.colorPrimary);
+    // Only the centered inner cell is selected. Suppress the platform's full-cell fill.
+    palette.setColor(QPalette::Highlight, Qt::transparent);
     palette.setColor(QPalette::HighlightedText, token.colorTextLightSolid);
     m_view->setPalette(palette);
     m_view->viewport()->setPalette(palette);
@@ -460,12 +487,14 @@ void AntCalendar::rebuildModel()
         break;
     }
     case Ant::CalendarMode::Month:
-        calModel->buildMonthMode(m_navYear, m_selectedDate, today);
-        m_view->clearSelection();
+        calModel->buildMonthMode(m_navYear, today, m_minimumDate, m_maximumDate);
+        m_view->selectionModel()->select(m_model->index((m_navMonth - 1) / 4, (m_navMonth - 1) % 4),
+                                         QItemSelectionModel::ClearAndSelect);
         break;
     case Ant::CalendarMode::Year:
-        calModel->buildYearMode(m_decadeStart, m_selectedDate, today);
-        m_view->clearSelection();
+        calModel->buildYearMode(m_decadeStart, today, m_minimumDate, m_maximumDate);
+        m_view->selectionModel()->select(m_model->index((m_navYear - m_decadeStart) / 4, (m_navYear - m_decadeStart) % 4),
+                                         QItemSelectionModel::ClearAndSelect);
         break;
     }
 
@@ -476,30 +505,35 @@ void AntCalendar::rebuildModel()
 
 void AntCalendar::updateHeaderText()
 {
-    const QString yearText = QStringLiteral("%1  v").arg(m_navYear);
-    const QString monthText = QStringLiteral("%1  v").arg(QLocale(QLocale::English).monthName(m_navMonth, QLocale::ShortFormat));
+    const QSignalBlocker yearBlock(m_yearSelect);
+    const QSignalBlocker monthBlock(m_monthSelect);
+    // Match Calendar's rolling 20-year selector. Bound both ends for a valid range.
+    const int firstYear = qMax(m_navYear - 10, m_minimumDate.isValid() ? m_minimumDate.year() : 1);
+    const int lastYear = m_maximumDate.isValid() ? qMin(m_navYear + 9, m_maximumDate.year()) : m_navYear + 9;
+    if (m_yearSelect->itemData(0).toInt() != firstYear || m_yearSelect->count() != lastYear - firstYear + 1)
+    {
+        m_yearSelect->clear();
+        for (int y = firstYear; y <= lastYear; ++y)
+            m_yearSelect->addItem(QString::number(y), y);
+    }
+    m_yearSelect->setCurrentIndex(m_navYear - firstYear);
+    const int firstMonth = m_navYear == m_minimumDate.year() ? m_minimumDate.month() : 1;
+    const int lastMonth = m_navYear == m_maximumDate.year() ? m_maximumDate.month() : 12;
+    if (m_monthSelect->itemData(0).toInt() != firstMonth || m_monthSelect->count() != lastMonth - firstMonth + 1)
+    {
+        m_monthSelect->clear();
+        const QLocale english(QLocale::English);
+        for (int m = firstMonth; m <= lastMonth; ++m)
+            m_monthSelect->addItem(english.monthName(m, QLocale::ShortFormat), m);
+    }
+    m_monthSelect->setCurrentIndex(m_navMonth - firstMonth);
 
-    if (m_yearBtn && m_lastYearHeaderText != yearText)
-    {
-        m_yearBtn->setText(yearText);
-        m_lastYearHeaderText = yearText;
-    }
-    if (m_monthBtn && m_lastMonthHeaderText != monthText)
-    {
-        m_monthBtn->setText(monthText);
-        m_lastMonthHeaderText = monthText;
-    }
-
-    const bool monthModeActive = m_mode != Ant::CalendarMode::Year;
-    if (!m_headerModeValid || m_lastMonthModeActive != monthModeActive)
-    {
-        m_monthModeBtn->setButtonType(monthModeActive ? Ant::ButtonType::Primary : Ant::ButtonType::Default);
-        m_monthModeBtn->setGhost(monthModeActive);
-        m_yearModeBtn->setButtonType(monthModeActive ? Ant::ButtonType::Default : Ant::ButtonType::Primary);
-        m_yearModeBtn->setGhost(!monthModeActive);
-        m_headerModeValid = true;
-        m_lastMonthModeActive = monthModeActive;
-    }
+    const bool dayView = m_mode == Ant::CalendarMode::Day;
+    m_monthSelect->setVisible(dayView);
+    m_monthModeBtn->setButtonType(dayView ? Ant::ButtonType::Primary : Ant::ButtonType::Default);
+    m_monthModeBtn->setGhost(dayView);
+    m_yearModeBtn->setButtonType(dayView ? Ant::ButtonType::Default : Ant::ButtonType::Primary);
+    m_yearModeBtn->setGhost(!dayView);
 }
 
 void AntCalendar::updateViewMetrics()
@@ -528,9 +562,11 @@ void AntCalendar::updateViewMetrics()
 
     for (int r = 0; r < rows; ++r)
     {
-        if (m_view->rowHeight(r) != rowHeight)
+        // The 256 px mini grid includes the 18 px weekday row.
+        const int height = rows == 6 ? qRound((r + 1) * 238.0 / rows) - qRound(r * 238.0 / rows) : rowHeight;
+        if (m_view->rowHeight(r) != height)
         {
-            m_view->setRowHeight(r, rowHeight);
+            m_view->setRowHeight(r, height);
         }
     }
     m_viewMetricsCacheValid = true;
@@ -645,15 +681,13 @@ void AntCalendar::handleDayClick(int dayIndex)
 
 void AntCalendar::handleMonthClick(int monthIndex)
 {
-    // monthIndex 0-11 -> month 1-12
-    int month = monthIndex + 1;
-    m_navMonth = month;
-    setCalendarMode(Ant::CalendarMode::Day);
+    setSelectedDate(m_selectedDate.addMonths(monthIndex + 1 - m_selectedDate.month()));
+    Q_EMIT clicked(m_selectedDate);
 }
 
 void AntCalendar::handleYearClick(int yearIndex)
 {
-    int year = m_decadeStart + yearIndex;
-    m_navYear = year;
+    const int year = m_decadeStart + yearIndex;
+    setSelectedDate(m_selectedDate.addYears(year - m_selectedDate.year()));
     setCalendarMode(Ant::CalendarMode::Month);
 }

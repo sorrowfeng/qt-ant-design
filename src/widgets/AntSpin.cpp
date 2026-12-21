@@ -6,6 +6,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <cmath>
 
 #include "../styles/AntSpinStyle.h"
 #include "core/AntTheme.h"
@@ -124,6 +125,14 @@ void AntSpin::setDelay(int delayMs)
     Q_EMIT delayChanged(m_delay);
 }
 
+void AntSpin::setIndicatorIconName(const QString& name)
+{
+    if (m_indicatorIconName == name) return;
+    m_indicatorIconName = name;
+    update();
+    Q_EMIT indicatorIconNameChanged(name);
+}
+
 int AntSpin::percent() const { return m_percent; }
 
 void AntSpin::setPercent(int percent)
@@ -188,20 +197,20 @@ AntSpin::Metrics AntSpin::metrics() const
     const auto& token = antTheme->tokens();
     Metrics m;
     m.fontSize = token.fontSize;
+    m.indicatorSize = token.controlHeightLG / 2;
     if (m_size == Ant::Size::Small)
     {
-        m.indicatorSize = 14;
-        m.dotSize = 4;
+        m.indicatorSize = qRound(token.controlHeightLG * 0.35);
         m.fontSize = token.fontSizeSM;
         m.spacing = 6;
     }
     else if (m_size == Ant::Size::Large)
     {
-        m.indicatorSize = 32;
-        m.dotSize = 8;
+        m.indicatorSize = token.controlHeight;
         m.fontSize = token.fontSizeLG;
         m.spacing = 10;
     }
+    m.dotSize = qMax(1, (m.indicatorSize - token.paddingXXS / 2) / 2);
     return m;
 }
 
@@ -240,9 +249,11 @@ const AntSpin::SpinLayoutCache& AntSpin::spinLayout() const
     cache.percent = m_percent;
     cache.metrics = metrics();
     const int descHeight = m_description.isEmpty() ? 0 : cache.metrics.fontSize + cache.metrics.spacing;
-    cache.sizeHint = QSize(std::max(cache.metrics.indicatorSize + 12, 96),
-                           cache.metrics.indicatorSize + descHeight + 12);
-    cache.minimumSizeHint = QSize(cache.metrics.indicatorSize + 12, cache.metrics.indicatorSize + 12);
+    QFont textFont = font();
+    textFont.setPixelSize(cache.metrics.fontSize);
+    const int labelWidth = QFontMetrics(textFont).horizontalAdvance(m_description);
+    cache.sizeHint = QSize(qMax(cache.metrics.indicatorSize, labelWidth), cache.metrics.indicatorSize + descHeight);
+    cache.minimumSizeHint = QSize(cache.metrics.indicatorSize, cache.metrics.indicatorSize + descHeight);
 
     const int totalHeight = cache.metrics.indicatorSize + descHeight;
     cache.indicatorRect = QRectF((width() - cache.metrics.indicatorSize) / 2.0,
@@ -256,14 +267,14 @@ const AntSpin::SpinLayoutCache& AntSpin::spinLayout() const
                  width(),
                  cache.metrics.fontSize + 4);
     cache.indicatorCenter = cache.indicatorRect.center();
-    cache.dotTravelRadius = cache.indicatorRect.width() / 2.0 - cache.metrics.dotSize / 2.0;
-    cache.arcRect = cache.indicatorRect.adjusted(2, 2, -2, -2);
-    cache.percentLineWidth = std::max(2, cache.metrics.indicatorSize / 10);
-    cache.percentFontSize = m_size == Ant::Size::Large ? 10 : 8;
+    // Four dots start in the corners of the holder before rotation.
+    cache.dotTravelRadius = (cache.metrics.indicatorSize - cache.metrics.dotSize) / std::sqrt(2.0);
+    cache.percentLineWidth = cache.metrics.indicatorSize / 5.0;
+    const qreal inset = cache.percentLineWidth / 2.0;
+    cache.arcRect = cache.indicatorRect.adjusted(inset, inset, -inset, -inset);
     cache.primaryColor = token.colorPrimary;
-    cache.trackColor = token.colorFillTertiary;
-    cache.textColor = token.colorTextSecondary;
-    cache.percentText = m_percent >= 0 ? QStringLiteral("%1").arg(m_percent) : QString();
+    cache.trackColor = token.colorFillSecondary;
+    cache.textColor = token.colorPrimary;
 
     m_layoutCache = cache;
     syncSpinPerfCounters();

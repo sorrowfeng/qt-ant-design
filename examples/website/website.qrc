@@ -1,0 +1,12 @@
+<RCC>
+    <qresource prefix="/website">
+        <file alias="logo.svg">../../assets/sources/ant-design-logo.svg</file>
+        <file alias="dark.svg">assets/dark.svg</file>
+        <file alias="avatar1.png">assets/avatar1.png</file>
+        <file alias="avatar2.png">assets/avatar2.jpg</file>
+        <file alias="avatar3.png">assets/avatar3.jpg</file>
+        <file alias="avatar4.png">assets/avatar4.jpg</file>
+        <file alias="avatar5.png">assets/avatar5.jpg</file>
+        <file alias="avatar6.png">assets/avatar6.jpg</file>
+    </qresource>
+</RCC>

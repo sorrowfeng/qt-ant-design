@@ -45,6 +45,8 @@ class QT_ANT_DESIGN_EXPORT AntSegmented : public QWidget
     Q_PROPERTY(Ant::Size segmentedSize READ segmentedSize WRITE setSegmentedSize NOTIFY segmentedSizeChanged)
     Q_PROPERTY(bool vertical READ isVertical WRITE setVertical NOTIFY verticalChanged)
     Q_PROPERTY(Ant::SegmentedShape shape READ shape WRITE setShape NOTIFY shapeChanged)
+    Q_PROPERTY(bool strong READ isStrong WRITE setStrong NOTIFY strongChanged)
+    Q_PROPERTY(bool selectedStrong READ isSelectedStrong WRITE setSelectedStrong NOTIFY selectedStrongChanged)
 
 public:
     explicit AntSegmented(QWidget* parent = nullptr);
@@ -67,6 +69,10 @@ public:
     void setVertical(bool vertical);
     Ant::SegmentedShape shape() const;
     void setShape(Ant::SegmentedShape shape);
+    bool isStrong() const { return m_strong; }
+    void setStrong(bool strong);
+    bool isSelectedStrong() const { return m_selectedStrong; }
+    void setSelectedStrong(bool strong);
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -86,9 +92,14 @@ Q_SIGNALS:
     void segmentedSizeChanged(Ant::Size size);
     void verticalChanged(bool vertical);
     void shapeChanged(Ant::SegmentedShape shape);
+    void strongChanged(bool strong);
+    void selectedStrongChanged(bool strong);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -149,6 +160,9 @@ private:
     Ant::Size m_size = Ant::Size::Middle;
     bool m_vertical = false;
     Ant::SegmentedShape m_shape = Ant::SegmentedShape::Default;
+    bool m_strong = false;
+    bool m_selectedStrong = false;
+    bool m_keyboardFocus = false;
     int m_hoveredIndex = -1;
     int m_pressedIndex = -1;
     qreal m_thumbPos = 0;

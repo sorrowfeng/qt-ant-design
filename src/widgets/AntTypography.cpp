@@ -456,7 +456,9 @@ QSize AntTypography::minimumSizeHint() const
         return measuredSize(width());
 
     const int paragraphMinWidth = m_ellipsis ? 40 : qMin(measuredSize(400).width(), 120);
-    return QSize(qMax(paragraphMinWidth, copyBtnWidth), fm.height() + token.paddingXS);
+    const int lineHeight = m_ellipsis ? fm.height() + token.paddingXS :
+                           qMax(fm.height(), f.pixelSize() + token.paddingXS);
+    return QSize(qMax(paragraphMinWidth, copyBtnWidth), lineHeight);
 }
 
 bool AntTypography::hasHeightForWidth() const
@@ -507,6 +509,13 @@ QSize AntTypography::measuredSize(int width) const
         const int textW = fm.horizontalAdvance(m_text) + 2 * (margin + codePadX + token.lineWidth) + copyBtnWidth;
         const int textH = fm.height() + codePadTop + codePadBottom + token.lineWidth * 2;
         measured = QSize(textW, qMax(qRound(token.fontSize * token.lineHeight), textH));
+    }
+    else if (m_paragraph && !m_ellipsis && !m_mark)
+    {
+        const int available = qMax(1, (width > 0 ? width : 400) - copyBtnWidth);
+        const int lineHeight = qMax(fm.height(), f.pixelSize() + token.paddingXS);
+        measured = AntTypographyStyle::layoutParagraph(m_text, f, QRectF(0, 0, available, 0), lineHeight);
+        measured.setWidth(qMax(120, measured.width() + copyBtnWidth));
     }
     else if (m_paragraph || m_ellipsis)
     {

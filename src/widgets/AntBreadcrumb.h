@@ -1,13 +1,16 @@
 #pragma once
 
 #include "core/QtAntDesignExport.h"
+#include "AntMenu.h"
 
 #include <QFont>
+#include <QMap>
 #include <QMetaType>
 #include <QVector>
 #include <QWidget>
 
 class QEvent;
+class AntDropdown;
 class QMouseEvent;
 class QPaintEvent;
 class QResizeEvent;
@@ -21,6 +24,7 @@ struct AntBreadcrumbItem
     Q_PROPERTY(bool disabled MEMBER disabled)
     Q_PROPERTY(bool separatorOnly MEMBER separatorOnly)
     Q_PROPERTY(QString separator MEMBER separator)
+    Q_PROPERTY(QString iconName MEMBER iconName)
 
 public:
     QString title;
@@ -29,6 +33,8 @@ public:
     bool disabled = false;
     bool separatorOnly = false;
     QString separator;
+    QString iconName;
+    QVector<AntMenuItem> menuItems;
 };
 Q_DECLARE_METATYPE(AntBreadcrumbItem)
 
@@ -53,6 +59,7 @@ public:
 
     int count() const;
     AntBreadcrumbItem itemAt(int index) const;
+    AntDropdown* itemDropdown(int index) const;
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -60,11 +67,14 @@ public:
 Q_SIGNALS:
     void separatorChanged(const QString& separator);
     void itemClicked(int index, const QString& title, const QString& href);
+    void itemMenuTriggered(int index, const QString& key);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void changeEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
@@ -74,6 +84,8 @@ private:
 
     QVector<QRect> itemRects() const;
     int itemIndexAt(const QPoint& pos) const;
+    bool isInteractive(int index) const;
+    void positionDropdowns();
     bool isLastRouteItem(int index) const;
     int itemWidth(const AntBreadcrumbItem& item) const;
     QColor itemColor(const AntBreadcrumbItem& item, int index, bool hovered) const;
@@ -86,6 +98,8 @@ private:
     QVector<AntBreadcrumbItem> m_items;
     QString m_separator = QStringLiteral("/");
     int m_hoveredIndex = -1;
+    int m_keyboardIndex = -1;
+    QMap<int, QPointer<AntDropdown>> m_dropdowns;
 
     mutable bool m_layoutCacheValid = false;
     mutable QVector<QRect> m_cachedItemRects;

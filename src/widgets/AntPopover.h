@@ -73,9 +73,12 @@ protected:
     void hideEvent(QHideEvent* event) override;
     void enterEvent(AntEnterEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
 
 private:
     friend class AntPopoverStyle;
+    friend class AntPopconfirm;
 
     struct Metrics
     {
@@ -116,6 +119,7 @@ private:
     };
 
     Metrics metrics() const;
+    QMargins extraShadowMargins() const;
     const PopoverLayoutCache& popoverLayout() const;
     void invalidatePopoverLayout() const;
     void invalidatePopoverPlacementCache() const;

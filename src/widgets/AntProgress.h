@@ -154,6 +154,7 @@ private:
     Ant::ProgressStatus m_status = Ant::ProgressStatus::Normal;
     bool m_showInfo = true;
     int m_strokeWidth = 8;
+    bool m_explicitStrokeWidth = false;
     int m_circleSize = 120;
     int m_gapDegree = 75;
     Ant::EdgePlacement m_gapPlacement = Ant::EdgePlacement::Bottom;

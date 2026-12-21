@@ -20,6 +20,7 @@ class QT_ANT_DESIGN_EXPORT AntPopconfirm : public QWidget
     Q_PROPERTY(bool showCancel READ showCancel WRITE setShowCancel NOTIFY showCancelChanged)
     Q_PROPERTY(bool disabled READ isDisabled WRITE setDisabled NOTIFY disabledChanged)
     Q_PROPERTY(Ant::Placement placement READ placement WRITE setPlacement NOTIFY placementChanged)
+    Q_PROPERTY(bool embedded READ isEmbedded WRITE setEmbedded NOTIFY embeddedChanged)
 
 public:
     explicit AntPopconfirm(QWidget* parent = nullptr);
@@ -50,6 +51,10 @@ public:
 
     bool isOpen() const;
     void setOpen(bool open);
+    // Render the confirmation as a persistent child without taking popup focus.
+    bool isEmbedded() const { return m_embedded; }
+    void setEmbedded(bool embedded);
+    QSize sizeHint() const override;
 
 Q_SIGNALS:
     void titleChanged(const QString& title);
@@ -62,9 +67,11 @@ Q_SIGNALS:
     void confirmRequested();
     void cancelRequested();
     void openChanged(bool open);
+    void embeddedChanged(bool embedded);
 
 protected:
     void changeEvent(QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     void rebuildActionWidget();
@@ -85,6 +92,8 @@ private:
     bool m_cancelTextCustomized = false;
     bool m_showCancel = true;
     bool m_disabled = false;
+    bool m_embedded = false;
+    QPointer<QGraphicsEffect> m_panelShadow;
     QString m_actionSyncKey;
     QString m_syncedTitle;
     QString m_syncedDescription;

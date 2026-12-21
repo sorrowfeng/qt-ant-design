@@ -2,6 +2,7 @@
 #include <QPainter>
 #include <QFocusFrame>
 #include <QTest>
+#include <QVBoxLayout>
 
 #include "core/AntTheme.h"
 #include "widgets/AntButton.h"
@@ -15,8 +16,55 @@ private slots:
     void loadingAndKeyboardActivation();
     void buttonBoundsAndFocus();
     void contentSizing();
+    void layoutUsesPaintedBounds();
     void centeredIconPlacement();
+    void namedIcon();
 };
+
+void TestAntButton::layoutUsesPaintedBounds()
+{
+    QWidget host;
+    auto* column = new QVBoxLayout(&host);
+    column->setContentsMargins(24, 16, 24, 16);
+    column->setSpacing(8);
+    auto* first = new AntButton("First", &host);
+    auto* second = new AntButton("Second", &host);
+    for (auto* button : {first, second})
+    {
+        button->setBlock(true);
+        column->addWidget(button);
+    }
+    column->addStretch();
+    host.resize(320, 160);
+    host.show();
+    for (auto size : {Ant::Size::Large, Ant::Size::Middle, Ant::Size::Small})
+    {
+        first->setSize(size);
+        second->setSize(size);
+        const int height = first->sizeHint().height();
+        column->activate();
+        QCOMPARE(first->geometry(), QRect(24, 16, 272, height));
+        QCOMPARE(second->geometry(), first->geometry().translated(0, height + column->spacing()));
+    }
+}
+
+void TestAntButton::namedIcon()
+{
+    AntButton button("Download");
+    const int width = button.sizeHint().width();
+    QSignalSpy changed(&button, &AntButton::buttonIconNameChanged);
+    button.setButtonIconName("DownloadOutlined");
+    QVERIFY(button.sizeHint().width() > width);
+    button.setButtonIconName(" DownloadOutlined ");
+    QCOMPARE(changed.count(), 1);
+    button.setButtonIconType(Ant::IconType::Search);
+    QCOMPARE(changed.count(), 2);
+    QVERIFY(button.buttonIconName().isEmpty());
+    button.setButtonIconName("AppleFilled");
+    QCOMPARE(button.buttonIconType(), Ant::IconType::None);
+    button.setButtonIconType(Ant::IconType::None);
+    QCOMPARE(button.sizeHint().width(), width);
+}
 
 void TestAntButton::propertiesAndSignals()
 {

@@ -1,4 +1,5 @@
 #include "AntInputNumberStyle.h"
+#include "AntFieldStyle_p.h"
 #include "AntPickerStyle_p.h"
 
 #include <QApplication>
@@ -269,7 +270,7 @@ void AntInputNumberStyle::drawSpinBox(const QStyleOptionComplex* option, QPainte
 
         const QFont addonFont = AntStyleBase::withPixelSize(painter->font(), metrics.fontSize);
         painter->setFont(addonFont);
-        painter->setPen(disabled ? token.colorTextDisabled : token.colorText);
+        painter->setPen(disabled ? AntFieldStyle::mutedText() : token.colorText);
         painter->drawText(addonRect, Qt::AlignCenter, input->addonAfterText());
     }
 

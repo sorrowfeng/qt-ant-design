@@ -7,55 +7,6 @@
 
 #include "widgets/AntStatistic.h"
 
-namespace
-{
-
-struct Metrics
-{
-    int padding = 16;
-    int titleFontSize = 14;
-    int valueFontSize = 24;
-    int prefixFontSize = 16;
-    int suffixFontSize = 14;
-    int spacing = 4;
-};
-
-Metrics statisticMetrics()
-{
-    Metrics m;
-    m.padding = 0;
-    m.prefixFontSize = m.valueFontSize;
-    m.suffixFontSize = m.valueFontSize;
-    return m;
-}
-
-QRect statisticTitleRect(const AntStatistic* stat, const QRect& widgetRect, const QFont& widgetFont)
-{
-    const Metrics m = statisticMetrics();
-    const QFont titleFont = AntStyleBase::withPixelSize(widgetFont, m.titleFontSize);
-    QFontMetrics titleFm(titleFont);
-    return QRect(m.padding, m.padding, widgetRect.width() - m.padding * 2, titleFm.height());
-}
-
-QRect statisticValueRect(const AntStatistic* stat, const QRect& widgetRect, const QFont& widgetFont)
-{
-    const Metrics m = statisticMetrics();
-    int top = m.padding;
-
-    if (!stat->title().isEmpty())
-    {
-        const QFont titleFont = AntStyleBase::withPixelSize(widgetFont, m.titleFontSize);
-        top += QFontMetrics(titleFont).height() + m.spacing;
-    }
-
-    const QFont valueFont = AntStyleBase::withPixelSize(widgetFont, m.valueFontSize);
-    const int valueHeight = QFontMetrics(valueFont).height();
-
-    return QRect(m.padding, top, widgetRect.width() - m.padding * 2, valueHeight);
-}
-
-} // namespace
-
 AntStatisticStyle::AntStatisticStyle(QStyle* style)
     : AntStyleBase(style)
 {
@@ -114,7 +65,7 @@ void AntStatisticStyle::drawStatistic(const QStyleOption* option, QPainter* pain
         return;
     }
 
-    const Metrics m = statisticMetrics();
+    const auto m = stat->metrics();
     const auto& token = antTheme->tokens();
 
     painter->save();
@@ -129,31 +80,16 @@ void AntStatisticStyle::drawStatistic(const QStyleOption* option, QPainter* pain
     {
         const QFont titleFont = AntStyleBase::withPixelSize(widgetFont, m.titleFontSize);
         painter->setFont(titleFont);
-        painter->setPen(token.colorTextSecondary);
-        painter->drawText(statisticTitleRect(stat, option->rect, widgetFont), Qt::AlignLeft | Qt::AlignVCenter, title);
+        painter->setPen(token.colorTextTertiary);
+        painter->drawText(stat->titleRect(), Qt::AlignLeft | Qt::AlignVCenter, title);
     }
 
-    const QRect vr = statisticValueRect(stat, option->rect, widgetFont);
+    const QRect vr = stat->valueRect();
 
     const QFont valueFont = AntStyleBase::withPixelSize(widgetFont, m.valueFontSize, QFont::Normal);
     QFontMetrics valueFm(valueFont);
 
     const QString formatted = stat->formattedValue();
-    int contentWidth = valueFm.horizontalAdvance(formatted);
-
-    if (!prefix.isEmpty())
-    {
-        const QFont prefixFont = AntStyleBase::withPixelSize(widgetFont, m.prefixFontSize, QFont::Normal);
-        QFontMetrics prefixFm(prefixFont);
-        contentWidth += prefixFm.horizontalAdvance(prefix) + m.spacing;
-    }
-    if (!suffix.isEmpty())
-    {
-        const QFont suffixFont = AntStyleBase::withPixelSize(widgetFont, m.suffixFontSize, QFont::Normal);
-        QFontMetrics suffixFm(suffixFont);
-        contentWidth += m.spacing + suffixFm.horizontalAdvance(suffix);
-    }
-
     int x = vr.left();
     const int centerY = vr.top() + vr.height() / 2;
 
@@ -179,7 +115,7 @@ void AntStatisticStyle::drawStatistic(const QStyleOption* option, QPainter* pain
         x += m.spacing;
         const QFont suffixFont = AntStyleBase::withPixelSize(widgetFont, m.suffixFontSize, QFont::Normal);
         painter->setFont(suffixFont);
-        painter->setPen(token.colorTextSecondary);
+        painter->setPen(token.colorText);
         QFontMetrics suffixFm(suffixFont);
         const int suffixBaseline = centerY + suffixFm.ascent() / 2 - suffixFm.descent() / 2;
         painter->drawText(x, suffixBaseline, suffix);

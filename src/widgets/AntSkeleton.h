@@ -105,7 +105,8 @@ private:
         int rowSpacing = 12;
         int columnGap = 16;
         int radius = 6;
-        int titleTop = 4;
+        int titleTop = 0;
+        int paragraphMargin = 24;
     };
 
     struct PlaceholderItem
@@ -136,7 +137,7 @@ private:
         bool paragraphVisible = true;
         int paragraphRows = 3;
         Ant::SkeletonElement element = Ant::SkeletonElement::Default;
-        qreal titleWidthRatio = 0.42;
+        qreal titleWidthRatio = 0.38;
         QList<qreal> paragraphWidthRatios;
         bool hasContentWidget = false;
         QSize contentSizeHint;
@@ -163,16 +164,16 @@ private:
     void syncContentGeometry();
     void updateTimerState();
 
-    bool m_active = true;
+    bool m_active = false;
     bool m_loading = true;
     bool m_round = false;
     bool m_avatarVisible = false;
     Ant::AvatarShape m_avatarShape = Ant::AvatarShape::Circle;
     bool m_titleVisible = true;
     bool m_paragraphVisible = true;
-    int m_paragraphRows = 3;
+    int m_paragraphRows = -1; // Choose the default from the avatar/title combination.
     Ant::SkeletonElement m_element = Ant::SkeletonElement::Default;
-    qreal m_titleWidthRatio = 0.42;
+    qreal m_titleWidthRatio = -1;
     QList<qreal> m_paragraphWidthRatios;
     QPointer<QWidget> m_contentWidget;
     QTimer* m_timer = nullptr;

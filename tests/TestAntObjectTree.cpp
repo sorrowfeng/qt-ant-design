@@ -37,6 +37,7 @@ QSet<QString> widgetsWithoutOwnStyle()
         QStringLiteral("AntFormList"),
         QStringLiteral("AntFormProvider"),
         QStringLiteral("AntImage"),
+        QStringLiteral("AntInputOTP"),
         QStringLiteral("AntLayoutContent"),
         QStringLiteral("AntLayoutFooter"),
         QStringLiteral("AntLayoutHeader"),

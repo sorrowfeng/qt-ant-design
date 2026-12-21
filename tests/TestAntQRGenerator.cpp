@@ -272,14 +272,29 @@ int penaltyScore(const BoolMatrix& matrix)
 
     const auto finderLikeScore = [&](bool column, int line) {
         int subtotal = 0;
-        for (int offset = 0; offset <= dimension - 11; ++offset)
+        // Independent reference: compare every scaled seven-module pattern
+        // directly, treating the exterior of the symbol as white.
+        const auto darkAt = [&](int x) {
+            return x >= 0 && x < dimension && (column ? matrix[x][line] : matrix[line][x]);
+        };
+        for (int unit = 1; unit * 7 <= dimension; ++unit)
         {
-            int bits = 0;
-            for (int i = 0; i < 11; ++i)
-                bits = (bits << 1) | static_cast<int>(column ? matrix[offset + i][line]
-                                                             : matrix[line][offset + i]);
-            if (bits == 0x05D || bits == 0x5D0)
-                subtotal += 40;
+            for (int start = 0; start + unit * 7 <= dimension; ++start)
+            {
+                if (!darkAt(start) || darkAt(start - 1))
+                    continue;
+                bool matches = true;
+                for (int i = 0; matches && i < unit * 7; ++i)
+                    matches = darkAt(start + i) == ((0x5D & (1 << (i / unit))) != 0);
+                if (!matches)
+                    continue;
+                int before = 0;
+                int after = 0;
+                while (before < unit * 4 && !darkAt(start - before - 1)) ++before;
+                while (after < unit * 4 && !darkAt(start + unit * 7 + after)) ++after;
+                if (qMin(before, after) >= unit)
+                    subtotal += (int(before == 4 * unit) + int(after == 4 * unit)) * 40;
+            }
         }
         return subtotal;
     };
@@ -291,7 +306,8 @@ int penaltyScore(const BoolMatrix& matrix)
         for (bool module : row)
             dark += module ? 1 : 0;
     const int total = dimension * dimension;
-    score += (qAbs(dark * 20 - total * 10) / total) * 10;
+    for (int threshold = 1; qAbs(dark * 20 - total * 10) > threshold * total; ++threshold)
+        score += 10;
     return score;
 }
 
@@ -511,6 +527,14 @@ void TestAntQRGenerator::maximumCapacityRoundTrip()
     const DecodeResult decoded = decodeByteMode(generated.matrix, version, level);
     QVERIFY2(decoded.valid, qPrintable(decoded.error));
     QCOMPARE(decoded.payload, payload);
+
+    // @rc-component/qrcode 2.0.0, QrSegment.makeBytes(capacityPayload),
+    // with version fixed and boostLevel disabled, columns L/M/Q/H.
+    static const int expectedMasks[10][4] = {
+        {2, 6, 4, 0}, {6, 4, 4, 3}, {5, 2, 7, 2}, {5, 3, 3, 2}, {6, 6, 6, 7},
+        {7, 6, 7, 4}, {3, 5, 3, 2}, {6, 6, 2, 4}, {1, 2, 7, 6}, {2, 2, 7, 5}
+    };
+    QCOMPARE(decoded.mask, expectedMasks[version - 1][levelValue]);
 
     const auto oversized = Ant::AntQRGenerator::tryGenerate(
         QString::fromLatin1(payload + 'X'), level, version);

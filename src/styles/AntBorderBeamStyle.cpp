@@ -1,37 +1,13 @@
 #include "AntBorderBeamStyle.h"
 
 #include "../widgets/AntBorderBeam.h"
+#include "core/AntTheme.h"
 
 #include <QPainter>
 #include <QPainterPath>
 #include <QPaintEvent>
 
 #include <cmath>
-
-namespace
-{
-// 将沿路径的偏移量（像素，可为负或超过周长）规范到 [0, perimeter)。
-qreal wrapOffset(qreal offset, qreal perimeter)
-{
-    qreal value = std::fmod(offset, perimeter);
-    if (value < 0.0)
-    {
-        value += perimeter;
-    }
-    return value;
-}
-
-// 光束头尾透明度系数：头部最亮，向尾部线性衰减。
-qreal beamAlpha(qreal distanceFromHead, qreal length)
-{
-    if (length <= 0.0)
-    {
-        return 1.0;
-    }
-    const qreal t = qBound(0.0, distanceFromHead / length, 1.0);
-    return 1.0 - t;
-}
-} // namespace
 
 AntBorderBeamStyle::AntBorderBeamStyle(QStyle* style)
     : AntStyleBase(style)
@@ -59,62 +35,53 @@ bool AntBorderBeamStyle::drawWidget(QWidget* widget, QPaintEvent* /*event*/)
         return false;
     }
 
-    const int lineWidth = beam->lineWidth();
+    const qreal lineWidth = beam->lineWidth();
     const qreal radius = beam->resolvedBorderRadius();
-    const QColor beamColor = beam->resolvedBeamColor();
+    const QRectF bounds(widget->rect());
+    if (bounds.isEmpty())
+        return true;
+
+    // CSS mask-composite: exclude leaves just the ring between the two boxes.
+    QPainterPath ring;
+    ring.addRoundedRect(bounds, radius, radius);
+    const QRectF inside = bounds.adjusted(lineWidth, lineWidth, -lineWidth, -lineWidth);
+    const qreal innerRadius = qMax<qreal>(0, radius - lineWidth);
+    if (!inside.isEmpty())
+        ring.addRoundedRect(inside, innerRadius, innerRadius);
+
+    // The moving gradient is a square anchored at 90% / 50% on the
+    // rounded offset path. Travel by arc length, including around corners.
+    const qreal size = beam->beamLength();
+    const qreal curve = qMin(size, qMin(bounds.width(), bounds.height()) / 2);
+    QPainterPath path;
+    path.addRoundedRect(bounds, curve, curve);
+    const qreal perimeter = path.length();
+    if (perimeter <= 0)
+        return true;
+
+    QLinearGradient gradient(size * 0.1, 0, -size * 0.9, 0);
+    gradient.setColorAt(0, beam->resolvedBeamColor());
+    gradient.setColorAt(0.7, beam->color().isValid() ? beam->color() : antTheme->tokens().colorPrimaryHover);
+    gradient.setColorAt(1, Qt::transparent);
 
     QPainter painter(widget);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-
-    // 光束沿边框中心线运动，路径内收半个线宽避免裁切。
-    const qreal inset = lineWidth / 2.0 + 0.5;
-    const QRectF borderRect = QRectF(widget->rect()).adjusted(inset, inset, -inset, -inset);
-    if (borderRect.width() <= 1.0 || borderRect.height() <= 1.0)
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setOpacity(widget->isEnabled() ? 0.95 : 0.45);
+    const int count = beam->count();
+    for (int i = 0; i < count; ++i)
     {
-        return true;
-    }
-
-    QPainterPath borderPath;
-    borderPath.addRoundedRect(borderRect, radius, radius);
-    const qreal perimeter = borderPath.length();
-    if (perimeter <= 0.0)
-    {
-        return true;
-    }
-
-    const qreal length = qMin<qreal>(beam->beamLength(), perimeter / 2.0);
-    constexpr int segmentCount = 24;
-    const qreal segmentLength = length / segmentCount;
-    const int beamCount = beam->count();
-    const qreal phase = beam->phase();
-    const bool dimmed = !widget->isEnabled();
-
-    for (int i = 0; i < beamCount; ++i)
-    {
-        const qreal headOffset = wrapOffset((phase + static_cast<qreal>(i) / beamCount) * perimeter, perimeter);
-
-        for (int s = 0; s < segmentCount; ++s)
-        {
-            const qreal segStart = headOffset - (s + 1) * segmentLength;
-            const qreal segEnd = headOffset - s * segmentLength;
-
-            QPainterPath segment;
-            segment.moveTo(borderPath.pointAtPercent(wrapOffset(segStart, perimeter) / perimeter));
-            segment.lineTo(borderPath.pointAtPercent(wrapOffset(segEnd, perimeter) / perimeter));
-
-            const qreal alphaFactor = beamAlpha(s * segmentLength, length);
-            QColor segmentColor = beamColor;
-            segmentColor.setAlphaF(segmentColor.alphaF() * alphaFactor * (dimmed ? 0.45 : 1.0));
-
-            // 外层辉光 + 核心光束两笔，形成柔和发展效果。
-            QPen glowPen(segmentColor, lineWidth * 2.4, Qt::SolidLine, Qt::RoundCap);
-            QColor glowColor = segmentColor;
-            glowColor.setAlphaF(glowColor.alphaF() * 0.35);
-            glowPen.setColor(glowColor);
-            painter.strokePath(segment, glowPen);
-
-            painter.strokePath(segment, QPen(segmentColor, lineWidth, Qt::SolidLine, Qt::RoundCap));
-        }
+        // Qt's rounded rect starts on the left, CSS starts on the top.
+        const qreal length = (beam->phase() + qreal(i) / count) * perimeter + curve * std::acos(0.0);
+        const qreal t = path.percentAtLength(std::fmod(length, perimeter));
+        const QPointF point = path.pointAtPercent(t);
+        QTransform transform;
+        transform.translate(point.x(), point.y());
+        transform.rotate(-path.angleAtPercent(t));
+        painter.save();
+        painter.setTransform(transform, true);
+        painter.setClipRect(QRectF(-size * 0.9, -size * 0.5, size, size), Qt::IntersectClip);
+        painter.fillPath(transform.inverted().map(ring), gradient);
+        painter.restore();
     }
     return true;
 }

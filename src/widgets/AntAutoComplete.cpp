@@ -12,11 +12,14 @@
 
 #include "../styles/AntAutoCompleteStyle.h"
 #include "core/AntPopupMotion.h"
+#include "core/AntFocusRing_p.h"
+#include "styles/AntFieldStyle_p.h"
 #include "core/AntTheme.h"
+#include "styles/AntPopupShadow_p.h"
 
 namespace
 {
-constexpr int kPopupShadowMargin = 32;
+constexpr int kPopupShadowMargin = AntPopupShadow::Margin;
 constexpr int kPopupInnerPadding = 4;
 constexpr int kOptionHeight = 32;
 
@@ -31,17 +34,10 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override
     {
-        const auto& token = antTheme->tokens();
         QPainter painter(this);
-        painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-
         const QRect panelRect = rect().adjusted(kPopupShadowMargin, kPopupShadowMargin,
                                                 -kPopupShadowMargin, -kPopupShadowMargin);
-        antTheme->drawEffectShadow(&painter, panelRect, 10, token.borderRadiusLG, 0.45);
-        painter.setPen(QPen(token.colorBorderSecondary, token.lineWidth));
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(QRectF(panelRect).adjusted(0.5, 0.5, -0.5, -0.5),
-                                token.borderRadiusLG, token.borderRadiusLG);
+        AntPopupShadow::drawSurface(painter, panelRect);
     }
 };
 
@@ -125,17 +121,14 @@ AntAutoComplete::AntAutoComplete(QWidget* parent)
     setStyle(s);
 
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    setFixedHeight(antTheme->tokens().controlHeight);
     setMouseTracking(true);
 
     // Internal line edit
     m_lineEdit = new QLineEdit(this);
     m_lineEdit->setFrame(false);
-    {
-        QPalette p = m_lineEdit->palette();
-        p.setColor(QPalette::Base, Qt::transparent);
-        m_lineEdit->setPalette(p);
-    }
+    setFocusProxy(m_lineEdit);
+    setAttribute(Qt::WA_Hover);
+    applyLineEditTheme();
     m_lineEdit->installEventFilter(this);
     m_lineEdit->setMouseTracking(true);
 
@@ -165,10 +158,15 @@ AntAutoComplete::AntAutoComplete(QWidget* parent)
 
     // Layout
     auto* mainLayout = new QHBoxLayout(this);
-    mainLayout->setContentsMargins(12, 0, 8, 0);
+    mainLayout->setContentsMargins(10, 0, 10, 0);
     mainLayout->addWidget(m_lineEdit);
 
-    connect(antTheme, &AntTheme::themeChanged, this, [this]() { update(); });
+    connect(antTheme, &AntTheme::themeChanged, this, [this]() {
+        applyLineEditTheme();
+        update();
+        if (m_open)
+            m_popup->update();
+    });
     syncAutoCompletePerfCounters();
 }
 
@@ -180,6 +178,29 @@ AntAutoComplete::~AntAutoComplete()
     }
     delete m_popup;
     m_popup = nullptr;
+}
+
+QSize AntAutoComplete::sizeHint() const
+{
+    return QSize(QWidget::sizeHint().width(), antTheme->tokens().controlHeight);
+}
+
+void AntAutoComplete::applyLineEditTheme()
+{
+    const auto& token = antTheme->tokens();
+    setFixedHeight(token.controlHeight);
+    auto font = m_lineEdit->font();
+    font.setPixelSize(token.fontSize);
+    m_lineEdit->setFont(font);
+    auto palette = m_lineEdit->palette();
+    palette.setColor(QPalette::Base, Qt::transparent);
+    palette.setColor(QPalette::Text, token.colorText);
+    palette.setColor(QPalette::Disabled, QPalette::Text, AntFieldStyle::mutedText());
+    palette.setColor(QPalette::PlaceholderText, AntFieldStyle::mutedText());
+    palette.setColor(QPalette::Highlight, AntFieldStyle::selectionBackground());
+    palette.setColor(QPalette::HighlightedText, token.colorText);
+    m_lineEdit->setPalette(palette);
+    AntFocusRing::sync(m_focusRing, this, m_lineEdit->hasFocus(), token.borderRadius, token.colorPrimaryBg);
 }
 
 QString AntAutoComplete::placeholderText() const { return m_lineEdit->placeholderText(); }
@@ -437,8 +458,13 @@ bool AntAutoComplete::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == m_lineEdit)
     {
-        if (event->type() == QEvent::FocusIn) { m_focused = true; update(); }
-        if (event->type() == QEvent::FocusOut) { m_focused = false; update(); }
+        if (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut)
+        {
+            const auto& token = antTheme->tokens();
+            AntFocusRing::sync(m_focusRing, this, event->type() == QEvent::FocusIn,
+                               token.borderRadius, token.colorPrimaryBg);
+            update();
+        }
         if (event->type() == QEvent::KeyPress)
         {
             auto* ke = static_cast<QKeyEvent*>(event);
@@ -499,8 +525,6 @@ bool AntAutoComplete::eventFilter(QObject* watched, QEvent* event)
 void AntAutoComplete::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
-    // Position lineEdit to fill widget
-    m_lineEdit->setGeometry(rect().adjusted(12, 0, -8, 0));
     if (m_open)
         updatePopupGeometry();
 }

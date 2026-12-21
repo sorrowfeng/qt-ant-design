@@ -1,10 +1,12 @@
 #include "AntTable.h"
 
 #include <QHash>
+#include <QHoverEvent>
 #include <QKeyEvent>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 #include "widgets/AntButton.h"
 #include "widgets/AntCheckBox.h"
@@ -41,19 +43,23 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
     }
 
-    static constexpr int Margin = 20;
+    static constexpr int Margin = AntPopupShadow::Margin;
 
 protected:
     void paintEvent(QPaintEvent*) override
     {
-        const auto& token = antTheme->tokens();
         QPainter painter(this);
-        AntPopupShadow::draw(painter, rect(), Margin);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(rect().adjusted(Margin, Margin, -Margin, -Margin),
-                                token.borderRadiusLG, token.borderRadiusLG);
+        AntPopupShadow::drawSurface(painter, AntPopupShadow::panelRect(rect()));
+    }
+
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        if (!AntPopupShadow::panelRect(rect()).contains(event->pos()))
+        {
+            close();
+            return;
+        }
+        AntWidget::mousePressEvent(event);
     }
 };
 
@@ -89,8 +95,23 @@ AntTable::AntTable(QWidget* parent)
     m_horizontal->hide();
     connect(m_horizontal, &QScrollBar::valueChanged, this, [this]() {
         hideRowToolTip();
+        scheduleCellLayout();
         update();
     });
+    m_vertical = new AntScrollBar(Qt::Vertical, this);
+    m_vertical->setAutoHide(false);
+    m_vertical->setFocusPolicy(Qt::NoFocus);
+    m_vertical->hide();
+    connect(m_vertical, &QScrollBar::valueChanged, this, [this](int value) {
+        if (value == m_scrollY)
+            return;
+        m_scrollY = value;
+        hideRowToolTip();
+        scheduleCellLayout();
+        update(tableBodyRect());
+    });
+    connect(this, &AntTable::selectionChanged, this, &AntTable::clearCellWidgets);
+    connect(this, &AntTable::rowExpanded, this, &AntTable::clearCellWidgets);
     m_spinner.setPrecise(true);
     m_spinner.setInterval(16);
     m_spinner.setStep(5);
@@ -373,6 +394,8 @@ void AntTable::setData(int row, const QString& dataIndex, const QVariant& value)
             return;
         updateGeometry();
     }
+    else
+        clearCellWidgets();
     update();
     QPointer<AntTable> guard(this);
     const quint64 revision = m_orderRevision;
@@ -399,6 +422,33 @@ void AntTable::setBordered(bool bordered)
     m_bordered = bordered;
     update();
     Q_EMIT borderedChanged(m_bordered);
+}
+
+int AntTable::rowHeight() const { return m_rowHeight; }
+
+void AntTable::setRowHeight(int height)
+{
+    height = qBound(0, height, QWIDGETSIZE_MAX);
+    if (m_rowHeight == height)
+        return;
+    m_rowHeight = height;
+    updateScrollRange();
+    updateGeometry();
+    update();
+    Q_EMIT rowHeightChanged(height);
+}
+
+Qt::ScrollBarPolicy AntTable::verticalScrollBarPolicy() const { return m_verticalPolicy; }
+
+void AntTable::setVerticalScrollBarPolicy(Qt::ScrollBarPolicy policy)
+{
+    if (m_verticalPolicy == policy)
+        return;
+    m_verticalPolicy = policy;
+    updateScrollRange();
+    updateGeometry();
+    update();
+    Q_EMIT verticalScrollBarPolicyChanged(policy);
 }
 
 Ant::Size AntTable::size() const { return m_size; }
@@ -428,6 +478,8 @@ void AntTable::setLoading(bool loading)
     }
     m_loading = loading;
     m_horizontal->setEnabled(!loading);
+    m_vertical->setEnabled(!loading);
+    clearCellWidgets();
     m_spinner.setRunning(m_loading && isVisible());
     if (loading && m_filterPopup)
         m_filterPopup->close();
@@ -502,6 +554,7 @@ void AntTable::setCurrentPage(int page)
     m_scrollY = 0;
     m_hoveredRow = -1;
     hideRowToolTip();
+    updateScrollRange();
     update();
     Q_EMIT pageChanged(m_currentPage);
 }
@@ -535,7 +588,8 @@ int AntTable::totalPages() const
 QSize AntTable::sizeHint() const
 {
     const TableMetrics m = metrics();
-    const int tableWidth = qMax(520, prefixWidth() + totalColumnsWidth());
+    const int gutter = m_verticalPolicy == Qt::ScrollBarAlwaysOn ? antTheme->tokens().padding : 0;
+    const int tableWidth = qBound(520, prefixWidth() + totalColumnsWidth() + gutter, QWIDGETSIZE_MAX);
     const qint64 unusedSlots = qMin(rowCount(), m_pageSize) - visibleRowCount();
     const qint64 bodyH = !rowCount() ? 180 : rowOffset(pageEndIndex()) + unusedSlots * m.rowHeight;
     const int paginationH = totalPages() > 1 ? 48 : 0;
@@ -544,7 +598,8 @@ QSize AntTable::sizeHint() const
 
 int AntTable::heightForWidth(int width) const
 {
-    const int scroll = width < prefixWidth() + totalColumnsWidth() ? antTheme->tokens().paddingXS : 0;
+    const int gutter = m_verticalPolicy == Qt::ScrollBarAlwaysOn ? antTheme->tokens().padding : 0;
+    const int scroll = width < prefixWidth() + totalColumnsWidth() + gutter ? antTheme->tokens().paddingXS : 0;
     return qMin(QWIDGETSIZE_MAX, sizeHint().height() + scroll);
 }
 
@@ -746,6 +801,17 @@ void AntTable::setSelectedRowKeys(const QStringList& keys)
 
 bool AntTable::event(QEvent* event)
 {
+    if (event->type() == QEvent::Show)
+        scheduleCellLayout();
+    if (event->type() == QEvent::HoverMove)
+    {
+        auto* hover = static_cast<QHoverEvent*>(event);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        updateHover(hover->position().toPoint());
+#else
+        updateHover(hover->pos());
+#endif
+    }
     if (event->type() == QEvent::Show || event->type() == QEvent::Hide)
         m_spinner.setRunning(m_loading && event->type() == QEvent::Show);
     if (event->type() == QEvent::ToolTip)
@@ -894,16 +960,22 @@ void AntTable::mousePressEvent(QMouseEvent* event)
 
 void AntTable::mouseMoveEvent(QMouseEvent* event)
 {
-    const int row = rowAtPos(event->pos());
+    updateHover(event->pos());
+    QWidget::mouseMoveEvent(event);
+}
+
+void AntTable::updateHover(const QPoint& pos)
+{
+    const int row = rowAtPos(pos);
     int header = -1;
     bool filter = false;
-    if (!m_loading && isInHeader(event->pos()))
+    if (!m_loading && isInHeader(pos))
     {
         for (const auto& entry : columnLayout())
         {
-            if (!entry.clip.contains(event->pos()))
+            if (!entry.clip.contains(pos))
                 continue;
-            filter = entry.filter.contains(event->pos());
+            filter = entry.filter.contains(pos);
             if (filter || m_columns.at(entry.index).sorter)
                 header = entry.index;
             break;
@@ -926,7 +998,6 @@ void AntTable::mouseMoveEvent(QMouseEvent* event)
             hideRowToolTip();
         }
     }
-    QWidget::mouseMoveEvent(event);
 }
 
 void AntTable::leaveEvent(QEvent* event)
@@ -983,6 +1054,8 @@ void AntTable::wheelEvent(QWheelEvent* event)
     }
     const int step = pixelDelta != 0 ? pixelDelta : (delta > 0 ? scrollStep : -scrollStep);
     m_scrollY = int(std::clamp<qint64>(qint64(m_scrollY) - step, 0, maxScroll));
+    m_vertical->setValue(m_scrollY);
+    scheduleCellLayout();
     hideRowToolTip();
 
     // Bit-blit the still-valid body pixels and repaint only the exposed band
@@ -994,7 +1067,7 @@ void AntTable::wheelEvent(QWheelEvent* event)
         setProperty("antTableLastUpdateMode", QStringLiteral("none"));
         setProperty("antTableLastRowUpdateCount", 0);
     }
-    else if (isVisible() && qAbs(dy) < body.height())
+    else if (isVisible() && m_cellWidgets.isEmpty() && qAbs(dy) < body.height())
     {
         scroll(0, -dy, body);
         setProperty("antTableLastUpdateMode", QStringLiteral("scroll"));
@@ -1006,7 +1079,8 @@ void AntTable::wheelEvent(QWheelEvent* event)
         setProperty("antTableLastUpdateMode", QStringLiteral("body"));
         setProperty("antTableLastRowUpdateCount", 1);
     }
-    event->accept();
+    // At either end, let a surrounding scroll area continue the gesture.
+    event->setAccepted(dy != 0);
 }
 
 // ─── Private helpers ───
@@ -1022,6 +1096,8 @@ AntTable::TableMetrics AntTable::metrics() const
     m.fontSizeSM = token.fontSizeSM;
     m.rowHeight = qRound(token.fontSize * token.lineHeight) + 2 * m.cellVPadding + token.lineWidth;
     m.headerHeight = m.rowHeight;
+    if (m_rowHeight)
+        m.rowHeight = m_rowHeight;
     m.selectionColWidth = token.controlHeight;
     return m;
 }
@@ -1073,7 +1149,7 @@ int AntTable::rowAtPos(const QPoint& pos) const
     const int bodyTop = m.headerHeight;
     const int bodyBottom = bodyTop + bodyHeight();
 
-    if (pos.y() < bodyTop || pos.y() >= bodyBottom)
+    if (pos.y() < bodyTop || pos.y() >= bodyBottom || pos.x() >= tableBodyRect().width())
     {
         return -1;
     }
@@ -1086,7 +1162,7 @@ int AntTable::rowAtPos(const QPoint& pos) const
 QRect AntTable::tableBodyRect() const
 {
     const TableMetrics m = metrics();
-    return QRect(0, m.headerHeight, width(), qMax(0, bodyHeight()));
+    return QRect(0, m.headerHeight, width() - (m_vertical->isHidden() ? 0 : m_vertical->width()), bodyHeight());
 }
 
 QRect AntTable::rowUpdateRect(int displayIndex) const
@@ -1266,6 +1342,7 @@ bool AntTable::rebuildDisplayOrder()
     // The caller must abandon the old display indices after such a callback.
     const quint64 revision = ++m_orderRevision;
     QPointer<AntTable> guard(this);
+    clearCellWidgets();
     m_displayOrder.clear();
     m_displayOrder.reserve(m_rows.size());
     QVector<QPair<QString, QStringList>> filters;
@@ -1594,9 +1671,9 @@ void AntTable::showFilter(const ColumnLayout& column)
     if (auto* monitor = screen())
     {
         const QRect bounds = monitor->availableGeometry();
-        anchor.setX(qBound(bounds.left(), anchor.x(), qMax(bounds.left(), bounds.right() + 1 - popup->width())));
-        if (anchor.y() + popup->height() > bounds.bottom() + 1)
-            anchor.setY(qMax(bounds.top(), mapToGlobal(QPoint()).y() + FilterPopup::Margin - gap - popup->height()));
+        if (anchor.y() + popup->height() - FilterPopup::Margin > bounds.bottom() + 1)
+            anchor.setY(mapToGlobal(QPoint()).y() + FilterPopup::Margin - gap - popup->height());
+        anchor = AntPopupShadow::fitToScreen(QRect(anchor, popup->size()), bounds, 0).topLeft();
     }
     popup->move(anchor);
     popup->show();
@@ -1614,14 +1691,148 @@ void AntTable::setScrollX(int offset) { m_horizontal->setValue(offset); }
 void AntTable::updateScrollRange()
 {
     const auto& token = antTheme->tokens();
+    const auto m = metrics();
     const int barHeight = token.paddingXS;
     const int total = prefixWidth() + totalColumnsWidth();
-    m_horizontal->setRange(0, qMax(0, total - width()));
-    m_horizontal->setPageStep(qMax(1, width() - prefixWidth()));
+    const int bottom = height() - (totalPages() > 1 ? 48 : 0);
+    const int available = bottom - m.headerHeight - (total > width() ? barHeight : 0);
+    const bool vertical = m_verticalPolicy == Qt::ScrollBarAlwaysOn
+        || (m_verticalPolicy == Qt::ScrollBarAsNeeded && rowOffset(pageEndIndex()) > qMax(0, available));
+    const int barWidth = vertical ? qMin(width(), token.padding) : 0;
+    const int viewport = width() - barWidth;
+    m_horizontal->setRange(0, qMax(0, total - viewport));
+    m_horizontal->setPageStep(qMax(1, viewport - prefixWidth()));
     m_horizontal->setSingleStep(token.controlHeight);
-    m_horizontal->setGeometry(0, height() - barHeight - (totalPages() > 1 ? 48 : 0), width(), barHeight);
+    m_horizontal->setGeometry(0, bottom - barHeight, viewport, barHeight);
     m_horizontal->setVisible(m_horizontal->maximum() > 0);
-    m_scrollY = qBound(0, m_scrollY, maxScrollY());
+    const int maxY = maxScrollY();
+    m_scrollY = qBound(0, m_scrollY, maxY);
+    const QSignalBlocker blocker(m_vertical);
+    m_vertical->setGeometry(viewport, m.headerHeight, barWidth, bodyHeight());
+    m_vertical->setRange(0, maxY);
+    m_vertical->setPageStep(qMax(1, bodyHeight()));
+    m_vertical->setSingleStep(m.rowHeight);
+    m_vertical->setValue(m_scrollY);
+    m_vertical->setVisible(vertical);
+    scheduleCellLayout();
+}
+
+QWidget* AntTable::cellWidget(int row, int column) const
+{
+    return m_cellWidgets.value({row, column});
+}
+
+void AntTable::clearCellWidgets()
+{
+    ++m_cellRevision;
+    const auto old = std::exchange(m_cellWidgets, {});
+    for (const auto& widget : old)
+    {
+        if (widget)
+        {
+            widget->deleteLater();
+            widget->hide();
+        }
+    }
+    scheduleCellLayout();
+}
+
+void AntTable::scheduleCellLayout()
+{
+    if (m_layoutScheduled || !isVisible())
+        return;
+    const bool custom = std::any_of(m_columns.cbegin(), m_columns.cend(), [](const AntTableColumn& col) {
+        return !col.hidden && col.cellWidgetFactory;
+    });
+    // Hover events propagate through interactive controls that accept mouse moves.
+    if (custom)
+        setAttribute(Qt::WA_Hover);
+    if (!custom && m_cellWidgets.isEmpty())
+        return;
+    // Coalesce resize/scroll updates. Never call a user factory during painting
+    // or while the display order and scroll ranges are being rebuilt.
+    m_layoutScheduled = true;
+    QMetaObject::invokeMethod(this, &AntTable::layoutCellWidgets, Qt::QueuedConnection);
+}
+
+void AntTable::layoutCellWidgets()
+{
+    m_layoutScheduled = false;
+    if (!isVisible() || m_loading)
+        return;
+    const auto body = tableBodyRect();
+    const auto columns = columnLayout();
+    const auto m = metrics();
+    auto unused = m_cellWidgets;
+    const quint64 revision = m_cellRevision;
+    QPointer<AntTable> guard(this);
+    const auto current = [&]() {
+        return guard && revision == m_cellRevision && !m_layoutScheduled && isVisible();
+    };
+    for (int row = rowForOffset(m_scrollY); row < pageEndIndex(); ++row)
+    {
+        const int y = m.headerHeight + int(rowOffset(row) - m_scrollY);
+        if (y > body.bottom())
+            break;
+        for (const auto& entry : columns)
+        {
+            if (entry.clip.isEmpty() || !m_columns.at(entry.index).cellWidgetFactory)
+                continue;
+            const QRect bounds(entry.rect.x() + m.cellHPadding, y,
+                               entry.rect.width() - 2 * m.cellHPadding, m.rowHeight - antTheme->tokens().lineWidth);
+            const QRect clip(entry.clip.x(), body.y(), entry.clip.width(), body.height());
+            if (bounds.isEmpty() || !bounds.intersects(clip))
+                continue;
+            const CellKey key{row, entry.index};
+            unused.remove(key);
+            QPointer<QWidget> widget = cellWidget(row, entry.index);
+            if (!widget)
+            {
+                // Copy the inputs since callbacks may replace the model or delete the table.
+                const auto factory = m_columns.at(entry.index).cellWidgetFactory;
+                const auto record = rowAt(row);
+                auto* created = factory(this, row, record);
+                if (!guard)
+                    return;
+                if (!current())
+                {
+                    if (created)
+                        created->deleteLater();
+                    return;
+                }
+                if (!created || created == this || created->isAncestorOf(this))
+                    continue;
+                widget = created;
+                if (widget->parentWidget() != this)
+                    widget->setParent(this);
+                if (record.disabled)
+                    widget->setEnabled(false);
+                m_cellWidgets.insert(key, widget);
+            }
+            widget->setGeometry(bounds);
+            if (!current() || !widget)
+                return;
+            const auto visible = clip.intersected(bounds);
+            if (visible.contains(widget->geometry()))
+                widget->clearMask();
+            else
+                widget->setMask(QRegion(visible.translated(-widget->pos())));
+            widget->show();
+            if (!current())
+                return;
+        }
+    }
+    for (auto it = unused.cbegin(); it != unused.cend(); ++it)
+    {
+        m_cellWidgets.remove(it.key());
+        if (it.value())
+        {
+            it.value()->deleteLater();
+            it.value()->hide();
+            if (!current())
+                return;
+        }
+    }
 }
 
 void AntTable::resizeEvent(QResizeEvent* event)
@@ -1636,24 +1847,29 @@ QVector<AntTable::ColumnLayout> AntTable::columnLayout() const
     const int prefix = prefixWidth();
     const int header = metrics().headerHeight;
     const int total = totalColumnsWidth();
+    const int viewWidth = tableBodyRect().width();
     const auto widthOf = [](const AntTableColumn& c) {
         return qBound(1, qMax(c.minWidth, c.width), QWIDGETSIZE_MAX);
     };
     int fixedWidth = 0;
+    qint64 stretch = 0;
     for (const auto& col : m_columns)
-        if (col.fixed && !col.hidden)
+    {
+        if (col.hidden)
+            continue;
+        stretch += qMax(0, col.stretch);
+        if (col.fixed)
             fixedWidth = qMin(QWIDGETSIZE_MAX, fixedWidth + widthOf(col));
+    }
     // On very narrow hosts keep every column reachable by scrolling.
-    const bool pin = fixedWidth + prefix + antTheme->tokens().controlHeight <= width();
-    if (!pin)
-        fixedWidth = 0;
+    const bool pin = fixedWidth + prefix + antTheme->tokens().controlHeight <= viewWidth;
     QVector<ColumnLayout> result;
     int x = prefix;
     const int count = visibleColumnCount();
+    int spare = qMax(0, viewWidth - prefix - total);
     for (bool pinned : {true, false})
     {
-        const int start = pinned ? prefix : prefix + fixedWidth;
-        const QRect viewport(start, 0, qMax(0, width() - start), header);
+        const QRect viewport(x, 0, qMax(0, viewWidth - x), header);
         if (!pinned)
             x -= scrollX();
         for (int i = 0; i < m_columns.size(); ++i)
@@ -1661,7 +1877,11 @@ QVector<AntTable::ColumnLayout> AntTable::columnLayout() const
             const auto& col = m_columns.at(i);
             if (col.hidden || (pin && col.fixed) != pinned)
                 continue;
-            const int extra = result.size() + 1 == count ? qMax(0, width() - prefix - total) : 0;
+            const int weight = qMax(0, col.stretch);
+            const int extra = stretch ? int(qint64(spare) * weight / stretch)
+                                      : (result.size() + 1 == count ? spare : 0);
+            spare -= extra;
+            stretch -= weight;
             const QRect cell(x, 0, widthOf(col) + extra, header);
             const int filterWidth = col.filters.isEmpty() ? 0 : qMin(cell.width(), antTheme->tokens().controlHeightSM);
             result.append({i, cell, cell.intersected(viewport),
@@ -1735,7 +1955,10 @@ int AntTable::rowForOffset(qint64 offset) const
 
 int AntTable::maxScrollY() const
 {
-    return int(std::clamp<qint64>(rowOffset(pageEndIndex()) - bodyHeight(), 0, std::numeric_limits<int>::max()));
+    // AntScrollBar uses maximum + pageStep to compute the handle proportion.
+    const int viewport = bodyHeight();
+    return int(std::clamp<qint64>(rowOffset(pageEndIndex()) - viewport, 0,
+                                   std::numeric_limits<int>::max() - qMax(1, viewport)));
 }
 
 QRect AntTable::cellRect(int row, int column) const
@@ -1755,16 +1978,19 @@ void AntTable::ensureCellVisible(int row, int column)
     const int h = metrics().rowHeight;
     const qint64 target = qMax(y + qMin(h, bodyHeight()) - bodyHeight(), qMin(y, qint64(m_scrollY)));
     m_scrollY = int(std::clamp<qint64>(target, 0, maxScrollY()));
+    m_vertical->setValue(m_scrollY);
+    scheduleCellLayout();
     const auto columns = columnLayout();
+    const int viewport = tableBodyRect().width();
     int left = prefixWidth();
     for (const auto& entry : columns)
     {
         if (entry.index == column)
         {
-            if (entry.rect.left() < left || entry.rect.width() >= width() - left)
+            if (entry.rect.left() < left || entry.rect.width() >= viewport - left)
                 setScrollX(scrollX() + entry.rect.left() - left);
-            else if (entry.rect.right() >= width())
-                setScrollX(scrollX() + entry.rect.right() + 1 - width());
+            else if (entry.rect.right() >= viewport)
+                setScrollX(scrollX() + entry.rect.right() + 1 - viewport);
             break;
         }
         if (m_columns.at(entry.index).fixed && entry.rect.x() == left)

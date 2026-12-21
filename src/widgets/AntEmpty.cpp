@@ -211,7 +211,7 @@ QSize AntEmpty::effectiveImageSize() const
     {
         return m_imageSize;
     }
-    return m_simple ? QSize(96, 56) : QSize(121, 100);
+    return m_simple ? QSize(64, 40) : QSize(121, 100);
 }
 
 const AntEmpty::EmptyLayoutCache& AntEmpty::emptyLayoutCache(const QSize& widgetSize) const
@@ -240,19 +240,20 @@ const AntEmpty::EmptyLayoutCache& AntEmpty::emptyLayoutCache(const QSize& widget
     cache.description = m_description;
     cache.extraSize = extraSize;
     cache.effectiveImageSize = effectiveImageSize();
+    const int inset = m_simple ? token.paddingXL : 0;
     cache.imageRect = QRect((widgetSize.width() - cache.effectiveImageSize.width()) / 2,
-                            token.padding,
+                            inset,
                             cache.effectiveImageSize.width(),
                             cache.effectiveImageSize.height());
     if (m_extraWidget)
     {
         cache.extraRect = QRect((widgetSize.width() - extraSize.width()) / 2,
-                                widgetSize.height() - token.padding - extraSize.height(),
+                                widgetSize.height() - inset - extraSize.height(),
                                 extraSize.width(),
                                 extraSize.height());
     }
-    const int top = m_imageVisible ? cache.imageRect.bottom() + token.marginXS : token.padding;
-    const int bottom = m_extraWidget ? cache.extraRect.top() - token.margin : widgetSize.height() - token.padding;
+    const int top = m_imageVisible ? cache.imageRect.bottom() + 1 + token.marginXS : inset;
+    const int bottom = m_extraWidget ? cache.extraRect.top() - token.margin : widgetSize.height() - inset;
     cache.descriptionRect = QRect(token.paddingSM,
                                   top,
                                   qMax(40, widgetSize.width() - token.paddingSM * 2),
@@ -275,7 +276,7 @@ QSize AntEmpty::cachedSizeHint() const
 
     const auto& token = antTheme->tokens();
     const QSize image = effectiveImageSize();
-    int height = token.padding;
+    int height = m_simple ? 2 * token.paddingXL : 0;
 
     if (m_imageVisible)
     {
@@ -289,14 +290,14 @@ QSize AntEmpty::cachedSizeHint() const
                                                                Qt::AlignCenter | Qt::TextWordWrap,
                                                                m_description)
                                .height();
-    height += qMax(token.fontSize, descHeight);
+    if (!m_description.isEmpty())
+        height += qMax(qRound(token.fontSize * token.lineHeight), descHeight);
 
     if (m_extraWidget)
     {
         height += token.margin;
         height += m_extraWidget->sizeHint().height();
     }
-    height += token.padding;
 
     m_cachedSizeHint = QSize(qMax(220, image.width() + token.paddingXL), height);
     m_sizeHintDirty = false;

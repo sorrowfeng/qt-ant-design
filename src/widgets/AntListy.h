@@ -98,6 +98,9 @@ Q_SIGNALS:
     void dragSortingEnabledChanged(bool enabled);
     void loadingChanged(bool loading);
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 private:
     friend class AntListyModel;
 

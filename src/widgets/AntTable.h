@@ -9,6 +9,7 @@
 #include <QStringList>
 #include <QVector>
 #include <QWidget>
+#include <functional>
 
 #include "core/AntTypes.h"
 
@@ -17,6 +18,7 @@ class AntToolTip;
 class QEvent;
 class QMouseEvent;
 class QWheelEvent;
+struct AntTableRow;
 
 struct AntTableColumn
 {
@@ -30,6 +32,12 @@ struct AntTableColumn
     bool sorter = false;
     QStringList filters;
     bool hidden = false;
+    bool strong = false;
+    // Share the spare width between flexible columns. Zero keeps a fixed width.
+    int stretch = 0;
+    // The table owns the returned child and creates it only for visible cells.
+    // The index is in filtered/sorted order. Persist edits in the row model.
+    std::function<QWidget*(QWidget*, int, const AntTableRow&)> cellWidgetFactory;
 };
 
 struct AntTableRow
@@ -53,6 +61,8 @@ class QT_ANT_DESIGN_EXPORT AntTable : public QWidget
     Q_PROPERTY(QString rowKey READ rowKey WRITE setRowKey NOTIFY rowKeyChanged)
     Q_PROPERTY(int currentPage READ currentPage WRITE setCurrentPage NOTIFY pageChanged)
     Q_PROPERTY(int pageSize READ pageSize WRITE setPageSize NOTIFY pageSizeChanged)
+    Q_PROPERTY(int rowHeight READ rowHeight WRITE setRowHeight NOTIFY rowHeightChanged)
+    Q_PROPERTY(Qt::ScrollBarPolicy verticalScrollBarPolicy READ verticalScrollBarPolicy WRITE setVerticalScrollBarPolicy NOTIFY verticalScrollBarPolicyChanged)
 
 public:
     explicit AntTable(QWidget* parent = nullptr);
@@ -76,10 +86,17 @@ public:
     QVector<AntTableRow> rows() const;
     QVariant cellData(int row, const QString& dataIndex) const;
     void setData(int row, const QString& dataIndex, const QVariant& value);
+    // Borrowed pointer, available after layout for visible custom cells only.
+    QWidget* cellWidget(int row, int column) const;
 
     // Properties
     bool isBordered() const;
     void setBordered(bool bordered);
+    // Zero uses the theme's default height. The header always follows size().
+    int rowHeight() const;
+    void setRowHeight(int height);
+    Qt::ScrollBarPolicy verticalScrollBarPolicy() const;
+    void setVerticalScrollBarPolicy(Qt::ScrollBarPolicy policy);
 
     Ant::Size size() const;
     void setSize(Ant::Size size);
@@ -147,6 +164,8 @@ Q_SIGNALS:
     void sortChanged(const QString& key, Ant::TableSortOrder order);
     void pageChanged(int page);
     void pageSizeChanged(int size);
+    void rowHeightChanged(int height);
+    void verticalScrollBarPolicyChanged(Qt::ScrollBarPolicy policy);
     void borderedChanged(bool bordered);
     void sizeChanged(Ant::Size size);
     void tableSizeChanged(Ant::Size size);
@@ -186,6 +205,10 @@ private:
     void applyFilters();
     int prefixWidth() const;
     void updateScrollRange();
+    void scheduleCellLayout();
+    void layoutCellWidgets();
+    void clearCellWidgets();
+    void updateHover(const QPoint& pos);
     void rebuildExpansion();
     int rowForOffset(qint64 offset) const;
     void sortRows(const QString& dataIndex);
@@ -251,8 +274,8 @@ private:
     int m_hoveredHeader = -1;
     bool m_hoveredFilter = false;
 
-    bool m_bordered = true;
-    Ant::Size m_size = Ant::Size::Middle;
+    bool m_bordered = false;
+    Ant::Size m_size = Ant::Size::Large;
     bool m_loading = false;
     Ant::TableSelectionMode m_rowSelection = Ant::TableSelectionMode::None;
     QString m_rowKey;
@@ -271,6 +294,13 @@ private:
     QVector<int> m_expandedRows;
     bool m_hasDetails = false;
     AntScrollBar* m_horizontal = nullptr;
+    AntScrollBar* m_vertical = nullptr;
+    Qt::ScrollBarPolicy m_verticalPolicy = Qt::ScrollBarAlwaysOff;
+    int m_rowHeight = 0;
+    bool m_layoutScheduled = false;
+    quint64 m_cellRevision = 0;
+    using CellKey = QPair<int, int>;
+    QMap<CellKey, QPointer<QWidget>> m_cellWidgets;
     QPointer<QWidget> m_filterPopup;
     AntSpinner m_spinner;
     QWidget* m_rowToolTipTarget = nullptr;

@@ -101,7 +101,7 @@ void AntLayoutContent::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event)
     QPainter painter(this);
-    painter.fillRect(rect(), antTheme->tokens().colorBgContainer);
+    painter.fillRect(rect(), antTheme->tokens().colorBgLayout);
 }
 
 // ─── AntLayoutSider ───

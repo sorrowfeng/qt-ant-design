@@ -19,6 +19,7 @@
 #include "widgets/AntBreadcrumb.h"
 #include "widgets/AntDropdown.h"
 #include "widgets/AntMenu.h"
+#include "widgets/AntWidget.h"
 #include "widgets/AntPagination.h"
 #include "widgets/AntSteps.h"
 #include "widgets/AntTabs.h"
@@ -54,10 +55,13 @@ class TestAntNavigation : public QObject
 {
     Q_OBJECT
 private slots:
+    void defaultNavigationMetrics();
+    void paginationRespondsToHostWidth();
     void propertiesAndSignals();
     void batchItemsAndReplacement();
     void batchMenuActionsAndDropdown();
     void dropdownCachesPopupGeometry();
+    void dropdownShadowIsOutsideMenu();
     void menuCachesLayoutAndScopesRows();
     void paginationQuickJumperEditsCurrentPage();
     void paginationExtremePageArithmeticIsStable();
@@ -68,8 +72,60 @@ private slots:
     void tabsRovingFocusAndOverflow();
     void anchorCachesLayoutAndCoalescesScroll();
     void breadcrumbCachesLayoutAndScopesHover();
+    void breadcrumbIconsAndMenus();
+    void inlineMenuWithNamedIcons();
+    void darkMenuScopedColors();
     void tabsNormalizePageLayoutMargins();
 };
+
+void TestAntNavigation::defaultNavigationMetrics()
+{
+    AntMenu menu;
+    AntBreadcrumb crumbs;
+    AntAnchor anchor;
+    AntSteps steps;
+    for (const QString& label : {QStringLiteral("Overview"), QStringLiteral("Files"), QStringLiteral("Settings")})
+    {
+        menu.addItem(label, label);
+        crumbs.addItem(label);
+        anchor.addLink(label, 0);
+        steps.addStep(label);
+    }
+    QCOMPARE(crumbs.sizeHint().height(), 22);
+    QCOMPARE(anchor.sizeHint().height(), 90);
+    menu.setMode(Ant::MenuMode::Vertical);
+    QCOMPARE(menu.sizeHint().height(), 136);
+    menu.setMode(Ant::MenuMode::Inline);
+    QCOMPARE(menu.sizeHint().height(), 136);
+    menu.setMode(Ant::MenuMode::Horizontal);
+    QCOMPARE(menu.sizeHint().height(), 46);
+    QCOMPARE(steps.sizeHint().height(), 32);
+    steps.addStep(QStringLiteral("Confirm"), QStringLiteral("Description"));
+    QCOMPARE(steps.sizeHint().height(), 54);
+}
+
+void TestAntNavigation::paginationRespondsToHostWidth()
+{
+    QWidget host;
+    host.resize(1024, 80);
+    AntPagination pages(&host);
+    pages.setTotal(430);
+    pages.setCurrent(2);
+    pages.resize(520, 32);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    const int wide = pages.sizeHint().width();
+    host.resize(992, 80);
+    QTRY_COMPARE(pages.sizeHint().width(), wide - 40);
+    // Before screenLG the fifth number gives way to the jump-next action.
+    QTest::mouseClick(&pages, Qt::LeftButton, Qt::NoModifier, QPoint(216, 16));
+    QCOMPARE(pages.current(), 7);
+    pages.setCurrent(2);
+    host.resize(1024, 80);
+    QTRY_COMPARE(pages.sizeHint().width(), wide);
+    QTest::mouseClick(&pages, Qt::LeftButton, Qt::NoModifier, QPoint(216, 16));
+    QCOMPARE(pages.current(), 5);
+}
 
 void TestAntNavigation::batchItemsAndReplacement()
 {
@@ -551,6 +607,36 @@ void TestAntNavigation::dropdownCachesPopupGeometry()
     QTRY_VERIFY_WITH_TIMEOUT(!dropdown.isOpen(), 300);
 }
 
+void TestAntNavigation::dropdownShadowIsOutsideMenu()
+{
+    QWidget host;
+    host.resize(400, 250);
+    QPushButton target(QStringLiteral("Open"), &host);
+    target.setGeometry(120, 90, 160, 32);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+
+    AntDropdown dropdown(&host);
+    dropdown.setTarget(&target);
+    dropdown.setTrigger(Ant::DropdownTrigger::Click);
+    dropdown.addItem(QStringLiteral("one"), QStringLiteral("First"));
+    dropdown.setOpen(true);
+    auto* menu = dropdown.menu();
+    QTRY_VERIFY(menu->isVisible());
+    QWidget* popup = menu->window();
+    const auto panel = [menu] {
+        return QRect(menu->mapToGlobal(QPoint()), menu->size()).adjusted(-4, -4, 4, 4);
+    };
+    const QRect trigger(target.mapToGlobal(QPoint()), target.size());
+    QTRY_COMPARE(panel().topLeft(), trigger.bottomLeft() + QPoint(0, 5));
+    dropdown.setArrowVisible(true);
+    dropdown.setPlacement(Ant::Placement::TopRight);
+    QTRY_COMPARE(panel().bottomRight(), trigger.topRight() - QPoint(0, 13));
+
+    QTest::mouseClick(popup, Qt::LeftButton, {}, QPoint(10, popup->height() / 2));
+    QTRY_VERIFY(!dropdown.isOpen());
+}
+
 void TestAntNavigation::menuCachesLayoutAndScopesRows()
 {
     AntMenu menu;
@@ -726,8 +812,8 @@ void TestAntNavigation::stepsCachesLayoutAndScopesUpdates()
 
     const int scopedBeforeSecondHover = steps.property("antStepsScopedStepUpdateCount").toInt();
     QMouseEvent secondHover(QEvent::MouseMove,
-                            QPointF(180, 20),
-                            QPointF(steps.mapToGlobal(QPoint(180, 20))),
+                            QPointF(240, 20),
+                            QPointF(steps.mapToGlobal(QPoint(240, 20))),
                             Qt::NoButton,
                             Qt::NoButton,
                             Qt::NoModifier);
@@ -962,6 +1048,126 @@ void TestAntNavigation::anchorCachesLayoutAndCoalescesScroll()
     area.verticalScrollBar()->setValue(240);
     QTRY_COMPARE(scrollAnchor.activeIndex(), 2);
     QCOMPARE(scrollAnchor.property("antAnchorScrollResolveCount").toInt(), scrollResolvesBefore + 1);
+}
+
+void TestAntNavigation::breadcrumbIconsAndMenus()
+{
+    ThemeModeRestorerForNavigationTest theme;
+    AntBreadcrumb crumbs;
+    crumbs.resize(330, 23);
+    AntBreadcrumbItem home;
+    home.iconName = QStringLiteral("HomeOutlined");
+    AntBreadcrumbItem design{QStringLiteral("Design")};
+    design.menuItems = {{QStringLiteral("values"), QStringLiteral("Design Values")},
+                        {QStringLiteral("themes"), QStringLiteral("Themes")}};
+    crumbs.setItems({home, design, {QStringLiteral("Themes")}});
+    crumbs.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&crumbs));
+    QPointer<AntDropdown> dropdown = crumbs.itemDropdown(1);
+    QVERIFY(dropdown);
+    QVERIFY(!crumbs.itemDropdown(0));
+    QCOMPARE(dropdown->menu()->itemCount(), 2);
+    QCOMPARE(crumbs.childAt(dropdown->geometry().center()), dropdown.data());
+    QSignalSpy route(&crumbs, &AntBreadcrumb::itemClicked);
+    QSignalSpy choice(&crumbs, &AntBreadcrumb::itemMenuTriggered);
+    QTest::mouseClick(&crumbs, Qt::LeftButton, Qt::NoModifier, QPoint(7, 10));
+    QCOMPARE(route.count(), 1);
+    QTest::keyClick(&crumbs, Qt::Key_Right);
+    QTest::keyClick(&crumbs, Qt::Key_Down);
+    QVERIFY(dropdown->isOpen());
+    QTest::keyClick(&crumbs, Qt::Key_Down);
+    QTest::keyClick(&crumbs, Qt::Key_Return);
+    QCOMPARE(choice.count(), 1);
+    QCOMPARE(choice.first().at(1).toString(), QStringLiteral("themes"));
+    QVERIFY(!dropdown->isOpen());
+    QTest::mouseClick(dropdown, Qt::LeftButton);
+    QVERIFY(dropdown->isOpen());
+    antTheme->setThemeMode(theme.alternateMode());
+    QVERIFY(dropdown->isVisible());
+    connect(&crumbs, &AntBreadcrumb::itemMenuTriggered, &crumbs, [&crumbs]() {
+        crumbs.clearItems();
+    });
+    QTest::mouseClick(dropdown->menu(), Qt::LeftButton, Qt::NoModifier, QPoint(24, 20));
+    QCOMPARE(crumbs.count(), 0);
+    QTRY_VERIFY(!dropdown);
+}
+
+void TestAntNavigation::inlineMenuWithNamedIcons()
+{
+    AntMenu menu;
+    menu.resize(200, 300);
+    menu.setMode(Ant::MenuMode::Inline);
+    menu.setBordered(false);
+    menu.setExpandIconVisible(false);
+    AntMenuItem design{QStringLiteral("design"), QStringLiteral("Design")};
+    design.iconName = QStringLiteral("FolderOutlined");
+    design.subMenu = true;
+    AntMenuItem values{QStringLiteral("values"), QStringLiteral("Design Values")};
+    values.parentKey = design.key;
+    AntMenuItem themes{QStringLiteral("themes"), QStringLiteral("Themes")};
+    themes.parentKey = design.key;
+    menu.setItems({design, values, themes});
+    menu.setOpenKeys({design.key});
+    menu.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&menu));
+    QTest::mouseClick(&menu, Qt::LeftButton, Qt::NoModifier, QPoint(55, 116));
+    QCOMPARE(menu.selectedKey(), themes.key);
+    QTest::keyClick(&menu, Qt::Key_Left);
+    QTest::keyClick(&menu, Qt::Key_Left);
+    QVERIFY(menu.openKeys().isEmpty());
+    QTest::keyClick(&menu, Qt::Key_Right);
+    QCOMPARE(menu.openKeys(), QStringList{design.key});
+    QTest::keyClick(&menu, Qt::Key_Down);
+    QTest::keyClick(&menu, Qt::Key_Return);
+    QCOMPARE(menu.selectedKey(), values.key);
+    QTest::mouseClick(&menu, Qt::LeftButton, Qt::NoModifier, QPoint(16, 24));
+    QVERIFY(menu.openKeys().isEmpty());
+}
+
+void TestAntNavigation::darkMenuScopedColors()
+{
+    ThemeModeRestorerForNavigationTest restore;
+    antTheme->setThemeMode(Ant::ThemeMode::Dark);
+    AntWidget host;
+    host.resize(200, 160);
+    const QColor surface(5, 5, 5);
+    host.setBackgroundBrush(surface);
+    AntMenu menu(&host);
+    menu.resize(host.size());
+    menu.setMenuTheme(Ant::MenuTheme::Dark);
+    menu.setMode(Ant::MenuMode::Inline);
+    menu.addItem("themes", "Themes");
+    menu.addItem("values", "Design Values");
+    menu.setSelectedKey("themes");
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    const auto sample = [&host](int y) {
+        QImage image(host.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        host.render(&image);
+        return image.pixelColor(165, y);
+    };
+    const auto& token = antTheme->tokens();
+    QCOMPARE(sample(140), token.colorBgMenuDark);
+    QCOMPARE(sample(24), token.colorPrimary);
+
+    AntMenu::DarkItemColors colors;
+    colors.background = Qt::transparent;
+    colors.text = QColor(255, 255, 255, 173);
+    colors.hoverBackground = QColor(255, 255, 255, 20);
+    colors.selectedBackground = QColor(22, 119, 255, 71);
+    menu.setDarkItemColors(colors);
+    QCOMPARE(sample(140), surface);
+    QCOMPARE(sample(24), QColor(10, 37, 75));
+    QTest::keyClick(&menu, Qt::Key_Down);
+    QCOMPARE(sample(68), QColor(25, 25, 25));
+    menu.setMenuTheme(Ant::MenuTheme::Light);
+    QCOMPARE(sample(140), token.colorBgContainer);
+    QCOMPARE(sample(24), token.colorPrimaryBg);
+    menu.setMenuTheme(Ant::MenuTheme::Dark);
+    menu.setDarkItemColors({});
+    QCOMPARE(sample(140), token.colorBgMenuDark);
+    QCOMPARE(sample(24), token.colorPrimary);
 }
 
 void TestAntNavigation::breadcrumbCachesLayoutAndScopesHover()

@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #include "core/AntTheme.h"
 #include "styles/AntStatisticStyle.h"
@@ -218,6 +219,16 @@ void AntStatistic::setValueWidget(QWidget* widget)
 
 QString AntStatistic::formattedValue() const { return m_formattedValue; }
 
+void AntStatistic::setFormatter(Formatter formatter)
+{
+    m_formatter = std::move(formatter);
+    if (refreshFormattedValue())
+    {
+        updateGeometry();
+        update();
+    }
+}
+
 bool AntStatistic::isCountdownMode() const { return m_timerType == TimerType::Countdown; }
 
 void AntStatistic::setCountdownMode(bool countdown)
@@ -371,9 +382,9 @@ QSize AntStatistic::sizeHint() const
     int height = m.padding;
     if (!m_title.isEmpty())
     {
-        height += titleFm.height() + m.spacing;
+        height += qRound(m.titleFontSize * token.lineHeight) + m.spacing;
     }
-    height += valueFm.height();
+    height += qRound(m.valueFontSize * token.lineHeight);
     height += m.padding;
 
     return QSize(qMax(120, width), height);
@@ -381,7 +392,7 @@ QSize AntStatistic::sizeHint() const
 
 QSize AntStatistic::minimumSizeHint() const
 {
-    return QSize(80, 56);
+    return QSize(80, sizeHint().height());
 }
 
 void AntStatistic::paintEvent(QPaintEvent* event)
@@ -398,7 +409,11 @@ void AntStatistic::resizeEvent(QResizeEvent* event)
 AntStatistic::Metrics AntStatistic::metrics() const
 {
     Metrics m;
+    const auto& token = antTheme->tokens();
     m.padding = 0;
+    m.titleFontSize = token.fontSize;
+    m.valueFontSize = token.fontSize + 10;
+    m.spacing = token.paddingXXS;
     m.prefixFontSize = m.valueFontSize;
     m.suffixFontSize = m.valueFontSize;
     return m;
@@ -407,32 +422,16 @@ AntStatistic::Metrics AntStatistic::metrics() const
 QRect AntStatistic::titleRect() const
 {
     const Metrics m = metrics();
-    const auto& token = antTheme->tokens();
-
-    QFont titleFont = font();
-    titleFont.setPixelSize(m.titleFontSize);
-    QFontMetrics titleFm(titleFont);
-
-    return QRect(m.padding, m.padding, width() - m.padding * 2, titleFm.height());
+    return QRect(m.padding, m.padding, width() - m.padding * 2,
+                 qRound(m.titleFontSize * antTheme->tokens().lineHeight));
 }
 
 QRect AntStatistic::valueRect() const
 {
     const Metrics m = metrics();
-    int top = m.padding;
-
-    if (!m_title.isEmpty())
-    {
-        QFont titleFont = font();
-        titleFont.setPixelSize(m.titleFontSize);
-        top += QFontMetrics(titleFont).height() + m.spacing;
-    }
-
-    QFont valueFont = font();
-    valueFont.setPixelSize(m.valueFontSize);
-    const int valueHeight = QFontMetrics(valueFont).height();
-
-    return QRect(m.padding, top, width() - m.padding * 2, valueHeight);
+    const int top = m.padding + (m_title.isEmpty() ? 0 : titleRect().height() + m.spacing);
+    return QRect(m.padding, top, width() - m.padding * 2,
+                 qRound(m.valueFontSize * antTheme->tokens().lineHeight));
 }
 
 QString AntStatistic::formatValueForCurrentState() const
@@ -481,7 +480,9 @@ QString AntStatistic::formatValueForCurrentState() const
 
 bool AntStatistic::refreshFormattedValue()
 {
-    const QString nextValue = formatValueForCurrentState();
+    QString nextValue = formatValueForCurrentState();
+    if (m_formatter && m_timerType == TimerType::Plain)
+        nextValue = m_formatter(nextValue);
     if (m_formattedValue == nextValue)
     {
         return false;

@@ -384,6 +384,20 @@ QString normalizedIconBaseName(const QString& iconName, Ant::IconTheme* parsedTh
         }
     }
 
+    // Accept the same lower-case and kebab-case names used by icon triggers.
+    // Keep case-sensitive official names and unknown custom names intact.
+    if (!normalized.isEmpty() && normalized.front().isLower())
+    {
+        QString pascal;
+        for (auto part : normalized.split(QLatin1Char('-'), Qt::SkipEmptyParts))
+        {
+            part[0] = part.at(0).toUpper();
+            pascal += part;
+        }
+        if (QFile::exists(QStringLiteral(":/qt-ant-design/icons/antd/") + pascal +
+                          themeSuffix(parsedTheme ? *parsedTheme : Ant::IconTheme::Outlined) + QStringLiteral(".svg")))
+            return pascal;
+    }
     return normalized;
 }
 

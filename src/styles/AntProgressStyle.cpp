@@ -5,6 +5,7 @@
 #include <QStyleOption>
 
 #include "styles/AntIconPainter.h"
+#include "styles/AntIconSvgRenderer.h"
 #include "styles/AntPalette.h"
 #include "widgets/AntProgress.h"
 
@@ -12,6 +13,10 @@ namespace
 {
 void drawStatusIcon(QPainter* painter, const QRectF& rect, Ant::ProgressStatus status, const QColor& color)
 {
+    const auto name = status == Ant::ProgressStatus::Exception ? QStringLiteral("CloseCircleFilled")
+                                                              : QStringLiteral("CheckCircleFilled");
+    if (AntIconSvgRenderer::drawIcon(*painter, name, rect, color))
+        return;
     const Ant::IconType iconType = status == Ant::ProgressStatus::Exception
         ? Ant::IconType::CloseCircle
         : Ant::IconType::CheckCircle;
@@ -97,15 +102,11 @@ void AntProgressStyle::drawProgress(const QStyleOption* option, QPainter* painte
 
         if (layout.status == Ant::ProgressStatus::Active && layout.percent > 0 && layout.percent < 100)
         {
-            QLinearGradient shine(layout.lineFilledRect.left() + progress->m_activeOffset - 90,
-                                  0,
-                                  layout.lineFilledRect.left() + progress->m_activeOffset,
-                                  0);
-            shine.setColorAt(0.0, AntPalette::alpha(Qt::white, 0.0f));
-            shine.setColorAt(0.5, AntPalette::alpha(Qt::white, 110.0f / 255.0f));
-            shine.setColorAt(1.0, AntPalette::alpha(Qt::white, 0.0f));
-            AntStyleBase::drawCrispRoundedRect(painter, layout.lineFilledRect.toRect(),
-                Qt::NoPen, shine, radius, radius);
+            const qreal t = progress->m_activeOffset / 60.0;
+            QRectF shine = layout.lineFilledRect;
+            shine.setWidth(shine.width() * (1.0 - (1.0 - t) * (1.0 - t)));
+            AntStyleBase::drawCrispRoundedRect(painter, shine.toRect(),
+                Qt::NoPen, AntPalette::alpha(Qt::white, 0.3 * (1.0 - t)), radius, radius);
         }
 
         if (layout.showInfo)
@@ -116,7 +117,7 @@ void AntProgressStyle::drawProgress(const QStyleOption* option, QPainter* painte
             }
             else
             {
-                const QFont f = AntStyleBase::withPixelSize(painter->font(), token.fontSizeSM, QFont::Normal);
+                const QFont f = AntStyleBase::withPixelSize(painter->font(), token.fontSize, QFont::Normal);
                 painter->setFont(f);
                 painter->setPen(layout.infoColor);
                 painter->drawText(layout.lineInfoRect, Qt::AlignCenter, layout.infoText);
@@ -138,7 +139,7 @@ void AntProgressStyle::drawProgress(const QStyleOption* option, QPainter* painte
             }
             else
             {
-                const QFont f = AntStyleBase::withPixelSize(painter->font(), layout.circleInfoFontSize, QFont::DemiBold);
+                const QFont f = AntStyleBase::withPixelSize(painter->font(), layout.circleInfoFontSize, QFont::Normal);
                 painter->setFont(f);
                 painter->setPen(token.colorText);
                 painter->drawText(option->rect, Qt::AlignCenter, layout.infoText);

@@ -2,6 +2,7 @@
 
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QResizeEvent>
 #include <QtMath>
 
@@ -74,17 +75,40 @@ void AntAvatar::setImagePath(const QString& imagePath)
     Q_EMIT imagePathChanged(m_imagePath);
 }
 
-QColor AntAvatar::backgroundColor() const { return m_backgroundColor; }
+QColor AntAvatar::backgroundColor() const
+{
+    return m_backgroundBrush.style() == Qt::SolidPattern ? m_backgroundBrush.color() : QColor();
+}
 
 void AntAvatar::setBackgroundColor(const QColor& color)
 {
-    if (m_backgroundColor == color)
-    {
+    setBackgroundBrush(color.isValid() ? QBrush(color) : QBrush());
+}
+
+QBrush AntAvatar::backgroundBrush() const { return m_backgroundBrush; }
+
+void AntAvatar::setBackgroundBrush(const QBrush& brush)
+{
+    if (m_backgroundBrush == brush)
         return;
-    }
-    m_backgroundColor = color;
+    const QColor oldColor = backgroundColor();
+    m_backgroundBrush = brush;
     requestAvatarUpdate(QStringLiteral("background"));
-    Q_EMIT backgroundColorChanged(m_backgroundColor);
+    QPointer<AntAvatar> guard(this);
+    Q_EMIT backgroundBrushChanged(m_backgroundBrush);
+    if (guard && oldColor != backgroundColor())
+        Q_EMIT backgroundColorChanged(backgroundColor());
+}
+
+QColor AntAvatar::textColor() const { return m_textColor; }
+
+void AntAvatar::setTextColor(const QColor& color)
+{
+    if (m_textColor == color)
+        return;
+    m_textColor = color;
+    requestAvatarUpdate(QStringLiteral("textColor"));
+    Q_EMIT textColorChanged(m_textColor);
 }
 
 int AntAvatar::gap() const { return m_gap; }
@@ -184,12 +208,7 @@ int AntAvatar::avatarExtent() const
 
 int AntAvatar::textFontSize() const
 {
-    const auto& token = antTheme->tokens();
-    if (m_size == Ant::Size::Small)
-    {
-        return token.fontSizeSM;
-    }
-    return token.fontSize;
+    return antTheme->tokens().fontSize;
 }
 
 int AntAvatar::iconFontSize() const
@@ -277,7 +296,20 @@ QPixmap AntAvatar::cachedImagePixmap(qreal devicePixelRatio, const QSizeF& targe
     painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
     const QRectF targetRect(QPointF(0, 0), QSizeF(logicalSize));
     painter.setClipPath(clipPath(targetRect));
-    painter.drawPixmap(targetRect, m_pixmap, imageSourceRect(m_pixmap, targetRect.size()));
+    const QRectF source = imageSourceRect(m_pixmap, targetRect.size());
+    if (source.width() > 2 * cache.pixmap.width())
+    {
+        // QPainter's bilinear filter aliases high-resolution portraits and
+        // thin logo strokes. Downsample the visible crop once per cache key.
+        const QPixmap crop = m_pixmap.copy(source.toAlignedRect());
+        const QPixmap scaled = crop.scaled(cache.pixmap.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        painter.drawPixmap(targetRect, scaled, scaled.rect());
+    }
+    else
+    {
+        painter.drawPixmap(targetRect, m_pixmap, source);
+    }
+    painter.end();
 
     m_imagePixmapCache = cache;
     syncAvatarPerfCounters();
@@ -312,6 +344,13 @@ AntAvatarGroup::AntAvatarGroup(QWidget* parent)
     : QWidget(parent)
 {
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    connect(antTheme, &AntTheme::themeChanged, this, &AntAvatarGroup::relayout);
+}
+
+AntAvatarGroup::~AntAvatarGroup()
+{
+    for (auto* avatar : m_avatars)
+        disconnect(avatar, nullptr, this, nullptr);
 }
 
 int AntAvatarGroup::maxCount() const { return m_maxCount; }
@@ -347,6 +386,11 @@ void AntAvatarGroup::addAvatar(AntAvatar* avatar)
     avatar->setParent(this);
     avatar->setAvatarSize(m_size);
     m_avatars.append(avatar);
+    connect(avatar, &QObject::destroyed, this, [this, avatar]() {
+        m_avatars.removeOne(avatar);
+        relayout();
+    });
+    connect(avatar, &AntAvatar::customSizeChanged, this, &AntAvatarGroup::relayout);
     relayout();
 }
 
@@ -354,7 +398,10 @@ void AntAvatarGroup::removeAvatar(AntAvatar* avatar)
 {
     if (m_avatars.removeOne(avatar))
     {
+        disconnect(avatar, nullptr, this, nullptr);
         avatar->setParent(nullptr);
+        avatar->setMinimumSize(0, 0);
+        avatar->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
         relayout();
     }
 }
@@ -369,7 +416,7 @@ QSize AntAvatarGroup::sizeHint() const
     const int visible = (m_maxCount > 0 && m_avatars.size() > m_maxCount)
                             ? m_maxCount + 1 // +1 for overflow
                             : m_avatars.size();
-    const int overlap = sz * 2 / 5;
+    const int overlap = qMin(sz / 2, antTheme->tokens().marginXS);
     const int totalW = sz + (visible - 1) * (sz - overlap);
     return QSize(totalW, sz);
 }
@@ -393,17 +440,8 @@ void AntAvatarGroup::resizeEvent(QResizeEvent* event)
 void AntAvatarGroup::relayout()
 {
     const int total = m_avatars.size();
-    if (total == 0)
-    {
-        if (m_overflowAvatar)
-        {
-            m_overflowAvatar->hide();
-        }
-        return;
-    }
-
-    const int sz = m_avatars.first()->sizeHint().width();
-    const int overlap = sz * 2 / 5;
+    const int sz = total ? m_avatars.first()->sizeHint().width() : 0;
+    const int overlap = qMin(sz / 2, antTheme->tokens().marginXS);
     const int step = sz - overlap;
 
     int visibleCount = total;
@@ -414,7 +452,6 @@ void AntAvatarGroup::relayout()
         showOverflow = true;
     }
 
-    // Hide overflow avatars
     for (int i = visibleCount; i < total; ++i)
         m_avatars[i]->hide();
 

@@ -108,7 +108,9 @@ void ExampleWindow::buildSidebar()
     search->setSearchMode(true);
     search->setAllowClear(true);
     QObject::connect(search, &AntInput::textChanged, this, [this](const QString& text) {
-        m_nav->setFilterText(text);
+        // Input.OTP shares the Input page with Search and Password.
+        m_nav->setFilterText(text.endsWith(QStringLiteral("OTP"), Qt::CaseInsensitive)
+                                 ? QStringLiteral("Input") : text);
     });
     sideLayout->addWidget(search);
     sideLayout->addSpacing(8);

@@ -15,7 +15,7 @@ Coverage dimensions:
 - `Qt version metric audit`: `TestAntQtVersionMetricAudit` exports and compares Qt default `QStyle` metrics, default draw fingerprints, palette roles, font metrics, complex-control geometry, and adapted Ant widget metrics. Qt default rows are audit-only root-cause evidence; adapted Ant rows are strict comparison rows, including representative success-standard controls such as Menu, Pagination, Tag, Badge, Table, and ToolTip.
 - `Windows High DPI scaling`: startup policy and logical render geometry at 1.0, 1.25, 1.5, 1.75 and 2.0 scale factors are covered by `TestAntHighDpiScaling`; `TestAntHighDpiScaling_InitializeDefault` verifies `AntDesign::initialize()` can preconfigure High DPI before `QApplication`; the full visual atlas is also smoke-rendered at 1.25 and 1.5 by `TestAntQtVersionVisualParity_Scale_1_25` and `TestAntQtVersionVisualParity_Scale_1_5`.
 - `No QSS/QStyleSheet guard`: `TestAntNoStyleSheetUsage` scans `src`, `examples`, `tests`, and `resources` and fails on `setStyleSheet()`, `QStyleSheet`, `styleSheet:` in UI files, or committed `.qss` files.
-- `Per-widget smoke tests`: with `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON`, CMake generates `106` `WidgetSmoke.<Type>` entries (including the `2026-08-29` additions `WidgetSmoke.AntBorderBeam` and `WidgetSmoke.AntListy`) plus the aggregate build target `TestAntWidgetSmoke_All`, so each public widget and alias can be compiled, constructed, and smoke-rendered independently.
+- `Per-widget smoke tests`: with `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON`, CMake generates `107` `WidgetSmoke.<Type>` entries (including `WidgetSmoke.AntInputOTP` and the `2026-08-29` additions `WidgetSmoke.AntBorderBeam` and `WidgetSmoke.AntListy`) plus the aggregate build target `TestAntWidgetSmoke_All`, so each public widget and alias can be compiled, constructed, and smoke-rendered independently.
 - `Borrowed QObject lifetime`: `TestAntStressLifecycle` covers destruction of external targets/anchors/viewports/content widgets before their observing helpers, target switching, and owner destruction while Dock drag filters are active. Nine key targets passed while linked to the MSVC AddressSanitizer-instrumented library. Sanitizer compilation applies to the library sources, not automatically to each test source; UBSan was not available in that Windows run, and the Windows runtime retains a documented interception blind spot.
 - `QR conformance`: `TestAntQRGenerator` uses decoder logic independent of the production encoder to verify format/version information, minimum-penalty mask selection, interleaving, Reed-Solomon syndromes, byte payloads, all 40 V1-V10 / L-M-Q-H exact maximum-capacity boundaries, and UTF-8 round-trip behavior. `TestAntDataDisplayB` covers widget-level success/failure/recovery reporting.
 - `Dock perspective budgets`: `TestAntDockPerspectiveLimits` covers the current format's 1 MiB state, depth, global node/Dock-ID, identifier, floating-snapshot and structural budgets, malformed/trailing streams, and atomic rejection without replacing saved state or changing the current layout. Legacy-signature snapshots may be imported and stored for identification or migration, but restoring them explicitly returns false, emits `unsupported-legacy-format`, and leaves the current layout unchanged.
@@ -24,7 +24,7 @@ Coverage dimensions:
 
 The guard `TestAntCoverageInventory::publicWidgetHeadersAreInBehaviorReliabilityTests()` fails if any public component is missing from component-specific behavior/API coverage. `publicWidgetHeadersAreInCoverageTests()` also fails if any public component is missing from lifecycle, meta-property, theme-lifecycle, or render-smoke coverage.
 
-The December macOS checks passed 161/161 on Qt 6, 55/55 system tests on Qt 5 and [280/280 cross-version comparisons](visual-audit.md#qt-5-and-qt-6).
+The 2026-12-21 macOS checks passed 163/163 on Qt 6 (including 107 widget smoke entries), 56/56 system tests on Qt 5 and 19/19 targeted ASan+UBSan runs. The earlier 2026-12-18 checks also passed [280/280 cross-version comparisons](visual-audit.md#qt-5-and-qt-6).
 
 Historical validation commands and results:
 
@@ -67,12 +67,12 @@ Validation results: on `2026-05-30`, `37 / 37` CTest targets passed and `qt-ant-
 | `AntEmpty` | `TestAntChildOwnership`, `TestAntDataDisplayA` | Yes | Yes | Yes | Yes |
 | `AntFlex` | `TestAntChildOwnership`, `TestAntLayout` | Yes | Yes | Yes | Yes |
 | `AntFloatButton` | `TestAntFloatButton` | Yes | Yes | Yes | Yes |
-| `AntFileDialog` | `TestAntQtExtensions` | Yes | Yes | Yes | Yes |
+| `AntFileDialog` | `TestAntQtExtensions`, `TestAntWebsite` | Yes | Yes | Yes | Yes |
 | `AntForm` | `TestAntChildOwnership`, `TestAntQtExtensions` | Yes | Yes | Yes | Yes |
 | `AntGrid` | `TestAntChildOwnership`, `TestAntLayout` | Yes | Yes | Yes | Yes |
 | `AntIcon` | `TestAntIcon` | Yes | Yes | Yes | Yes |
 | `AntImage` | `TestAntDataDisplayA` | Yes | Yes | Yes | Yes |
-| `AntInput` | `TestAntAliases`, `TestAntChildOwnership`, `TestAntInput`, `TestAntStressLifecycle` | Yes | Yes | Yes | Yes |
+| `AntInput` | `TestAntAliases`, `TestAntChildOwnership`, `TestAntInput`, `TestAntStressLifecycle`, `TestAntWebsite` | Yes | Yes | Yes | Yes |
 | `AntInputDialog` | `TestAntQtExtensions` | Yes | Yes | Yes | Yes |
 | `AntInputNumber` | `TestAntAliases`, `TestAntDataEntryA`, `TestAntInteractions`, `TestAntStressLifecycle`, `TestAntVisualRegression` | Yes | Yes | Yes | Yes |
 | `AntLayout` | `TestAntChildOwnership`, `TestAntLayout`, `TestAntVisualRegression` | Yes | Yes | Yes | Yes |
@@ -112,7 +112,7 @@ Validation results: on `2026-05-30`, `37 / 37` CTest targets passed and `qt-ant-
 | `AntStatusBar` | `TestAntQtExtensions` | Yes | Yes | Yes | Yes |
 | `AntSteps` | `TestAntNavigation`, `TestAntVisualRegression` | Yes | Yes | Yes | Yes |
 | `AntSwitch` | `TestAntStressLifecycle`, `TestAntSwitch`, `TestAntVisualRegression` | Yes | Yes | Yes | Yes |
-| `AntTable` | `TestAntAccessibility`, `TestAntAdvancedInteractions`, `TestAntAliases`, `TestAntDataDisplayB`, `TestAntVisualRegression` | Yes | Yes | Yes | Yes |
+| `AntTable` | `TestAntAccessibility`, `TestAntAdvancedInteractions`, `TestAntAliases`, `TestAntDataDisplayB`, `TestAntVisualRegression`, `TestAntWebsite` | Yes | Yes | Yes | Yes |
 | `AntTabs` | `TestAntAdvancedInteractions`, `TestAntAliases`, `TestAntChildOwnership`, `TestAntNavigation`, `TestAntStressLifecycle`, `TestAntVisualRegression` | Yes | Yes | Yes | Yes |
 | `AntTag` | `TestAntTag`, `TestAntVisualRegression` | Yes | Yes | Yes | Yes |
 | `AntTimeline` | `TestAntDataDisplayB` | Yes | Yes | Yes | Yes |

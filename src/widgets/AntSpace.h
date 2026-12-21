@@ -10,7 +10,7 @@
 
 class QHBoxLayout;
 class QVBoxLayout;
-class QBoxLayout;
+class QLayout;
 
 class QT_ANT_DESIGN_EXPORT AntSpace : public QWidget
 {
@@ -70,7 +70,7 @@ protected:
 private:
     int spacingValue() const;
     Qt::Alignment childAlignment() const;
-    QBoxLayout* createLayoutForOrientation();
+    QLayout* createLayoutForOrientation();
     void clearSeparatorCopies();
     QWidget* createSeparatorCopy();
     void appendWidgetToLayout(QWidget* widget, int itemIndex);
@@ -87,7 +87,7 @@ private:
     QVector<QPointer<QWidget>> m_items;
     QPointer<QWidget> m_separator;
     QVector<QPointer<QWidget>> m_separatorCopies;
-    QBoxLayout* m_layout = nullptr;
+    QLayout* m_layout = nullptr;
     mutable QSize m_cachedSizeHint;
     mutable QSize m_cachedMinimumSizeHint;
     mutable bool m_sizeHintDirty = true;

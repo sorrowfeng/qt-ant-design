@@ -20,6 +20,7 @@ AntAnchor::AntAnchor(QWidget* parent)
     m_layout = new QVBoxLayout(this);
     m_layout->setContentsMargins(0, 0, 0, 0);
     m_layout->setSpacing(0);
+    m_layout->setAlignment(Qt::AlignTop);
 
     m_indicatorAnimation = new QVariantAnimation(this);
     m_indicatorAnimation->setDuration(180);
@@ -122,7 +123,7 @@ void AntAnchor::appendLink(const AntAnchorItem& item)
     auto* label = new QLabel(item.title, this);
     label->setEnabled(!item.disabled);
     label->setCursor(item.disabled ? Qt::ForbiddenCursor : Qt::PointingHandCursor);
-    label->setContentsMargins(16, 4, 8, 4);
+    label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     label->setProperty("anchorIndex", m_links.size() - 1);
     label->installEventFilter(this);
     m_linkLabels.append(label);
@@ -141,6 +142,9 @@ bool AntAnchor::eventFilter(QObject* watched, QEvent* event)
             refreshActiveIndicatorGeometry();
         }
     }
+
+    if (label && (event->type() == QEvent::Enter || event->type() == QEvent::Leave))
+        applyLabelVisualState();
 
     if (label && label->isEnabled() && event->type() == QEvent::MouseButtonPress &&
         static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
@@ -276,9 +280,14 @@ void AntAnchor::applyLabelVisualState()
             changed = true;
         }
 
+        const int rowHeight = qRound(token.fontSize * token.lineHeight) + 2 * token.paddingXXS;
+        if (label->minimumHeight() != rowHeight || label->maximumHeight() != rowHeight)
+            label->setFixedHeight(rowHeight);
+        label->setContentsMargins(token.lineWidth * 2 + token.padding, token.paddingXXS, 0, token.paddingXXS);
         QPalette palette = label->palette();
         const QColor targetColor = m_links.at(i).disabled ? token.colorTextDisabled
-                                  : (i == m_activeIndex) ? token.colorPrimary : token.colorText;
+                                  : (i == m_activeIndex) ? token.colorPrimary
+                                  : label->underMouse() ? token.colorPrimaryHover : token.colorText;
         if (palette.color(QPalette::WindowText) != targetColor)
         {
             palette.setColor(QPalette::WindowText, targetColor);
@@ -313,7 +322,9 @@ void AntAnchor::ensureLinkRectCache() const
     for (int i = 0; i < m_layout->count(); ++i)
     {
         auto* label = qobject_cast<QLabel*>(m_layout->itemAt(i)->widget());
-        m_linkIndicatorRects.append(label ? QRectF(label->x(), label->y(), 2, label->height()) : QRectF());
+        const int padding = antTheme->tokens().paddingXXS;
+        m_linkIndicatorRects.append(label ? QRectF(label->x(), label->y() + padding, 2, label->height() - 2 * padding)
+                                          : QRectF());
     }
     m_linkRectCacheValid = true;
     ++m_linkRectCacheMissCount;

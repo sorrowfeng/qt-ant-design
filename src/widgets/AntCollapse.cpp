@@ -2,6 +2,8 @@
 
 #include <QEvent>
 #include <QMouseEvent>
+#include <QKeyEvent>
+#include <QPainterPath>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QVBoxLayout>
@@ -23,6 +25,7 @@ AntCollapsePanel::AntCollapsePanel(const QString& title, QWidget* parent)
     : QWidget(parent), m_title(title)
 {
     setMouseTracking(true);
+    setFocusPolicy(Qt::TabFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     m_layout = new QVBoxLayout(this);
@@ -106,7 +109,7 @@ QSize AntCollapsePanel::sizeHint() const
                        ? m_content->sizeHint().height()
                        : m_contentHeight;
     if (contentH > 0)
-        contentH += kCollapseContentPadding * 2;
+        contentH += kCollapseContentPadding * 2 + 1;
     m_cachedSizeHint = QSize(300, kCollapseHeaderHeight + contentH);
     m_sizeHintDirty = false;
     ++m_sizeHintBuildCount;
@@ -121,7 +124,7 @@ void AntCollapsePanel::applyExpanded(bool expanded, bool animate)
     const QRect oldContentRect = contentPaintRect(m_contentHeight);
     m_expanded = expanded;
     const QMargins targetMargins(16,
-                                 kCollapseHeaderHeight + (expanded ? kCollapseContentPadding : 0),
+                                 kCollapseHeaderHeight + (expanded ? kCollapseContentPadding + 1 : 0),
                                  16,
                                  expanded ? kCollapseContentPadding : 0);
     if (m_layout->contentsMargins() != targetMargins)
@@ -182,15 +185,23 @@ void AntCollapsePanel::paintEvent(QPaintEvent*)
 
     const QRectF headerR = QRectF(0, 0, width(), kCollapseHeaderHeight);
 
-    // Header background
-    p.fillRect(headerR, m_hovered ? token.colorFillTertiary : token.colorFillQuaternary);
+    if (const auto* collapse = qobject_cast<const AntCollapse*>(parentWidget()))
+    {
+        const int inset = collapse->bordered() ? 1 : 0;
+        const int radius = token.borderRadiusLG - inset;
+        QPainterPath clip;
+        clip.addRoundedRect(collapse->rect().translated(-pos()).adjusted(inset, inset, -inset, -inset), radius, radius);
+        p.setClipPath(clip);
+    }
+    if (m_hovered && isEnabled())
+        p.fillRect(headerR, token.colorFillTertiary);
+    if (hasFocus())
+    {
+        p.setPen(QPen(token.colorPrimaryBorder, token.lineWidth));
+        p.drawRoundedRect(headerR.adjusted(2, 2, -2, -2), token.borderRadius, token.borderRadius);
+    }
 
-    // Bottom border
-    p.setPen(QPen(token.colorBorder, token.lineWidth));
-    p.drawLine(QPointF(0, headerR.bottom()), QPointF(width(), headerR.bottom()));
-
-    // Expand arrow
-    const QRectF arrowRect(kCollapseIconX - 7, headerR.center().y() - 7, 14, 14);
+    const QRectF arrowRect(kCollapseIconX - 6, headerR.center().y() - 6, 12, 12);
     AntIconPainter::drawIcon(p,
                              m_expanded ? Ant::IconType::Down : Ant::IconType::Right,
                              arrowRect,
@@ -201,15 +212,14 @@ void AntCollapsePanel::paintEvent(QPaintEvent*)
     f.setPixelSize(token.fontSize);
     p.setFont(f);
     p.setPen(isEnabled() ? token.colorText : token.colorTextDisabled);
-    p.drawText(QRectF(40, 0, width() - 56, kCollapseHeaderHeight), Qt::AlignLeft | Qt::AlignVCenter, m_title);
+    p.drawText(QRectF(36, 0, width() - 52, kCollapseHeaderHeight), Qt::AlignLeft | Qt::AlignVCenter, m_title);
 
     // Content area background
     if (m_contentHeight > 0 && m_content)
     {
-        const QRectF contentR(0, kCollapseHeaderHeight, width(), m_contentHeight + kCollapseContentPadding * 2);
-        p.fillRect(contentR, token.colorBgContainer);
-        p.setPen(QPen(token.colorBorder, token.lineWidth));
-        p.drawLine(QPointF(0, height() - 1), QPointF(width(), height() - 1));
+        p.fillRect(0, kCollapseHeaderHeight, width(), 1, token.colorBorder);
+        p.fillRect(0, kCollapseHeaderHeight + 1, width(), m_contentHeight + kCollapseContentPadding * 2,
+                   token.colorBgContainer);
     }
 }
 
@@ -218,6 +228,19 @@ void AntCollapsePanel::mousePressEvent(QMouseEvent* e)
     if (e->button() == Qt::LeftButton && e->pos().y() < kCollapseHeaderHeight && isEnabled())
         applyExpanded(!m_expanded, true);
     QWidget::mousePressEvent(e);
+}
+
+void AntCollapsePanel::keyPressEvent(QKeyEvent* event)
+{
+    if (isEnabled() && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter ||
+                        event->key() == Qt::Key_Space))
+    {
+        event->accept();
+        if (!event->isAutoRepeat())
+            applyExpanded(!m_expanded, true);
+        return;
+    }
+    QWidget::keyPressEvent(event);
 }
 
 void AntCollapsePanel::enterEvent(AntEnterEvent*)
@@ -254,7 +277,7 @@ QRect AntCollapsePanel::contentPaintRect(int contentHeight) const
 {
     if (contentHeight <= 0 && !m_content)
         return QRect();
-    const int h = qMax(0, contentHeight) + (contentHeight > 0 ? kCollapseContentPadding * 2 : 0);
+    const int h = qMax(0, contentHeight) + (contentHeight > 0 ? kCollapseContentPadding * 2 + 1 : 0);
     return QRect(0, kCollapseHeaderHeight, width(), h).intersected(rect());
 }
 
@@ -314,7 +337,7 @@ AntCollapse::AntCollapse(QWidget* parent)
 {
     m_layout = new QVBoxLayout(this);
     m_layout->setContentsMargins(1, 1, 1, 1);
-    m_layout->setSpacing(0);
+    m_layout->setSpacing(1);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     setAttribute(Qt::WA_StyledBackground, false);
 
@@ -340,7 +363,10 @@ void AntCollapse::setBordered(bool bordered)
 {
     if (m_bordered == bordered) return;
     m_bordered = bordered;
+    const int inset = m_bordered ? 1 : 0;
+    m_layout->setContentsMargins(inset, inset, inset, inset);
     invalidateSizeHintCache();
+    updateGeometry();
     update();
     Q_EMIT borderedChanged(m_bordered);
 }
@@ -381,7 +407,7 @@ QSize AntCollapse::sizeHint() const
         return m_cachedSizeHint;
     }
 
-    int h = 0;
+    int h = qMax(0, int(m_panels.size()) - 1);
     for (auto* p : m_panels)
         h += p->sizeHint().height();
     m_cachedSizeHint = QSize(300, h + (m_bordered ? 2 : 0));
@@ -397,10 +423,12 @@ void AntCollapse::paintEvent(QPaintEvent*)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
 
-    const QRectF r = rect().adjusted(0.5, 0.5, -0.5, -0.5);
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     QPainterPath path;
     path.addRoundedRect(r, token.borderRadiusLG, token.borderRadiusLG);
     painter.fillPath(path, token.colorFillQuaternary);
+    for (int i = 1; i < m_panels.size(); ++i)
+        painter.fillRect(0, m_panels.at(i)->y() - 1, width(), 1, token.colorBorder);
 
     if (m_bordered)
     {

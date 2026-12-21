@@ -182,8 +182,8 @@ void AntTableStyle::drawTable(const QStyleOption* option, QPainter* painter, con
         painter->drawText(cell, align | Qt::AlignVCenter | Qt::TextSingleLine,
                           painter->fontMetrics().elidedText(value, Qt::ElideRight, cell.width()));
     };
-    const auto marker = [&](int y) {
-        return QRect((selW - 16) / 2, y + (m.rowHeight - 16) / 2, 16, 16);
+    const auto marker = [&](int y, int height) {
+        return QRect((selW - 16) / 2, y + (height - 16) / 2, 16, 16);
     };
     const QRect header(0, 0, w, m.headerHeight);
     painter->save();
@@ -194,7 +194,7 @@ void AntTableStyle::drawTable(const QStyleOption* option, QPainter* painter, con
     if (table->rowSelection() == Ant::TableSelectionMode::Checkbox)
     {
         const auto selection = table->pageSelection();
-        drawCheckbox(painter, marker(0), selection.state == Qt::Checked, selection.state == Qt::PartiallyChecked,
+        drawCheckbox(painter, marker(0, m.headerHeight), selection.state == Qt::Checked, selection.state == Qt::PartiallyChecked,
                      selection.enabled ? token.colorBorder : token.colorBorderDisabled,
                      token.colorPrimary, token.colorTextLightSolid);
     }
@@ -250,7 +250,8 @@ void AntTableStyle::drawTable(const QStyleOption* option, QPainter* painter, con
         }
         text(QRect(cell.x() + pad, 0, right - cell.x() - pad, m.headerHeight - line),
              col.title, alignFlag(col.align), token.colorText);
-        separator(cell.right() + 1, (m.headerHeight - sepH) / 2, sepH);
+        if (cell.right() < bodyRect.right())
+            separator(cell.right() + 1, (m.headerHeight - sepH) / 2, sepH);
         painter->restore();
     }
     painter->fillRect(QRect(0, m.headerHeight - line, w, line), token.colorBorderSecondary);
@@ -277,9 +278,9 @@ void AntTableStyle::drawTable(const QStyleOption* option, QPainter* painter, con
             const auto border = row.disabled ? token.colorBorderDisabled : token.colorBorder;
             const auto fill = row.disabled ? token.colorTextDisabled : token.colorPrimary;
             if (table->rowSelection() == Ant::TableSelectionMode::Checkbox)
-                drawCheckbox(painter, marker(y), row.selected, false, border, fill, token.colorTextLightSolid);
+                drawCheckbox(painter, marker(y, h), row.selected, false, border, fill, token.colorTextLightSolid);
             else
-                drawRadio(painter, marker(y), row.selected, border, fill, token.colorTextLightSolid);
+                drawRadio(painter, marker(y, h), row.selected, border, fill, token.colorTextLightSolid);
             if (table->isBordered())
                 separator(selW, y, h);
         }
@@ -305,7 +306,12 @@ void AntTableStyle::drawTable(const QStyleOption* option, QPainter* painter, con
             if (!row.selected && i != hoveredRow && table->sortOrder() != Ant::TableSortOrder::None
                 && (col.key.isEmpty() ? col.dataIndex : col.key) == table->currentSortColumn())
                 painter->fillRect(cell, token.colorFillQuaternary);
-            text(cell.adjusted(pad, 0, -pad, -line), row.data.value(col.dataIndex).toString(), alignFlag(col.align), fg);
+            if (!col.cellWidgetFactory)
+            {
+                if (col.strong)
+                    painter->setFont(headerFont);
+                text(cell.adjusted(pad, 0, -pad, -line), row.data.value(col.dataIndex).toString(), alignFlag(col.align), fg);
+            }
             if (table->isBordered())
                 separator(cell.right() + 1, y, h);
             if (i == focusRow && layout.index == table->currentColumnIndex())

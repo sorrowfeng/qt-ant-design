@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="20" viewBox="0 0 112 20" role="img" aria-label="Ask DeepWiki">
+  <title>Ask DeepWiki</title>
+  <rect width="112" height="20" rx="3" fill="#1668dc"/>
+  <path d="M3 0h22v20H3a3 3 0 0 1-3-3V3a3 3 0 0 1 3-3Z" fill="#454b54"/>
+  <path d="M12.5 6Q9.5 4 6 5v10q3.5-1 6.5 1 3-2 6.5-1V5q-3.5-1-6.5 1Zm0 0v10"
+        fill="none" stroke="white" stroke-width="1.3" stroke-linejoin="round"/>
+  <text x="68.5" y="14" text-anchor="middle" font-family="Verdana,Arial,sans-serif"
+        font-size="11" fill="white">Ask DeepWiki</text>
+</svg>

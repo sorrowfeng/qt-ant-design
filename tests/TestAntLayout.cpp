@@ -2,6 +2,8 @@
 #include <QCoreApplication>
 #include <QGridLayout>
 #include <QImage>
+#include <QListView>
+#include "widgets/AntListy.h"
 #include <QPainter>
 #include <QResizeEvent>
 #include <QSizePolicy>
@@ -49,6 +51,8 @@ private slots:
     void flex();
     void grid();
     void space();
+    void componentSpacing();
+    void listySurfaces();
     void layout();
     void sider();
     void masonry();
@@ -136,7 +140,7 @@ void TestAntLayout::flex()
 {
     auto* w = new AntFlex;
     QCOMPARE(w->vertical(), false);
-    QCOMPARE(w->gap(), 8);
+    QCOMPARE(w->gap(), 0);
     QCOMPARE(w->wrap(), false);
 
     QSignalSpy vertSpy(w, &AntFlex::verticalChanged);
@@ -159,6 +163,7 @@ void TestAntLayout::flex()
     w->addStretch();
 
     AntFlex cachedFlex;
+    cachedFlex.setGap(8);
     cachedFlex.setWrap(true);
     cachedFlex.resize(90, 90);
 
@@ -365,6 +370,87 @@ void TestAntLayout::space()
     QCOMPARE(w->property("antSpaceSeparatorCopyCount").toInt(), 0);
 }
 
+void TestAntLayout::componentSpacing()
+{
+    AntDivider divider(QStringLiteral("Divider"));
+    QCOMPARE(divider.sizeHint().height(), 57);
+    AntSpace space;
+    space.resize(180, 40);
+    for (int i = 0; i < 3; ++i)
+    {
+        auto* item = new QWidget;
+        item->setFixedSize(40, 20);
+        space.addItem(item);
+    }
+    space.layout()->setGeometry(space.rect());
+    QCOMPARE(space.itemAt(1)->x() - space.itemAt(0)->geometry().right() - 1, 8);
+    space.setWrap(true);
+    QCOMPARE(space.layout()->heightForWidth(88), 48);
+    space.layout()->setGeometry(QRect(0, 0, 88, 48));
+    QCOMPARE(space.itemAt(1)->pos(), QPoint(48, 0));
+    QCOMPARE(space.itemAt(2)->pos(), QPoint(0, 28));
+    space.setLayoutDirection(Qt::RightToLeft);
+    space.layout()->setGeometry(QRect(0, 0, 88, 48));
+    QCOMPARE(space.itemAt(2)->pos(), QPoint(48, 28));
+
+    space.itemAt(1)->hide();
+    QCOMPARE(space.layout()->heightForWidth(88), 20);
+
+    AntFlex row;
+    auto* left = new QWidget;
+    auto* right = new QWidget;
+    left->setFixedSize(40, 20);
+    right->setFixedSize(40, 20);
+    row.addWidget(left);
+    row.addStretch();
+    row.addWidget(right);
+    for (bool wrap : {false, true, false})
+    {
+        row.setWrap(wrap);
+        row.layout()->setGeometry(QRect(0, 0, 200, 20));
+        QCOMPARE(right->x(), 160);
+    }
+
+    AntMasonry masonry;
+    masonry.resize(320, 140);
+    for (int i = 0; i < 3; ++i)
+    {
+        auto* item = new QWidget;
+        item->setFixedHeight(20);
+        masonry.addWidget(item);
+        if (i == 2)
+            QCOMPARE(item->geometry().right(), 319);
+    }
+    auto children = masonry.findChildren<QWidget*>();
+    delete children.first();
+    QCOMPARE(children[1]->x(), 0);
+}
+
+void TestAntLayout::listySurfaces()
+{
+    ThemeModeRestorerForLayoutTest restore;
+    antTheme->setThemeMode(Ant::ThemeMode::Default);
+    AntListy list;
+    list.resize(320, 180);
+    list.addItem("Alpha");
+    list.addItem("Beta");
+    list.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&list));
+    auto* view = list.findChild<QListView*>();
+    QVERIFY(view);
+    QCOMPARE(view->sizeHintForRow(0), 47);
+    for (const auto mode : {Ant::ThemeMode::Default, Ant::ThemeMode::Dark})
+    {
+        antTheme->setThemeMode(mode);
+        const auto& t = antTheme->tokens();
+        QImage image(list.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(t.colorBgContainer);
+        list.render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+        QCOMPARE(image.pixelColor(240, 46), t.colorSplit);
+        QCOMPARE(image.pixelColor(240, 150), t.colorBgContainer);
+    }
+}
+
 void TestAntLayout::layout()
 {
     auto* w = new AntLayout;
@@ -490,7 +576,7 @@ void TestAntLayout::masonry()
     auto* w = new AntMasonry;
     w->resize(416, 300);
     QCOMPARE(w->columns(), 3);
-    QCOMPARE(w->spacing(), 8);
+    QCOMPARE(w->spacing(), 0);
 
     QSignalSpy colSpy(w, &AntMasonry::columnsChanged);
     w->setColumns(4);
@@ -608,9 +694,9 @@ void TestAntLayout::borderBeam()
     auto* w = new AntBorderBeam;
     QCOMPARE(w->color(), QColor());
     QCOMPARE(w->count(), 1);
-    QCOMPARE(w->duration(), 3000);
-    QCOMPARE(w->beamLength(), 48);
-    QCOMPARE(w->lineWidth(), 2);
+    QCOMPARE(w->duration(), 6000);
+    QCOMPARE(w->beamLength(), 100);
+    QCOMPARE(w->lineWidth(), 1);
     QCOMPARE(w->borderRadius(), -1);
     QCOMPARE(w->isRunning(), true);
     QCOMPARE(w->isActiveOnHover(), false);
@@ -661,7 +747,7 @@ void TestAntLayout::borderBeam()
     auto* content = new AntDivider;
     w->setContentWidget(content);
     QCOMPARE(w->contentWidget(), content);
-    QCOMPARE(w->sizeHint().width(), content->sizeHint().width() + 2 * (w->lineWidth() + 4));
+    QCOMPARE(w->sizeHint().width(), content->sizeHint().width() + 2 * w->lineWidth());
     w->setContentWidget(nullptr);
     QCOMPARE(w->contentWidget(), nullptr);
 

@@ -13,6 +13,7 @@
 
 #include "core/AntPopupMotion.h"
 #include "core/AntTheme.h"
+#include "styles/AntPopupShadow_p.h"
 #include "styles/AntToolTipStyle.h"
 
 namespace
@@ -49,7 +50,8 @@ bool isBottomPlacement(Ant::Placement placement)
 }
 
 AntToolTip::AntToolTip(QWidget* parent)
-    : QWidget(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
+    : QWidget(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint |
+                      Qt::WindowTransparentForInput)
 {
     installAntStyle<AntToolTipStyle>(this);
     setAttribute(Qt::WA_TranslucentBackground, true);
@@ -341,6 +343,8 @@ void AntToolTip::mousePressEvent(QMouseEvent* event)
 AntToolTip::Metrics AntToolTip::metrics() const
 {
     Metrics m;
+    if (m_target && isWindow())
+        m.shadow = AntPopupShadow::Margin;
     return m;
 }
 
@@ -517,7 +521,8 @@ QColor AntToolTip::textColor() const
 
 Ant::Placement AntToolTip::resolvedPlacement(const QRect& targetRect, const QRect& screenRect, const QSize& tipSize) const
 {
-    const int gap = metrics().gap - metrics().shadow;
+    // Flip only if the visible bubble and arrow would leave the screen.
+    const int gap = metrics().gap - 2 * metrics().shadow;
 
     switch (m_placement)
     {
@@ -597,8 +602,11 @@ void AntToolTip::updatePosition()
     const Ant::Placement placement = resolvedPlacement(targetRect, screenRect, tooltipSize);
     QPoint topLeft = tooltipTopLeft(targetRect, tooltipSize, placement);
 
-    topLeft.setX(qBound(screenRect.left() + 4, topLeft.x(), screenRect.right() - tooltipSize.width() - 4));
-    topLeft.setY(qBound(screenRect.top() + 4, topLeft.y(), screenRect.bottom() - tooltipSize.height() - 4));
+    const int inset = 4 - metrics().shadow;
+    topLeft.setX(qBound(screenRect.left() + inset, topLeft.x(),
+                        qMax(screenRect.left() + inset, screenRect.right() + 1 - tooltipSize.width() - inset)));
+    topLeft.setY(qBound(screenRect.top() + inset, topLeft.y(),
+                        qMax(screenRect.top() + inset, screenRect.bottom() + 1 - tooltipSize.height() - inset)));
 
     if (m_positionCacheValid &&
         m_lastTargetRect == targetRect &&
@@ -688,6 +696,7 @@ void AntToolTip::syncToolTipPerfCounters() const
 void AntToolTip::installTarget(QWidget* target)
 {
     m_target = target;
+    invalidateToolTipLayout();
     if (m_target)
     {
         m_target->installEventFilter(this);
@@ -726,6 +735,7 @@ void AntToolTip::uninstallTarget()
     QObject::disconnect(m_targetDestroyedConnection);
     m_targetDestroyedConnection = {};
     m_target = nullptr;
+    invalidateToolTipLayout();
     invalidateToolTipPosition();
     syncToolTipPerfCounters();
 }

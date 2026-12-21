@@ -26,7 +26,7 @@ class QT_ANT_DESIGN_EXPORT AntFloatButton : public QWidget
 
 public:
     static constexpr int VisualButtonSize = 40;
-    static constexpr int ShadowMargin = 20;
+    static constexpr int ShadowMargin = 32;
 
     explicit AntFloatButton(QWidget* parent = nullptr);
 

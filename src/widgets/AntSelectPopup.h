@@ -33,7 +33,7 @@ class AntSelectPopup : public QFrame
     };
 
 public:
-    static constexpr int ShadowMargin = 32;
+    static constexpr int ShadowMargin = AntPopupShadow::Margin;
 
     static int emptyPanelHeight()
     {
@@ -176,12 +176,7 @@ protected:
 
         const QRectF panel = QRectF(rect()).adjusted(ShadowMargin, m_topMargin,
                                                      -ShadowMargin, -m_bottomMargin);
-        const QRect shadowBounds = rect().adjusted(0, m_topMargin - ShadowMargin,
-                                                    0, ShadowMargin - m_bottomMargin);
-        AntPopupShadow::draw(painter, shadowBounds, ShadowMargin);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(token.colorBgElevated);
-        painter.drawRoundedRect(panel, token.borderRadiusLG, token.borderRadiusLG);
+        AntPopupShadow::drawSurface(painter, panel, rect());
         if (m_owner->visiblePopupOptionCount() == 0)
         {
             const int imageHeight = emptyImageHeight();

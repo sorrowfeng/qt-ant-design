@@ -1,5 +1,6 @@
 #include "AntProgress.h"
 
+#include <QFontMetrics>
 #include <QHideEvent>
 #include <QSizePolicy>
 #include <QShowEvent>
@@ -23,15 +24,11 @@ bool progressHasStatusIcon(Ant::ProgressStatus status, int percent)
 QColor progressInfoColor(Ant::ProgressStatus status, int percent)
 {
     const auto& token = antTheme->tokens();
-    if (status == Ant::ProgressStatus::Success || percent >= 100)
-    {
-        return token.colorSuccess;
-    }
     if (status == Ant::ProgressStatus::Exception)
     {
         return token.colorError;
     }
-    return token.colorTextSecondary;
+    return status == Ant::ProgressStatus::Success || percent >= 100 ? token.colorSuccess : token.colorText;
 }
 } // namespace
 
@@ -42,7 +39,7 @@ AntProgress::AntProgress(QWidget* parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_activeTimer = new QTimer(this);
     connect(m_activeTimer, &QTimer::timeout, this, [this]() {
-        m_activeOffset = (m_activeOffset + 6) % 120;
+        m_activeOffset = (m_activeOffset + 1) % 60;
         requestProgressUpdate(activeDirtyRect(), QStringLiteral("active"));
     });
 
@@ -191,15 +188,18 @@ int AntProgress::strokeWidth() const { return m_strokeWidth; }
 void AntProgress::setStrokeWidth(int width)
 {
     width = std::clamp(width, 2, 24);
-    if (m_strokeWidth == width)
+    const bool changed = m_strokeWidth != width;
+    if (!changed && m_explicitStrokeWidth)
     {
         return;
     }
+    m_explicitStrokeWidth = true;
     m_strokeWidth = width;
     invalidateProgressLayout();
     updateGeometry();
     requestProgressUpdate(rect(), QStringLiteral("strokeWidth"));
-    Q_EMIT strokeWidthChanged(m_strokeWidth);
+    if (changed)
+        Q_EMIT strokeWidthChanged(m_strokeWidth);
 }
 
 int AntProgress::gapDegree() const { return m_gapDegree; }
@@ -231,7 +231,7 @@ int AntProgress::circleSize() const { return m_circleSize; }
 
 void AntProgress::setCircleSize(int size)
 {
-    size = std::clamp(size, 48, 240);
+    size = std::clamp(size, 12, 240);
     if (m_circleSize == size)
     {
         return;
@@ -283,6 +283,11 @@ void AntProgress::changeEvent(QEvent* event)
         invalidateProgressLayout();
         update();
     }
+    else if (event->type() == QEvent::FontChange)
+    {
+        invalidateProgressLayout();
+        update();
+    }
     QWidget::changeEvent(event);
 }
 
@@ -293,21 +298,17 @@ QColor AntProgress::progressColor() const
     {
         return token.colorTextDisabled;
     }
-    if (m_status == Ant::ProgressStatus::Success || m_percent >= 100)
-    {
-        return token.colorSuccess;
-    }
     if (m_status == Ant::ProgressStatus::Exception)
     {
         return token.colorError;
     }
-    return token.colorPrimary;
+    return m_status == Ant::ProgressStatus::Success || m_percent >= 100 ? token.colorSuccess : token.colorPrimary;
 }
 
 QColor AntProgress::railColor() const
 {
     const auto& token = antTheme->tokens();
-    return isEnabled() ? token.colorFillQuaternary : token.colorBgContainerDisabled;
+    return isEnabled() ? token.colorFillSecondary : token.colorBgContainerDisabled;
 }
 
 QString AntProgress::infoText() const
@@ -368,16 +369,16 @@ const AntProgress::ProgressLayoutCache& AntProgress::progressLayout() const
 
     if (m_progressType == Ant::ProgressType::Line)
     {
-        cache.sizeHint = QSize(260, std::max(24, m_strokeWidth + 12));
-        cache.minimumSizeHint = QSize(96, std::max(20, m_strokeWidth + 8));
+        const int lineHeight = m_showInfo ? qMax(token.fontSize, m_strokeWidth) : m_strokeWidth;
+        cache.sizeHint = QSize(260, lineHeight);
+        cache.minimumSizeHint = QSize(96, lineHeight);
 
-        const int infoWidth = m_showInfo ? 48 : 0;
-        QRectF bar(0, (height() - m_strokeWidth) / 2.0, width() - infoWidth - 8, m_strokeWidth);
-        if (!m_showInfo)
-        {
-            bar.setWidth(width());
-        }
-        bar = bar.adjusted(1, 0, -1, 0);
+        QFont infoFont = font();
+        infoFont.setPixelSize(token.fontSize);
+        const int infoWidth = cache.hasStatusIcon ? token.fontSize
+            : QFontMetrics(infoFont).horizontalAdvance(cache.infoText);
+        const int reserve = m_showInfo ? infoWidth + token.marginXS : 0;
+        QRectF bar(0, (height() - m_strokeWidth) / 2.0, width() - reserve, m_strokeWidth);
         if (bar.width() < 0)
         {
             bar.setWidth(0);
@@ -389,7 +390,7 @@ const AntProgress::ProgressLayoutCache& AntProgress::progressLayout() const
         if (m_showInfo)
         {
             cache.lineInfoRect = QRectF(width() - infoWidth, 0, infoWidth, height());
-            const qreal mark = 12.0;
+            const qreal mark = token.fontSize;
             cache.lineStatusIconRect = QRectF(cache.lineInfoRect.center().x() - mark / 2.0,
                                               cache.lineInfoRect.center().y() - mark / 2.0,
                                               mark,
@@ -399,14 +400,13 @@ const AntProgress::ProgressLayoutCache& AntProgress::progressLayout() const
     else
     {
         cache.sizeHint = QSize(m_circleSize, m_circleSize);
-        cache.minimumSizeHint = QSize(48, 48);
+        cache.minimumSizeHint = QSize(std::min(48, m_circleSize), std::min(48, m_circleSize));
 
         cache.circleVisualSize = std::min(width(), height());
-        cache.circleLineWidth = std::max<qreal>(2.0, m_strokeWidth);
-        cache.circleArcRect = QRectF((width() - cache.circleVisualSize) / 2.0 + cache.circleLineWidth,
-                                     (height() - cache.circleVisualSize) / 2.0 + cache.circleLineWidth,
-                                     cache.circleVisualSize - cache.circleLineWidth * 2,
-                                     cache.circleVisualSize - cache.circleLineWidth * 2);
+        const qreal stroke = m_explicitStrokeWidth ? qreal(m_strokeWidth) : cache.circleVisualSize * 0.06;
+        cache.circleLineWidth = std::min<qreal>(stroke, cache.circleVisualSize / 2.0);
+        const qreal diameter = cache.circleVisualSize - cache.circleLineWidth;
+        cache.circleArcRect = QRectF((width() - diameter) / 2.0, (height() - diameter) / 2.0, diameter, diameter);
         cache.circleStartAngle = 90 * 16;
         cache.circleFullSpan = -360 * 16;
         if (m_progressType == Ant::ProgressType::Dashboard && m_gapDegree > 0)
@@ -424,7 +424,7 @@ const AntProgress::ProgressLayoutCache& AntProgress::progressLayout() const
             cache.circleFullSpan = (m_gapDegree - 360) * 16;
         }
         cache.circleProgressSpan = cache.circleFullSpan * m_percent / 100;
-        cache.circleInfoFontSize = std::max(12, static_cast<int>(cache.circleVisualSize / 7));
+        cache.circleInfoFontSize = qMax(token.fontSizeSM, qRound(cache.circleVisualSize * 0.2));
         const qreal mark = std::max<qreal>(18.0, cache.circleVisualSize / 3.6);
         const QPointF center = rect().center();
         cache.circleStatusIconRect = QRectF(center.x() - mark / 2.0,
@@ -594,13 +594,16 @@ void AntProgress::setValueAndPercent(int value, int percent)
         return;
     }
     const int oldPercent = m_percent;
+    // When text changes to an icon, repaint the area occupied by the old label too.
+    const QRect previousInfo = m_layoutCache.valid && m_progressType == Ant::ProgressType::Line && m_showInfo
+        ? m_layoutCache.lineInfoRect.toAlignedRect() : QRect();
     m_value = value;
     m_percent = percent;
     invalidateProgressLayout();
     updateAnimationState();
     if (percentWasChanged)
     {
-        requestProgressUpdate(progressDirtyRectForPercent(oldPercent, m_percent), QStringLiteral("value"));
+        requestProgressUpdate(previousInfo.united(progressDirtyRectForPercent(oldPercent, m_percent)), QStringLiteral("value"));
     }
     if (valueWasChanged)
     {

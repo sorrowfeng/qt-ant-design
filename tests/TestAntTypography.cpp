@@ -57,6 +57,7 @@ private slots:
     void verticalAlignmentRendering();
     void singleLineMinimumWidthKeepsTextVisible();
     void wordWrapAdaptsToLayoutWidth();
+    void wrappedLinesUseTokenHeight();
     void sizePolicyCanBeCustomized();
     void copyInteractionState();
     void externalLinkPolicy();
@@ -332,6 +333,22 @@ void TestAntTypography::wordWrapAdaptsToLayoutWidth()
     QCOMPARE(text->width(), host.width());
     QVERIFY(text->heightForWidth(120) > text->heightForWidth(260));
     QVERIFY(text->height() >= text->heightForWidth(text->width()));
+}
+
+void TestAntTypography::wrappedLinesUseTokenHeight()
+{
+    AntTypography paragraph(QStringLiteral("An example"));
+    paragraph.setWordWrap(true);
+    const int oneLine = paragraph.heightForWidth(220);
+    QCOMPARE(oneLine, AntTypography(QStringLiteral("An example")).sizeHint().height());
+    paragraph.setText(QStringLiteral("An example\nAn example"));
+    QCOMPARE(paragraph.heightForWidth(220), oneLine * 2);
+    paragraph.resize(220, oneLine * 2);
+    const QRect ink = renderedInkBounds(paragraph);
+    QVERIFY(ink.height() > oneLine);
+    QVERIFY(ink.height() <= oneLine * 2);
+    paragraph.setText(QStringLiteral("A long uninterrupted word: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"));
+    QVERIFY(paragraph.heightForWidth(120) >= oneLine * 3);
 }
 
 void TestAntTypography::sizePolicyCanBeCustomized()

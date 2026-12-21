@@ -1,11 +1,11 @@
 #include "AntSegmentedStyle.h"
+#include "AntFieldStyle_p.h"
 
 #include <QEvent>
 #include <QPainter>
 #include <QStyleOption>
 
-#include <cmath>
-
+#include "styles/AntIconSvgRenderer.h"
 #include "styles/AntPalette.h"
 #include "widgets/AntSegmented.h"
 
@@ -25,56 +25,23 @@ void drawSegmentedThumbShadow(QPainter* painter, const QRectF& rect, qreal radiu
     painter->restore();
 }
 
-QColor itemOverlayColor(const AntThemeTokens& token, bool pressed)
+QColor itemOverlayColor(bool pressed)
 {
-    // Overlay alpha is tuned per theme; the tint itself derives from
-    // token.colorText (see below), so misjudging the mode only shifts
-    // strength, never the black/white polarity.
+    // CSS compositing happens over the track, which is black in dark mode.
     const bool dark = antTheme->isDarkMode();
-    // Derive the overlay tint from colorText so it follows the active theme:
-    // dark text on light surfaces, light text on dark surfaces.
-    QColor color = token.colorText;
+    QColor color(dark ? Qt::white : Qt::black);
     color.setAlphaF(pressed ? (dark ? 0.18 : 0.15) : (dark ? 0.12 : 0.06));
     return color;
 }
 
-void drawSegmentedIcon(QPainter* painter, const QString& icon, const QRectF& rect, const QColor& color)
+void drawSegmentedIcon(QPainter* painter, QString name, const QRectF& rect, const QColor& color)
 {
-    painter->save();
-    painter->setRenderHint(QPainter::Antialiasing);
-    painter->setPen(QPen(color, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter->setBrush(Qt::NoBrush);
-
-    if (icon == QStringLiteral("appstore"))
-    {
-        const qreal size = 4.0;
-        const qreal gap = 2.0;
-        const QPointF start(rect.left() + 1.0, rect.top() + 1.0);
-        for (int row = 0; row < 2; ++row)
-        {
-            for (int col = 0; col < 2; ++col)
-            {
-                const QRectF square(start.x() + col * (size + gap), start.y() + row * (size + gap), size, size);
-                painter->drawRoundedRect(square, 0.8, 0.8);
-            }
-        }
-    }
-    else if (icon == QStringLiteral("setting"))
-    {
-        const QPointF c = rect.center();
-        const qreal inner = 2.4;
-        const qreal outer = 5.4;
-        painter->drawEllipse(c, inner, inner);
-        for (int i = 0; i < 8; ++i)
-        {
-            const qreal angle = (45.0 * i) * 3.14159265358979323846 / 180.0;
-            const QPointF a(c.x() + std::cos(angle) * (outer - 1.4), c.y() + std::sin(angle) * (outer - 1.4));
-            const QPointF b(c.x() + std::cos(angle) * outer, c.y() + std::sin(angle) * outer);
-            painter->drawLine(a, b);
-        }
-    }
-
-    painter->restore();
+    if (name.isEmpty()) return;
+    name[0] = name.at(0).toUpper();
+    if (!name.endsWith(QStringLiteral("Outlined")) && !name.endsWith(QStringLiteral("Filled"))
+        && !name.endsWith(QStringLiteral("TwoTone")))
+        name += QStringLiteral("Outlined");
+    AntIconSvgRenderer::drawIcon(*painter, name, rect, color);
 }
 
 } // namespace
@@ -168,7 +135,7 @@ void AntSegmentedStyle::drawSegmented(const QStyleOption* option, QPainter* pain
         }
 
         AntStyleBase::drawCrispRoundedRect(painter, itemLayouts.at(i).rect.toRect(),
-            Qt::NoPen, itemOverlayColor(token, isPressed), itemR, itemR);
+            Qt::NoPen, itemOverlayColor(isPressed), itemR, itemR);
     }
 
     // Thumb
@@ -176,12 +143,16 @@ void AntSegmentedStyle::drawSegmented(const QStyleOption* option, QPainter* pain
     if (!thumb.isEmpty())
     {
         drawSegmentedThumbShadow(painter, thumb, itemR);
+        const bool outline = enabled && seg->hasFocus() && seg->m_keyboardFocus;
         AntStyleBase::drawCrispRoundedRect(painter, thumb.toRect(),
-            Qt::NoPen, token.colorBgElevated, itemR, itemR);
+            outline ? QPen(token.colorPrimary, token.controlOutlineWidth) : QPen(Qt::NoPen),
+            token.colorBgElevated, itemR, itemR);
     }
 
     // Labels
-    painter->setFont(cache.font);
+    QFont selectedFont = cache.font;
+    if (seg->isSelectedStrong())
+        selectedFont.setWeight(QFont::DemiBold);
 
     for (int i = 0; i < options.size(); ++i)
     {
@@ -194,7 +165,7 @@ void AntSegmentedStyle::drawSegmented(const QStyleOption* option, QPainter* pain
         QColor textCol;
         if (!enabled || isDisabled)
         {
-            textCol = token.colorTextDisabled;
+            textCol = AntFieldStyle::mutedText();
         }
         else if (isSel)
         {
@@ -209,6 +180,7 @@ void AntSegmentedStyle::drawSegmented(const QStyleOption* option, QPainter* pain
             textCol = token.colorTextSecondary;
         }
 
+        painter->setFont(isSel ? selectedFont : cache.font);
         painter->setPen(textCol);
         if (item.hasIcon)
         {

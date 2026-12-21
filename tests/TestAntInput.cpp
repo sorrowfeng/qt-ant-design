@@ -24,6 +24,7 @@ private slots:
     void variantColorsAndInsets();
     void hoverAndFocusStatusColors();
     void focusRingTracksControl();
+    void otpEditingAndPaste();
 };
 
 namespace
@@ -437,6 +438,61 @@ void TestAntInput::focusRingTracksControl()
     QVERIFY(!ring->isVisible());
     delete input;
     QVERIFY(!ring);
+}
+
+void TestAntInput::otpEditingAndPaste()
+{
+    AntInputOTP otp;
+    otp.setSize(Ant::Size::Large);
+    otp.setVariant(Ant::Variant::Filled);
+    otp.setText(QStringLiteral("4320"));
+    QCOMPARE(otp.length(), 6);
+    QCOMPARE(otp.sizeHint(), QSize(220, 40));
+    const auto cells = otp.findChildren<AntInput*>();
+    QCOMPARE(cells.size(), 6);
+    QCOMPARE(cells.at(0)->text(), QStringLiteral("4"));
+    QCOMPARE(cells.at(3)->text(), QStringLiteral("0"));
+    QVERIFY(cells.at(4)->text().isEmpty());
+    QSignalSpy completed(&otp, &AntInputOTP::completed);
+    QSignalSpy edited(&otp, &AntInputOTP::textEdited);
+    otp.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&otp));
+    QApplication::setActiveWindow(&otp);
+    cells.at(5)->setFocus();
+    QTRY_VERIFY(cells.at(4)->lineEdit()->hasFocus());
+    QTest::keyClick(cells.at(4)->lineEdit(), Qt::Key_8);
+    QCOMPARE(otp.text(), QStringLiteral("43208"));
+    QCOMPARE(completed.count(), 0);
+    QVERIFY(cells.at(5)->lineEdit()->hasFocus());
+    QTest::keyClick(cells.at(5)->lineEdit(), Qt::Key_Backspace);
+    QVERIFY(cells.at(4)->lineEdit()->hasFocus());
+    QVERIFY(cells.at(4)->hasSelectedText());
+    QTest::keyClick(cells.at(4)->lineEdit(), Qt::Key_9);
+    QTest::keyClick(cells.at(5)->lineEdit(), Qt::Key_7);
+    QCOMPARE(otp.text(), QStringLiteral("432097"));
+    QCOMPARE(completed.count(), 1);
+    QCOMPARE(edited.count(), 3);
+    QTest::keyClick(cells.at(5)->lineEdit(), Qt::Key_Left);
+    QVERIFY(cells.at(4)->lineEdit()->hasFocus());
+    QTest::keyClick(cells.at(4)->lineEdit(), Qt::Key_Right);
+    QVERIFY(cells.at(5)->lineEdit()->hasFocus());
+    otp.clear();
+    otp.setLength(4);
+    QCOMPARE(otp.length(), 4);
+    otp.setMasked(true);
+    QCOMPARE(cells.at(0)->echoMode(), QLineEdit::Password);
+    otp.setStatus(Ant::Status::Error);
+    QCOMPARE(cells.at(1)->status(), Ant::Status::Error);
+    QCOMPARE(edited.count(), 3);
+    cells.at(0)->setFocus();
+    // insert follows the same user-edit path as clipboard paste.
+    cells.at(0)->lineEdit()->insert(QStringLiteral("123456"));
+    QCOMPARE(otp.text(), QStringLiteral("1234"));
+    QCOMPARE(cells.at(3)->text(), QStringLiteral("4"));
+    QCOMPARE(completed.count(), 2);
+    otp.setText(QStringLiteral("abcd"));
+    QCOMPARE(completed.count(), 2);
+    QCOMPARE(edited.count(), 4);
 }
 
 QTEST_MAIN(TestAntInput)

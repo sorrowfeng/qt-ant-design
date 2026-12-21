@@ -47,10 +47,12 @@ QRectF dotRect(const AntCarousel& carousel, int index)
 
 QRect arrowRect(const AntCarousel& carousel, bool previous)
 {
+    const int size = 16;
+    const int offset = antTheme->tokens().marginXS;
     if (verticalSlides(carousel))
-        return QRect((carousel.width() - 28) / 2, previous ? 12 : carousel.height() - 40, 28, 28);
+        return QRect((carousel.width() - size) / 2, previous ? offset : carousel.height() - offset - size, size, size);
     const bool left = previous != carousel.isRightToLeft();
-    return QRect(left ? 12 : carousel.width() - 40, (carousel.height() - 28) / 2, 28, 28);
+    return QRect(left ? offset : carousel.width() - offset - size, (carousel.height() - size) / 2, size, size);
 }
 
 class CarouselDotsOverlay : public QWidget
@@ -64,6 +66,14 @@ public:
         setAttribute(Qt::WA_NoSystemBackground);
         setAttribute(Qt::WA_TranslucentBackground);
         setAutoFillBackground(false);
+    }
+
+    void setHoveredControl(int index)
+    {
+        if (m_hoveredControl == index)
+            return;
+        m_hoveredControl = index;
+        update();
     }
 
 protected:
@@ -83,7 +93,7 @@ protected:
             for (int i = 0; i < count; ++i)
             {
                 QColor color = token.colorBgContainer;
-                color.setAlphaF(i == m_carousel->currentIndex() ? 1.0 : 0.2);
+                color.setAlphaF(i == m_carousel->currentIndex() ? 1.0 : (i == m_hoveredControl ? 0.75 : 0.2));
                 painter.setBrush(color);
                 painter.drawRoundedRect(dotRect(*m_carousel, i), 1.5, 1.5);
             }
@@ -91,28 +101,6 @@ protected:
 
         if (m_carousel->manualNavigationEnabled() && m_carousel->showArrows() && count > 1)
         {
-            auto drawArrow = [&painter, &token](const QRect& rect, bool left) {
-                QColor bg = token.colorBgContainer;
-                bg.setAlphaF(0.72);
-                QColor border = token.colorBorderSecondary;
-                border.setAlphaF(0.78);
-                painter.setPen(QPen(border, token.lineWidth));
-                painter.setBrush(bg);
-                painter.drawEllipse(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5));
-
-                QPen pen(token.colorText, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-                painter.setPen(pen);
-                painter.setBrush(Qt::NoBrush);
-                const QPointF center(rect.left() + rect.width() / 2.0, rect.top() + rect.height() / 2.0);
-                const qreal halfWidth = 3.4;
-                const qreal halfHeight = 5.2;
-                const qreal tipOffset = left ? -halfWidth : halfWidth;
-                QPainterPath path;
-                path.moveTo(center.x() - tipOffset, center.y() - halfHeight);
-                path.lineTo(center.x() + tipOffset, center.y());
-                path.lineTo(center.x() - tipOffset, center.y() + halfHeight);
-                painter.drawPath(path);
-            };
             for (const bool previous : {true, false})
             {
                 const QRect rect = arrowRect(*m_carousel, previous);
@@ -121,13 +109,24 @@ protected:
                 const bool vertical = verticalSlides(*m_carousel);
                 if (vertical)
                     painter.rotate(90);
-                drawArrow(QRect(-14, -14, 28, 28), vertical ? previous : previous != m_carousel->isRightToLeft());
+                const bool pointsLeft = vertical ? previous : previous != m_carousel->isRightToLeft();
+                if (!pointsLeft)
+                    painter.rotate(180);
+                painter.setOpacity(m_hoveredControl == (previous ? -2 : -3) ? 1.0 : 0.4);
+                painter.setPen(QPen(token.colorTextLightSolid, 2, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));
+                painter.setBrush(Qt::NoBrush);
+                QPainterPath path;
+                path.moveTo(0.7, -7.3);
+                path.lineTo(-6.6, 0);
+                path.lineTo(0.7, 7.3);
+                painter.drawPath(path);
                 painter.restore();
             }
         }
     }
 
 private:
+    int m_hoveredControl = -1; // -2 previous, -3 next, nonnegative dot index
     AntCarousel* m_carousel = nullptr;
 };
 }
@@ -197,7 +196,7 @@ AntCarousel::AntCarousel(QWidget* parent)
     : QWidget(parent)
 {
     setMouseTracking(true);
-    setMinimumHeight(160);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
     m_timer = new QTimer(this);
     m_timer->setInterval(m_interval);
@@ -346,6 +345,7 @@ void AntCarousel::addSlide(QWidget* widget)
     if (!widget || widget == this || widget->isAncestorOf(this) || m_slides.contains(widget))
         return;
     widget->setParent(this);
+    widget->setMouseTracking(true);
     widget->installEventFilter(this);
     connect(widget, &QObject::destroyed, this, &AntCarousel::slideDestroyed);
     widget->hide();
@@ -446,6 +446,12 @@ bool AntCarousel::eventFilter(QObject* watched, QEvent* event)
             disconnect(slide, &QObject::destroyed, this, &AntCarousel::slideDestroyed);
             forgetSlide(index);
         }
+    }
+    if (event->type() == QEvent::MouseMove)
+    {
+        auto* slide = qobject_cast<QWidget*>(watched);
+        if (slide && m_slides.contains(slide))
+            updateNavigationHover(slide->mapTo(this, antEventPositionPoint(static_cast<QMouseEvent*>(event))));
     }
     if (event->type() == QEvent::MouseButtonRelease)
     {
@@ -648,6 +654,36 @@ void AntCarousel::raiseDotsOverlay()
         return;
     m_dotsOverlay->raise();
     ++m_dotsRaiseCount;
+}
+
+void AntCarousel::updateNavigationHover(const QPoint& pos)
+{
+    int index = -1;
+    if (m_manualNavigationEnabled && count() > 1)
+    {
+        index = dotIndexAt(pos);
+        if (m_showArrows && arrowRect(*this, true).contains(pos))
+            index = -2;
+        else if (m_showArrows && arrowRect(*this, false).contains(pos))
+            index = -3;
+    }
+    static_cast<CarouselDotsOverlay*>(m_dotsOverlay)->setHoveredControl(index);
+    if (index != -1)
+        setCursor(Qt::PointingHandCursor);
+    else
+        unsetCursor();
+}
+
+void AntCarousel::mouseMoveEvent(QMouseEvent* event)
+{
+    updateNavigationHover(antEventPositionPoint(event));
+    QWidget::mouseMoveEvent(event);
+}
+
+void AntCarousel::leaveEvent(QEvent* event)
+{
+    updateNavigationHover(QPoint(-1, -1));
+    QWidget::leaveEvent(event);
 }
 
 int AntCarousel::dotIndexAt(const QPoint& pos) const

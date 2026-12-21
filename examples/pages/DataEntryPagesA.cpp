@@ -436,6 +436,14 @@ QWidget* createInputPage(QWidget* /*owner*/)
 
     }
 
+    {
+        auto* card = makeCard(layout, QStringLiteral("Input.OTP"));
+        auto* otp = new AntInputOTP(card);
+        otp->setSize(Ant::Size::Large);
+        otp->setVariant(Ant::Variant::Filled);
+        otp->setText(QStringLiteral("4320"));
+        card->bodyLayout()->addWidget(otp, 0, Qt::AlignLeft);
+    }
     layout->addStretch();
     return page;
 }

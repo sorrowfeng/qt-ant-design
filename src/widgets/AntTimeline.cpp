@@ -24,6 +24,7 @@ void AntTimeline::setMode(Ant::TimelineMode mode)
     }
     m_mode = mode;
     invalidateLayoutCache();
+    updateGeometry();
     update();
     Q_EMIT modeChanged(m_mode);
 }
@@ -131,25 +132,33 @@ void AntTimeline::clearItems()
     update();
 }
 
+bool AntTimeline::hasHeightForWidth() const
+{
+    return m_orientation == Ant::TimelineOrientation::Vertical;
+}
+
+int AntTimeline::heightForWidth(int width) const
+{
+    if (!hasHeightForWidth())
+        return -1;
+    const auto heights = AntTimelineStyle::verticalHeights(this, width);
+    int total = 0;
+    for (const int height : heights)
+        total += height;
+    return total;
+}
+
 QSize AntTimeline::sizeHint() const
 {
-    if (m_orientation == Ant::TimelineOrientation::Vertical)
-    {
-        const auto& token = antTheme->tokens();
-        int totalHeight = token.padding;
-        for (const auto& item : m_items)
-        {
-            totalHeight += item.content.isEmpty() ? 30 : 56;
-        }
-        return QSize(320, qMax(80, totalHeight));
-    }
+    if (hasHeightForWidth())
+        return QSize(320, heightForWidth(320));
     const int itemWidth = 120;
     return QSize(qMax(240, m_items.size() * itemWidth), 160);
 }
 
 QSize AntTimeline::minimumSizeHint() const
 {
-    return QSize(200, 80);
+    return QSize(200, hasHeightForWidth() ? antTheme->tokens().controlHeightSM : 80);
 }
 
 void AntTimeline::changeEvent(QEvent* event)
@@ -176,19 +185,23 @@ void AntTimeline::mousePressEvent(QMouseEvent* event)
         int index = -1;
         if (m_orientation == Ant::TimelineOrientation::Vertical)
         {
-            const int itemHeight = 80;
-            const int topMargin = 16;
-            const int row = (event->pos().y() - topMargin) / itemHeight;
-            if (row >= 0 && row < m_items.size())
+            const auto heights = !m_verticalLayoutCacheDirty && m_cachedVerticalWidth == width()
+                ? m_cachedVerticalItemHeights : AntTimelineStyle::verticalHeights(this, width());
+            int y = event->pos().y();
+            for (int row = 0; row < heights.size(); ++row)
             {
-                index = m_reverse ? (m_items.size() - 1 - row) : row;
+                if (y >= 0 && y < heights.at(row) - antTheme->tokens().marginLG)
+                {
+                    index = m_reverse ? (m_items.size() - 1 - row) : row;
+                    break;
+                }
+                y -= heights.at(row);
             }
         }
         else
         {
-            const int itemWidth = 120;
-            const int leftMargin = 16;
-            const int col = (event->pos().x() - leftMargin) / itemWidth;
+            const int itemWidth = qMax(1, width() / count());
+            const int col = event->pos().x() / itemWidth;
             if (col >= 0 && col < m_items.size())
             {
                 index = m_reverse ? (m_items.size() - 1 - col) : col;

@@ -1,4 +1,5 @@
 #include "AntCheckBoxStyle.h"
+#include "AntFieldStyle_p.h"
 
 #include <QEvent>
 #include <QPainter>
@@ -60,7 +61,7 @@ void AntCheckBoxStyle::drawControl(ControlElement element, const QStyleOption* o
                 painter->translate(-box.center());
                 painter->setOpacity(t);
             }
-            painter->setPen(QPen(enabled ? token.colorTextLightSolid : token.colorTextDisabled,
+            painter->setPen(QPen(enabled ? token.colorTextLightSolid : AntFieldStyle::mutedText(),
                                   2.0,
                                   Qt::SolidLine,
                                   Qt::SquareCap,
@@ -71,14 +72,14 @@ void AntCheckBoxStyle::drawControl(ControlElement element, const QStyleOption* o
         }
         else if (checkbox->isIndeterminate())
         {
-            painter->fillRect(layout.indeterminateRect, enabled ? token.colorPrimary : token.colorTextDisabled);
+            painter->fillRect(layout.indeterminateRect, enabled ? token.colorPrimary : AntFieldStyle::mutedText());
         }
 
         if (!checkbox->text().isEmpty())
         {
             const QFont f = AntStyleBase::withPixelSize(painter->font(), token.fontSize);
             painter->setFont(f);
-            painter->setPen(enabled ? token.colorText : token.colorTextDisabled);
+            painter->setPen(enabled ? token.colorText : AntFieldStyle::mutedText());
             painter->drawText(layout.textRect, (checkbox->isRightToLeft() ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter, checkbox->text());
         }
         painter->restore();

@@ -27,6 +27,7 @@
 #include "../styles/AntFileDialogStyle.h"
 #include "AntButton.h"
 #include "AntInput.h"
+#include "AntModal.h"
 #include "AntScrollBar.h"
 #include "AntSelect.h"
 #include "AntToolTip.h"
@@ -638,6 +639,7 @@ void AntFileDialog::buildUi()
     footerLayout->addWidget(fileLabel);
 
     m_fileNameInput = new AntInput(footerPanel);
+    m_fileNameInput->setObjectName(QStringLiteral("antFileName"));
     m_fileNameInput->setPlaceholderText(QStringLiteral("File name"));
     m_fileNameInput->setAllowClear(true);
     footerLayout->addWidget(m_fileNameInput, 1);
@@ -651,6 +653,7 @@ void AntFileDialog::buildUi()
     footerLayout->addWidget(m_cancelButton);
 
     m_acceptButton = new AntButton(footerPanel);
+    m_acceptButton->setObjectName(QStringLiteral("antFileAccept"));
     m_acceptButton->setButtonType(Ant::ButtonType::Primary);
     m_acceptButton->setDefault(true);
     footerLayout->addWidget(m_acceptButton);
@@ -825,6 +828,8 @@ void AntFileDialog::updateSelectionFromView()
 
 void AntFileDialog::acceptSelection()
 {
+    if (m_overwritePrompt && m_overwritePrompt->isOpen())
+        return;
     QStringList files;
     const QString text = m_fileNameInput ? m_fileNameInput->text().trimmed() : QString();
 
@@ -837,6 +842,11 @@ void AntFileDialog::acceptSelection()
         QString path = normalizeInputPath(text);
         if (m_fileMode == QFileDialog::AnyFile)
         {
+            if (QFileInfo(path).isDir())
+            {
+                setCurrentDirectory(QDir(path));
+                return;
+            }
             path = appendDefaultSuffixIfNeeded(path);
             files = QStringList{QFileInfo(path).absoluteFilePath()};
         }
@@ -864,6 +874,23 @@ void AntFileDialog::acceptSelection()
         return;
     }
 
+    if (m_acceptMode == QFileDialog::AcceptSave && !testOption(QFileDialog::DontConfirmOverwrite)
+        && QFileInfo(files.first()).exists())
+    {
+        auto* prompt = AntModal::confirm(tr("Replace file?"),
+            tr("%1 already exists. Replace it?").arg(QFileInfo(files.first()).fileName()), this);
+        m_overwritePrompt = prompt;
+        prompt->setOkText(tr("Replace"));
+        connect(prompt, &AntModal::confirmed, this, [this, files] {
+            m_selectedFiles = files;
+            QDialog::accept();
+        });
+        connect(prompt, &AntModal::openChanged, prompt, [prompt](bool open) {
+            if (!open)
+                prompt->deleteLater();
+        });
+        return;
+    }
     m_selectedFiles = files;
     QDialog::accept();
 }

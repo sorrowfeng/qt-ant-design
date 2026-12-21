@@ -1,4 +1,4 @@
-﻿# qt-ant-design
+# qt-ant-design
 
 <p align="center">
   <img src="assets/qt-ant-design-icon.png" alt="qt-ant-design logo" width="160">
@@ -11,7 +11,7 @@
 [![Release](https://img.shields.io/github/v/release/sorrowfeng/qt-ant-design)](https://github.com/sorrowfeng/qt-ant-design/releases)
 [![GitHub Stars](https://img.shields.io/github/stars/sorrowfeng/qt-ant-design?style=social)](https://github.com/sorrowfeng/qt-ant-design/stargazers)
 [![Last Commit](https://img.shields.io/github/last-commit/sorrowfeng/qt-ant-design)](https://github.com/sorrowfeng/qt-ant-design/commits/main)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/sorrowfeng/qt-ant-design)
+[![Ask DeepWiki](assets/deepwiki-badge.svg)](https://deepwiki.com/sorrowfeng/qt-ant-design)
 
 [English](README.md) | 简体中文
 
@@ -41,12 +41,26 @@
 | --- | --- |
 | ![Qt Showcase 亮色](resources/images/showcase-light.png) | ![Qt Showcase 暗色](resources/images/showcase-dark.png) |
 
+### 官网交互示例
+
+[qt-ant-design-website](examples/website) 用 Qt Widgets 组合实现 [Ant Design 官网](https://ant.design/) 首页的 Components 和 Dashboard。原有示例程序的 Input 页也加入了 `AntInputOTP` 验证码输入示例。
+
+```sh
+cmake -S . -B build -DQT_ANT_DESIGN_BUILD_EXAMPLES=ON
+cmake --build build --target qt-ant-design-website
+./build/examples/website/qt-ant-design-website --page dashboard
+```
+
+省略 `--page dashboard` 默认打开 Components。顶部切换器或 Ctrl+1 / Ctrl+2 可切换页面，macOS 使用 Command。点击主题按钮可切换明暗模式。支持 `--dark` 启动和 `--capture page.png` 按参考尺寸截图。多配置生成器需指定 `--config Debug`，程序位于对应的 Debug 子目录。
+
+示例离线运行。注册与登录仅演示交互，员工修改仅在本次运行中保留。Download 可将筛选排序后的可见列导出为 CSV。详见[视觉对比](docs/visual-audit.md#homepage-previews)。
+
 ## 特性
 
 - 基于 Qt Widgets，轻量、易集成，可作为静态库或动态库接入现有项目
 - 内置 Design Token 系统，支持亮色 / 暗色主题实时切换
 - 当前提供 `91` 个公开组件，含 `BorderBeam`、`Listy` 和 `19` 个 Qt / 桌面扩展。已支持的行为和剩余差距见 [Ant Design 6.7.4 对照评审](docs/antd-6.7-review.md)。
-- 当前 `68` 个组件使用 `QProxyStyle` 架构绘制
+- 当前 `69` 个组件使用 `QProxyStyle` 架构绘制
 - 示例程序当前覆盖 `91 / 91` 个公开组件，另有独立 Ant Design 首页风格 `Showcase`
 - `AntIcon` 已内置 `848` 个来自 `@ant-design/icons-svg@4.5.0` 的官方 SVG 资源
 - 可对比的标准组件已在视觉审计矩阵中标记为 `Pass`，Qt-only 桌面扩展标记为 `Local Pass`
@@ -62,7 +76,7 @@
 - 在线组件 / API 说明页：[www.sorrowfeng.top/qt-ant-design/components](http://www.sorrowfeng.top/qt-ant-design/components/)
 - 本地中文组件 / API 说明页：运行 `python tools/generate_component_api_overview.py`，然后打开 `build/docs/component-api-overview-cn.html`
 - 官方图标清单：[docs/ant-design-icons.md](docs/ant-design-icons.md)
-- Windows 顶层配置包含 56 项深度和系统测试，开启逐控件烟测后增加 106 项，共 162 项。2026-12-18 在 macOS 上运行 Qt 6.11.2 Debug 全量 161/161、Qt 5.15.2 Debug 深度和系统测试 55/55、Qt 6 ASan 和 UBSan 定向测试 17/17，均通过。跨版本截图见[视觉验证记录](docs/visual-audit.md#ant-design-674-checks-on-2026-12-18)。
+- Windows 顶层配置包含 57 项深度和系统测试，开启逐控件烟测后增加 107 项，共 164 项；其他平台为 56 项，加烟测共 163 项。2026-12-21 在 macOS 上复跑 Qt 6.11.2 Debug 全量 163/163（含 107 项逐控件烟测）、Qt 5.15.2 Debug 56/56（未启用烟测），以及 Qt 6 库 ASan+UBSan 插桩下的 19 项定向测试，均通过。最新范围见[2026-12-21 分组复核](docs/visual-audit.md#component-review-on-2026-12-21)，跨版本历史见[视觉验证记录](docs/visual-audit.md#ant-design-674-checks-on-2026-12-18)。
 - CI 配置包含 Windows Qt 5.15.2 和 6.7.3 Debug 静态库、Windows Qt 6.7.3 Release 动态库、Linux Qt 5.15.2 Debug 静态库（ASan 和 UBSan）、Linux Qt 5.15.2 Release 动态库以及 macOS Qt 6.7.3 Release 动态库。无插桩构建执行安装。Windows 托管环境排除三组非交互会话中异常退出的 GUI 测试。Linux 插桩任务执行 DataEntryB、DataDisplayB、QtExtensions 和 2× 主题过渡检查。远端验证以工作流实际运行结果为准。
 
 ## 最近代码审计整改
@@ -412,7 +426,7 @@ Ant Design 标准组件按 [`ant-design/ant-design`](https://github.com/ant-desi
 - `AntGrid` (Row/Col)：24 列栅格布局，span/offset/gutter
 - `AntFlex`：弹性布局容器，gap/wrap/vertical
 - `AntMasonry`：瀑布流布局，最短列优先
-- `AntSplitter`：可拖拽分割面板，主题色手柄
+- `AntSplitter`：2px 分割线、6px 拖动区，可选支持键盘操作的折叠按钮
 - `AntAnchor`：滚动锚点导航，active 链接高亮
 - `AntApp`：应用反馈上下文，提供真实 `showMessage` / `showModal` / `showNotification` 入口、`last*` 句柄、shown 信号，以及 host 不可用时的显式失败
 - `AntConfigProvider`：暂存主题模式/主色/字号/圆角，并通过 `apply()` 原子发布四类 token

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/QtAntDesignExport.h"
+
 #include <QColor>
 #include <QPainter>
 #include <QPixmap>
@@ -8,13 +10,13 @@
 
 namespace AntIconSvgRenderer
 {
-bool drawIcon(QPainter& painter,
+QT_ANT_DESIGN_EXPORT bool drawIcon(QPainter& painter,
               const QString& iconName,
               const QRectF& iconRect,
               const QColor& primaryColor,
               const QColor& secondaryColor = QColor());
 
-QPixmap renderIconPixmap(const QString& iconName,
+QT_ANT_DESIGN_EXPORT QPixmap renderIconPixmap(const QString& iconName,
                          qreal iconSize,
                          const QColor& primaryColor,
                          qreal devicePixelRatio,
