@@ -12,7 +12,7 @@
 #include "core/QtAntDesignVersion.h"
 
 static_assert(QT_ANT_DESIGN_VERSION_MAJOR == 0);
-static_assert(QT_ANT_DESIGN_VERSION_MINOR == 2);
+static_assert(QT_ANT_DESIGN_VERSION_MINOR == 3);
 static_assert(QT_ANT_DESIGN_VERSION_PATCH == 0);
 ```
 
@@ -28,5 +28,4 @@ static_assert(QT_ANT_DESIGN_VERSION_PATCH == 0);
 
 ## Current Release
 
-The current release is [v0.2.0](https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0). The root `VERSION` file contains `0.2.0`.
-
+The current release is [v0.3.0](https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.3.0). The root `VERSION` file contains `0.3.0`.

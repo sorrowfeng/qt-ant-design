@@ -6,6 +6,37 @@ The project follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PAT
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-21
+
+This release completes the Ant Design 6.7.4 grouped visual review across 72 items and adds an interactive homepage preview and a searchable icon gallery to the website. Component defaults, layout metrics and popup rendering were aligned more closely with the reference implementation.
+
+### Upgrading from 0.2.0
+
+- **Rebuild applications against the updated headers and library.** `AntThemeTokens` gained semantic border and background colors, `AntAvatar` now stores a background brush, and several widget layouts and size hints changed. The shared library is not binary-compatible with 0.2.0.
+- `AntTable` now defaults to Large without an outer border. Use `setSize(Ant::Size::Middle)` and `setBordered(true)` to restore the previous appearance.
+- Several optional visuals are now off by default: Tree checkboxes and icons (`setCheckable(true)`, `setShowIcon(true)`), Carousel autoplay and arrows (`setAutoPlay(true)`, `setShowArrows(true)`), and Skeleton shimmer (`setActive(true)`).
+- `AntForm` uses a 24 px item margin in horizontal and vertical layouts and 16 px inline; Flex and Masonry have no default gap; Splitter's 2 px handle overlays the seam instead of consuming layout width. Progress circle and dashboard stroke widths now follow the diameter unless set explicitly.
+- `AntQRCode` raises the error-correction level within the same version by default and uses improved mask scoring. Call `setBoostLevel(false)` to keep the requested level; encoded matrices can change even for unchanged input.
+- `AntCalendar` uses compact year/month selects in its header and centers selected dates inside their cells. `AntSplitter` renders through `QProxyStyle` and defaults to a 2 px line with a 6 px hit target.
+
+### Added
+
+- `qt-ant-design-website`, a standalone Qt Widgets recreation of the Ant Design Components and Dashboard homepage previews, with offline demo data, theme switching, CSV download and `TestAntWebsite` coverage.
+- `AntInputOTP`, a segmented one-time-password input in `AntInput.h` with paste, replacement, navigation and theming support.
+- `AntSplitter` optional single- or double-sided collapse buttons with mouse and keyboard interaction; split line, trigger and grip sizes follow component tokens.
+- `AntTable` visible-cell widget factories (`cellWidgetFactory`, `cellWidget`), explicit row height, vertical scrollbar policy and stretch columns.
+- New APIs across components: named SVG button icons and Space.Compact seams (`AntButton`), avatar gradient brushes and text colors (`AntAvatar`), elevated cards and body padding (`AntCard`), strong segmented controls, select prefix icons and responsive tag counts, spin indicator icon names, breadcrumb icons and menus, embedded Popconfirm, QRCode `boostLevel`, Statistic custom formatters, and wrapped or compact `AntSpace` rows.
+- Four grouped visual-review documents with light/dark comparison evidence for 72 reviewed items.
+
+### Changed and fixed
+
+- Rebuilt popup rendering around a shared shadow surface with clipped-edge fading so dropdowns, pickers, popovers, feedback panels and embedded dialogs keep consistent shadows and remain clickable through their transparent gutters.
+- Aligned layout metrics and default sizes: Button layout matches its painted bounds on macOS; Calendar header/cells, Timeline heights, Form spacing, Table rows, Upload picture cards, Transfer header actions, Result/Skeleton/Spin geometry and many themed colors were corrected against Ant Design 6.7.4.
+- Improved interaction behavior for AutoComplete focus, Select overflow fitting, Dropdown keyboard navigation, Calendar date and range selection, Collapse keyboard toggling, Pagination breakpoints, Tour positioning and following, Breadcrumb keyboard menus and Transfer keyboard selection.
+- Reworked QR mask evaluation to include the quiet zone and finder-like ratio matching; the generator and widget now agree with the reference matrices for the tested capacity cases.
+- Reworked theme tokens for dark semantic borders and backgrounds, primary hover backgrounds and popup shadow opacity; fixed icon alpha handling for monochrome and two-tone SVG rendering and SVG cache reuse.
+- Updated README, AGENTS, project status and audit documents. Local verification: Qt 6.11.2 Debug 163/163 (including 107 widget smoke entries), Qt 5.15.2 Debug 56/56, Qt 6 ASan+UBSan targeted 19/19, and `TestAntWebsite` passed under Cocoa and 1.25x/2x offscreen on both Qt versions.
+
 ## [0.2.0] - 2026-12-18
 
 This release brings Ant Design 6.7.4 interaction and visual updates to Qt Widgets. It adds two components, expands keyboard navigation and improves large tables, searchable selectors and feedback overlays.
@@ -113,4 +144,3 @@ This release brings Ant Design 6.7.4 interaction and visual updates to Qt Widget
 ### Fixed
 
 - Qt5 numeric editor frame rendering in `AntInputNumber`, including `AntInputDialog` integer and double input modes.
-

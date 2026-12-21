@@ -2,7 +2,7 @@
 
 当前项目状态以 [AGENTS.md](AGENTS.md) 为准；面向用户和维护者的状态总览见 [docs/project-status.md](docs/project-status.md)，视觉审计矩阵见 [docs/visual-audit.md](docs/visual-audit.md)，官方图标清单见 [docs/ant-design-icons.md](docs/ant-design-icons.md)。
 
-截至 `2026-12-21`，当前版本为 `0.2.0`，唯一版本源为根目录 [VERSION](VERSION)。
+截至 `2026-12-21`，当前版本为 `0.3.0`，唯一版本源为根目录 [VERSION](VERSION)。
 
 - 示例程序覆盖 91 个公开组件，另有独立 `Showcase` 页面。内置 848 个官方 SVG 图标。
 - Windows 顶层配置注册 57 个深度和系统测试，其他平台注册 56 个。启用 `QT_ANT_DESIGN_BUILD_WIDGET_SMOKE_TESTS=ON` 后增加 107 个逐控件测试。

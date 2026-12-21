@@ -25,7 +25,7 @@
 ## 项目状态
 
 - 状态与测试清单复核于 `2026-12-21`
-- 当前版本：`0.2.0`（根目录 `VERSION` 为唯一版本源；CMake 生成并安装 `core/QtAntDesignVersion.h`；发布记录见 `CHANGELOG.md`，流程见 `docs/versioning.md`）
+- 当前版本：`0.3.0`（根目录 `VERSION` 为唯一版本源；CMake 生成并安装 `core/QtAntDesignVersion.h`；发布记录见 `CHANGELOG.md`，流程见 `docs/versioning.md`）
 - 状态总览：`docs/project-status.md`
 - Ant Design 上游移植待办：`docs/porting-todo.md`，最新行为差距与验证范围见 `docs/antd-6.7-review.md`（antd 6.7.4）
 - 代码审计与整改清单：`docs/code-audit-optimization.md`

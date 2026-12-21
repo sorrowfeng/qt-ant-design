@@ -31,7 +31,7 @@
 
 > 当前实现与视觉审计状态记录在 [docs/project-status.md](docs/project-status.md) 和 [docs/visual-audit.md](docs/visual-audit.md)。
 
-> 当前版本为 [v0.2.0](https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0)。升级时请使用新版头文件和库重新编译应用。详见[升级说明](CHANGELOG.md#020---2026-12-18)和[版本管理与发布流程](docs/versioning.md)。
+> 当前版本为 [v0.3.0](https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.3.0)。升级时请使用新版头文件和库重新编译应用。详见[升级说明](CHANGELOG.md#030---2026-12-21)和[版本管理与发布流程](docs/versioning.md)。
 
 > 欢迎提交 Issue 和 PR：视觉差异、交互缺失、Qt 集成问题、文档遗漏、组件修复、测试、示例和文档改进都很欢迎。
 

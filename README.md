@@ -31,7 +31,7 @@ The project focuses on:
 
 > Current implementation and visual-audit status are tracked in [docs/project-status.md](docs/project-status.md) and [docs/visual-audit.md](docs/visual-audit.md).
 
-> [v0.2.0](https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.2.0) is the current release. Rebuild your application with the new headers and library. See the [upgrade notes](CHANGELOG.md#020---2026-12-18) and [versioning guide](docs/versioning.md).
+> [v0.3.0](https://github.com/sorrowfeng/qt-ant-design/releases/tag/v0.3.0) is the current release. Rebuild your application with the new headers and library. See the [upgrade notes](CHANGELOG.md#030---2026-12-21) and [versioning guide](docs/versioning.md).
 
 > Issues and PRs are welcome: visual mismatches, missing interactions, Qt integration problems, documentation gaps, component fixes, tests, examples, and docs improvements are all appreciated.
 
