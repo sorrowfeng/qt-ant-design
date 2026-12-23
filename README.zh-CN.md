@@ -45,6 +45,14 @@
 
 [qt-ant-design-website](examples/website) 用 Qt Widgets 组合实现 [Ant Design 官网](https://ant.design/) 首页的 Components 和 Dashboard。原有示例程序的 Input 页也加入了 `AntInputOTP` 验证码输入示例。
 
+| Components · 亮色 | Components · 暗色 |
+| --- | --- |
+| ![qt-ant-design-website Components 亮色](resources/images/website/components-light.png) | ![qt-ant-design-website Components 暗色](resources/images/website/components-dark.png) |
+
+| Dashboard · 亮色 | Dashboard · 暗色 |
+| --- | --- |
+| ![qt-ant-design-website Dashboard 亮色](resources/images/website/dashboard-light.png) | ![qt-ant-design-website Dashboard 暗色](resources/images/website/dashboard-dark.png) |
+
 ```sh
 cmake -S . -B build -DQT_ANT_DESIGN_BUILD_EXAMPLES=ON
 cmake --build build --target qt-ant-design-website

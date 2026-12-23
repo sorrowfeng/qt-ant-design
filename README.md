@@ -45,6 +45,14 @@ The project focuses on:
 
 [qt-ant-design-website](examples/website) recreates the [Ant Design homepage](https://ant.design/) Components and Dashboard previews using Qt Widgets. The Input example also demonstrates `AntInputOTP`.
 
+| Components · light | Components · dark |
+| --- | --- |
+| ![qt-ant-design-website Components, light](resources/images/website/components-light.png) | ![qt-ant-design-website Components, dark](resources/images/website/components-dark.png) |
+
+| Dashboard · light | Dashboard · dark |
+| --- | --- |
+| ![qt-ant-design-website Dashboard, light](resources/images/website/dashboard-light.png) | ![qt-ant-design-website Dashboard, dark](resources/images/website/dashboard-dark.png) |
+
 ```sh
 cmake -S . -B build -DQT_ANT_DESIGN_BUILD_EXAMPLES=ON
 cmake --build build --target qt-ant-design-website
