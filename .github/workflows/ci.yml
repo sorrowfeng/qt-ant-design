@@ -107,12 +107,25 @@ jobs:
         # These aggregate GUI suites terminate without QTest diagnostics on
         # Windows hosted runners. Their cross-platform paths run under the
         # Linux sanitizer job, while full Windows coverage remains local.
-        run: >
-          ctest --test-dir build
-          -C ${{ matrix.qt.config }}
-          --output-on-failure
-          --timeout 120
-          -E "TestAntInstallConsumer|TestAntVisualRegression|TestAntQtVersionVisualParity.*|TestAntHighDpiScaling.*|TestAntExampleCloseStress|TestAntExamplePageTraversal|TestAnt(DataEntryB|DataDisplayB|QtExtensions)"
+        run: |
+          ctest --test-dir build `
+            -C ${{ matrix.qt.config }} `
+            --output-on-failure `
+            --timeout 120 `
+            -E "TestAntInstallConsumer|TestAntVisualRegression|TestAntQtVersionVisualParity.*|TestAntHighDpiScaling.*|TestAntExampleCloseStress|TestAntExamplePageTraversal|TestAnt(DataEntryB|DataDisplayB|QtExtensions)|TestAnt(Navigation|Website)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Navigation and Website need deterministic paint/hover delivery and
+          # the Website previews are sized beyond the hosted 1024x768 desktop.
+          # Run just these suites on Qt's offscreen platform to avoid native
+          # window clamping and transient hover-event noise.
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          ctest --test-dir build `
+            -C ${{ matrix.qt.config }} `
+            --output-on-failure `
+            --timeout 120 `
+            -R '^TestAnt(Navigation|Website)$'
+          exit $LASTEXITCODE
 
   linux:
     name: Linux ${{ matrix.qt.label }}

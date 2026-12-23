@@ -1022,6 +1022,9 @@ void TestAntNavigation::anchorCachesLayoutAndCoalescesScroll()
     QCOMPARE(anchor.activeIndex(), 1);
     QVERIFY(anchor.property("antAnchorLinkRectCacheHitCount").toInt() > cacheHitsBefore);
 
+    // Let pending native hover/leave events settle before taking the baseline;
+    // Windows may deliver them after the synthetic click has returned.
+    QTest::qWait(20);
     const int labelVisualApplies = anchor.property("antAnchorLabelVisualApplyCount").toInt();
     anchor.update();
     QCoreApplication::processEvents();

@@ -85,7 +85,7 @@ cmake --build build --target qt-ant-design-website
 - 本地中文组件 / API 说明页：运行 `python tools/generate_component_api_overview.py`，然后打开 `build/docs/component-api-overview-cn.html`
 - 官方图标清单：[docs/ant-design-icons.md](docs/ant-design-icons.md)
 - Windows 顶层配置包含 57 项深度和系统测试，开启逐控件烟测后增加 107 项，共 164 项；其他平台为 56 项，加烟测共 163 项。2026-12-21 在 macOS 上复跑 Qt 6.11.2 Debug 全量 163/163（含 107 项逐控件烟测）、Qt 5.15.2 Debug 56/56（未启用烟测），以及 Qt 6 库 ASan+UBSan 插桩下的 19 项定向测试，均通过。最新范围见[2026-12-21 分组复核](docs/visual-audit.md#component-review-on-2026-12-21)，跨版本历史见[视觉验证记录](docs/visual-audit.md#ant-design-674-checks-on-2026-12-18)。
-- CI 配置包含 Windows Qt 5.15.2 和 6.7.3 Debug 静态库、Windows Qt 6.7.3 Release 动态库、Linux Qt 5.15.2 Debug 静态库（ASan 和 UBSan）、Linux Qt 5.15.2 Release 动态库以及 macOS Qt 6.7.3 Release 动态库。无插桩构建执行安装。Windows 托管环境排除三组非交互会话中异常退出的 GUI 测试。Linux 插桩任务执行 DataEntryB、DataDisplayB、QtExtensions 和 2× 主题过渡检查。远端验证以工作流实际运行结果为准。
+- CI 配置包含 Windows Qt 5.15.2 和 6.7.3 Debug 静态库、Windows Qt 6.7.3 Release 动态库、Linux Qt 5.15.2 Debug 静态库（ASan 和 UBSan）、Linux Qt 5.15.2 Release 动态库以及 macOS Qt 6.7.3 Release 动态库。无插桩构建执行安装。Windows 托管环境排除三组非交互会话中异常退出的 GUI 测试。Linux 插桩任务执行 DataEntryB、DataDisplayB、QtExtensions 和 2× 主题过渡检查。Windows 作业使用 Qt offscreen 平台运行 Navigation 和 Website 测试，以确保绘制 / 悬停事件时序稳定，并避免 1370×847 的官网预览窗口被托管的 1024×768 桌面限制。远端验证以工作流实际运行结果为准。
 
 ## 最近代码审计整改
 

@@ -135,7 +135,9 @@ AntTable* createEmployeeTable(QWidget* parent, std::function<void(int, QString)>
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(cell->tokens().paddingXS);
         layout->addStretch();
-        const auto addButton = [&](const QString& name, const QString& icon) {
+        // MSVC rejects a reference-capturing closure whose enclosing const
+        // lambda only holds a const std::function; capture explicitly instead.
+        auto addButton = [action, cell, layout, index, row](const QString& name, const QString& icon) {
             auto* button = new AntButton(cell);
             button->setObjectName(name);
             button->setAccessibleName(name + QLatin1Char(' ') + row.data.value(QStringLiteral("name")).toString());
